@@ -3,7 +3,8 @@
  * 和**同一份脚本**（lib/scripts.js），覆盖 ping → 建文档 → 建模 → 体检 → 三格式导出 → 截图。
  *
  * 每一步都有断言：体积 24000 mm³、audit 三态、三格式落盘 bytes>0、截图 b64 非空、
- * 异步任务 done + 持久命名空间取回。任何断言失败 exit 1——绿灯 = 全链路绿。
+ * 异步任务 done + 持久命名空间取回、结构化对象 建/改/查/删 环、任务历史可读。
+ * 任何断言失败 exit 1——绿灯 = 全链路绿。
  *
  * 跑法（本机无 node on PATH，用 DSH 的 Electron 当 node）：
  *   $env:ELECTRON_RUN_AS_NODE=1
@@ -177,8 +178,54 @@ if (la.ok && laRes.success === true && typeof laRes.job_id === 'string') {
         pv ? 'ASYNC_VOL=' + pv[1] : '同步命名空间取不到变量: ' + execTextOf(pick).slice(0, 200));
 }
 
-// 9) 收尾：再清一次测试文档（软失败）
-const cleanup2 = await rpcCall('execute_code', [cleanupPy, null, false], { timeoutMs: 30000 });
-say('cleanup_end', cleanup2.ok ? 'ok' : String(cleanup2.error));
+// 9) 结构化对象操作：建 Part::Cylinder（体积 π·r²·h）→ 改 Height → get 核对 → 删
+const cyl = await rpcCall('create_object',
+    [docName, { Name: 'E2ECyl', Type: 'Part::Cylinder', Properties: { Radius: 5, Height: 10 } }],
+    { timeoutMs: 30000 });
+const cylRes = resOf(cyl);
+say('obj_create', cyl.ok ? { object_name: cylRes.object_name, mutation: cylRes.mutation_outcome } : cyl);
+expect('obj.create', cyl.ok && cylRes.success === true && typeof cylRes.object_name === 'string',
+    cyl.ok ? String(cylRes.error ?? cylRes.mutation_outcome) : String(cyl.error));
+if (cyl.ok && cylRes.success === true && typeof cylRes.object_name === 'string') {
+    const cylName = String(cylRes.object_name);
+    const volCheck = await rpcCall('execute_code', [
+        'import FreeCAD\nprint("CYL_VOL", FreeCAD.getDocument(' + JSON.stringify(docName) +
+        ').getObject(' + JSON.stringify(cylName) + ').Shape.Volume)',
+    ], { timeoutMs: 20000 });
+    const cv = execTextOf(volCheck).match(/CYL_VOL\s+([\d.eE+-]+)/);
+    expect('obj.create.volume', cv !== null && Math.abs(Number(cv[1]) - Math.PI * 25 * 10) < 0.5,
+        cv ? 'CYL_VOL=' + cv[1] : '体积读不到: ' + execTextOf(volCheck).slice(0, 150));
 
+    const edit = await rpcCall('edit_object', [docName, cylName, { Properties: { Height: 20 } }], { timeoutMs: 30000 });
+    say('obj_edit', edit.ok ? resOf(edit) : edit);
+    expect('obj.edit', edit.ok && resOf(edit).success === true,
+        edit.ok ? String(resOf(edit).error ?? '') : String(edit.error));
+
+    const get = await rpcCall('get_object', [docName, cylName], { timeoutMs: 30000 });
+    // serialize_value 把 Quantity 序列化成带单位字符串（"20.0 mm"）——parseFloat 取数
+    const getHeight = get.ok ? parseFloat(String(resOf(get).Properties?.Height)) : NaN;
+    say('obj_get', get.ok ? { Height: getHeight } : get);
+    expect('obj.get', get.ok && Math.abs(getHeight - 20) < 1e-6, 'Height=' + String(getHeight));
+
+    const del = await rpcCall('delete_object', [docName, cylName], { timeoutMs: 30000 });
+    say('obj_delete', del.ok ? resOf(del) : del);
+    expect('obj.delete', del.ok && resOf(del).success === true,
+        del.ok ? String(resOf(del).error ?? '') : String(del.error));
+}
+
+// 9b) 同步任务历史：get_task_status(null) 应返回任务列表（本次 e2e 已跑过多次 execute_code）
+const hist = await rpcCall('get_task_status', [null], { timeoutMs: 15000 });
+say('task_history', hist.ok ? { tasks: Array.isArray(resOf(hist).tasks) ? resOf(hist).tasks.length : '?' } : hist);
+expect('task.history', hist.ok && resOf(hist).success === true && Array.isArray(resOf(hist).tasks),
+    hist.ok ? '' : String(hist.error));
+
+// 9c) 选择锚点：用户没选择时失败也是合法形态——断言回执结构完整（success 或 error 二选一）
+const sel = await rpcCall('get_current_selection_anchor', [docName], { timeoutMs: 15000 });
+say('selection', sel.ok ? resOf(sel) : sel);
+expect('selection.shape', sel.ok && (resOf(sel).success === true || typeof resOf(sel).error === 'string'),
+    sel.ok ? '' : String(sel.error));
+
+// 10) 收尾：再清一次测试文档（软失败）
+const cleanup3 = await rpcCall('execute_code', [cleanupPy, null, false], { timeoutMs: 30000 });
+say('cleanup_final', cleanup3.ok ? 'ok' : String(cleanup3.error));
 finish();

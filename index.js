@@ -1,9 +1,11 @@
 /**
- * dsh-freecad-plugin —— host 侧入口（v0.2.0）。
+ * dsh-freecad-plugin —— host 侧入口（v0.3.0）。
  *
- * 对齐 dsh-blender-plugin 的体验：8 个工具让 AI 直接驱动 FreeCAD——
+ * 对齐 dsh-blender-plugin 的体验：14 个工具让 AI 直接驱动 FreeCAD——
  *   fc_health / fc_scene_info / fc_rt_do / fc_rt_see / fc_audit / fc_export
  *   + fc_rt_do_async / fc_rt_job（重活走后台线程，接 addon execute_code_async）
+ *   + fc_obj_create / fc_obj_edit / fc_obj_delete / fc_obj_get（结构化对象操作，object_factory）
+ *   + fc_selection / fc_task_status（选择锚点读取 / 同步 GUI 任务轮询）
  * 通道：Node → 随包 Python helper（runtime/fc_rpc.py，xmlrpc.client stdlib）
  *   → FreeCADMCP addon XML-RPC（默认 127.0.0.1:9875）。
  *
@@ -18,7 +20,7 @@ import { auditScript, exportScript } from './lib/scripts.js';
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const NL = String.fromCharCode(10);
 const T = {
     health: 15000,
@@ -29,6 +31,9 @@ const T = {
     export: 180000,
     launch: 30000,
     job: 30000,
+    obj: 60000,
+    sel: 30000,
+    task: 15000,
 };
 
 // —— 图像附件（对齐 dsh-blender-plugin lib/utils/image.js：失败不静默，返回 why 由调用方写进文本）——
@@ -132,6 +137,50 @@ function formatJob(job) {
         line += ' · ✗ 失败: ' + String(job.error ?? '?');
         if (job.traceback)
             line += NL + String(job.traceback).split(NL).slice(-15).join(NL);
+    }
+    return line;
+}
+
+// properties 参数：宿主一般直接传对象；模型偶尔会传 JSON 字符串——两种都接，解析失败给友好错误。
+function parseProps(raw) {
+    if (raw === undefined || raw === null)
+        return { value: {} };
+    let v = raw;
+    if (typeof v === 'string') {
+        try {
+            v = JSON.parse(v);
+        }
+        catch (e) {
+            return { err: '✗ properties 不是合法 JSON：' + (e instanceof Error ? e.message : String(e)) };
+        }
+    }
+    if (typeof v !== 'object' || Array.isArray(v))
+        return { err: '✗ properties 必须是 JSON 对象（属性名 → 值）。' };
+    return { value: v };
+}
+
+// 同步 GUI 任务记录（addon task_history）：{task_id, state, operation?, started, finished?, mutation_outcome?, result?, result_truncated?, error?, caller_timed_out?}
+function formatTaskRecord(t) {
+    const id = String(t.task_id ?? '?');
+    const state = String(t.state ?? '?');
+    let line = '[' + state + '] ' + id;
+    if (t.operation)
+        line += ' · ' + String(t.operation);
+    if (state === 'done') {
+        line += ' · mutation: ' + String(t.mutation_outcome ?? 'completed');
+        if (t.result !== undefined) {
+            const r = typeof t.result === 'string' ? t.result : JSON.stringify(t.result);
+            line += ' · result: ' + String(r).slice(0, 800) + (t.result_truncated ? '…(结果已截断)' : '');
+        }
+    }
+    else if (state === 'failed' || state === 'cancelled') {
+        line += ' · ' + String(t.error ?? '?');
+    }
+    else if (state === 'timed_out_running') {
+        line += ' · 调用方已超时、任务仍在 GUI 线程跑——稍后再 poll，别重发';
+    }
+    else {
+        line += ' · 排队/运行中（稍后再 poll）';
     }
     return line;
 }
@@ -551,6 +600,225 @@ export function apply(ctx, config) {
             const lines = ['异步任务 ' + String(jobs.length) + ' 个:'];
             for (const j0 of jobs.slice(0, 20))
                 lines.push('· ' + formatJob(asRecord(j0)));
+            return { text: lines.join(NL) };
+        },
+    });
+
+    // ─────────────────────────── 9) fc_obj_create ───────────────────────────
+    reg('fc-obj-create', {
+        name: 'fc_obj_create',
+        description:
+            '【FreeCAD 结构化建对象】用 TypeId + 属性字典建文档对象（相当于 doc.addObject + 属性赋值，但带事务回滚、建后有效性校验、受限模式策略校验）。' +
+            '成功回执带 object_name——FreeCAD 会净化/去重名字（Box 可能变 Box001），后续 fc_obj_edit / fc_obj_get / fc_rt_do 都用回执里的实际名。' +
+            'properties 支持：尺寸（Part::Box 的 Length/Width/Height 等）、Placement（{"Base":{"x","y","z"},"Rotation":{"Axis":{...},"Angle":..}}）、' +
+            'Vector（{"x","y","z"}）、对象引用（字符串对象名，如布尔的 Base/Tool）、References（圆角/倒角拓扑引用 [{"object_name":"Box","face":"Face1"}]）、ShapeColor（RGB/RGBA 数组）。' +
+            'FEM 类型（Fem::*）另传 analysis（Fem::AnalysisPython 容器对象名）。' +
+            '失败自动回滚（mutation=rolled_back）；建出的对象无效则保留待检（retained_invalid）。',
+        parameters: {
+            doc_name: { type: 'string', description: '文档名' },
+            name: { type: 'string', description: '对象名（回执返回净化后的实际名）' },
+            type: { type: 'string', description: 'TypeId，如 Part::Box / Part::Cylinder / Part::Feature / Draft::Rectangle / Fem::MaterialCommon' },
+            properties: { type: 'json', description: 'JSON 对象：属性名 → 值（尺寸、Placement、引用等；没有就传 {}）' },
+            analysis: { type: 'string', description: '仅 FEM：放入的 Fem::AnalysisPython 容器对象名（可选）' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => false,
+        timeoutMs: T.obj,
+        async execute(args) {
+            const docName = String(args.doc_name ?? '');
+            const name = String(args.name ?? '');
+            const type = String(args.type ?? '');
+            if (!docName || !name || !type)
+                return { text: '✗ doc_name / name / type 都必填。' };
+            const props = parseProps(args.properties);
+            if (props.err)
+                return { text: props.err };
+            const objData = { Name: name, Type: type, Properties: props.value };
+            if (args.analysis)
+                objData.Analysis = String(args.analysis);
+            const r = await rpc('create_object', [docName, objData], T.obj);
+            if (!r.ok)
+                return { text: '✗ create_object 调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            if (res.success === true) {
+                const actual = String(res.object_name ?? name);
+                return {
+                    text:
+                        '✓ 已创建 ' + type + ' · object_name: ' + actual +
+                        (actual !== name ? '（请求名 "' + name + '" 被净化/去重）' : '') + NL +
+                        '后续 fc_obj_edit / fc_obj_get / fc_rt_do 都用 ' + actual + '。',
+                };
+            }
+            const outcome = String(res.mutation_outcome ?? '?');
+            const parts = ['✗ 创建失败: ' + String(res.error ?? '?')];
+            parts.push('mutation: ' + outcome);
+            if (outcome === 'retained_invalid' && res.object_name)
+                parts.push('⚠ 对象已创建但无效，保留待检: ' + String(res.object_name) + '（fc_obj_get / fc_audit 查看，必要时删掉或修正）');
+            if (outcome === 'cleanup_incomplete' && Array.isArray(res.remaining_objects))
+                parts.push('⚠ 清理未完成，残留对象: ' + res.remaining_objects.join(', ') + '——先 fc_scene_info 检查文档再重试');
+            if (outcome === 'rolled_back')
+                parts.push('已回滚，文档无残留。');
+            return { text: capText(parts.join(NL)) };
+        },
+    });
+
+    // ─────────────────────────── 10) fc_obj_edit ───────────────────────────
+    reg('fc-obj-edit', {
+        name: 'fc_obj_edit',
+        description:
+            '【FreeCAD 结构化改对象】修改已有对象的属性（单事务：失败或结果无效整体回滚，mutation=rolled_back）。' +
+            'properties 属性名 → 值，支持同 fc_obj_create（尺寸 / Placement / Vector / 对象引用 / References / ShapeColor）。' +
+            'obj_name 用实际名（建对象回执的 object_name）。改前先用 fc_obj_get 读当前值。',
+        parameters: {
+            doc_name: { type: 'string', description: '文档名' },
+            obj_name: { type: 'string', description: '对象实际名' },
+            properties: { type: 'json', description: 'JSON 对象：属性名 → 值（如 {"Height": 20}）' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => false,
+        timeoutMs: T.obj,
+        async execute(args) {
+            const docName = String(args.doc_name ?? '');
+            const objName = String(args.obj_name ?? '');
+            if (!docName || !objName)
+                return { text: '✗ doc_name / obj_name 必填。' };
+            const props = parseProps(args.properties);
+            if (props.err)
+                return { text: props.err };
+            const r = await rpc('edit_object', [docName, objName, { Properties: props.value }], T.obj);
+            if (!r.ok)
+                return { text: '✗ edit_object 调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            if (res.success === true)
+                return { text: '✓ 已编辑 ' + objName + ' · mutation: ' + String(res.mutation_outcome ?? 'completed') };
+            return { text: capText('✗ 编辑失败: ' + String(res.error ?? '?') + NL + 'mutation: ' + String(res.mutation_outcome ?? '?')) };
+        },
+    });
+
+    // ─────────────────────────── 11) fc_obj_delete ───────────────────────────
+    reg('fc-obj-delete', {
+        name: 'fc_obj_delete',
+        description:
+            '【FreeCAD 删对象】删除文档里的对象。被其他对象引用的（布尔的 Base/Tool、组成员等）删不掉——回执会报错，先解除引用。' +
+            '删除无法经插件撤销，risky 操作前先 fc_rt_see 截图存证。',
+        parameters: {
+            doc_name: { type: 'string', description: '文档名' },
+            obj_name: { type: 'string', description: '对象实际名' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => false,
+        timeoutMs: T.obj,
+        async execute(args) {
+            const docName = String(args.doc_name ?? '');
+            const objName = String(args.obj_name ?? '');
+            if (!docName || !objName)
+                return { text: '✗ doc_name / obj_name 必填。' };
+            const r = await rpc('delete_object', [docName, objName], T.obj);
+            if (!r.ok)
+                return { text: '✗ delete_object 调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            if (res.success === true)
+                return { text: '✓ 已删除 ' + objName };
+            return { text: '✗ 删除失败: ' + String(res.error ?? '?') + NL + 'mutation: ' + String(res.mutation_outcome ?? '?') };
+        },
+    });
+
+    // ─────────────────────────── 12) fc_obj_get ───────────────────────────
+    reg('fc-obj-get', {
+        name: 'fc_obj_get',
+        description:
+            '【FreeCAD 对象详情】返回对象完整序列化：Name / Label / TypeId / Properties（全部属性及当前值）/ Placement / Shape（体积、面积、包围盒等）/ ViewObject。' +
+            '编辑前读当前值、建模后核对尺寸都用它。只读。',
+        parameters: {
+            doc_name: { type: 'string', description: '文档名' },
+            obj_name: { type: 'string', description: '对象实际名' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => true,
+        timeoutMs: T.obj,
+        async execute(args) {
+            const docName = String(args.doc_name ?? '');
+            const objName = String(args.obj_name ?? '');
+            if (!docName || !objName)
+                return { text: '✗ doc_name / obj_name 必填。' };
+            const r = await rpc('get_object', [docName, objName], T.obj);
+            if (!r.ok)
+                return { text: '✗ get_object 失败：' + String(r.error) + NL +
+                    '修法: 确认 doc_name / obj_name 存在（fc_scene_info 列对象）；' + downHint };
+            let text;
+            try {
+                text = JSON.stringify(r.result, null, 1);
+            }
+            catch {
+                text = String(r.result);
+            }
+            return { text: capText(text) };
+        },
+    });
+
+    // ─────────────────────────── 13) fc_selection ───────────────────────────
+    reg('fc-selection', {
+        name: 'fc_selection',
+        description:
+            '【FreeCAD 选择读取】返回用户在 FreeCAD GUI 里的当前选择：对象名、子元素（Face1/Edge2/Vertex1，或 null）、拾取点位置、几何签名。' +
+            '要对"用户选中的那个东西"操作（如"把这个边倒角"）时先调它拿目标。没选择时回执会提示用户先在 FreeCAD 窗口里选。只读。',
+        parameters: {
+            doc_name: { type: 'string', description: '文档名（选择按文档读取）' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => true,
+        timeoutMs: T.sel,
+        async execute(args) {
+            const docName = String(args.doc_name ?? '');
+            if (!docName)
+                return { text: '✗ doc_name 必填（选择按文档读取；fc_scene_info 列文档）。' };
+            const r = await rpc('get_current_selection_anchor', [docName], T.sel);
+            if (!r.ok)
+                return { text: '✗ 选择读取失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            if (res.success !== true)
+                return { text: '✗ ' + String(res.error ?? '?') + NL +
+                    '提示：让用户在 FreeCAD 窗口里选中对象/面/边/点后重试。' };
+            const a = asRecord(res.anchor);
+            const pos = Array.isArray(a.position) ? '(' + a.position.join(', ') + ')' : JSON.stringify(a.position ?? null);
+            return {
+                text:
+                    '✓ 选择: type=' + String(a.type ?? '?') + ' · object=' + String(a.object_name ?? '?') +
+                    ' · subelement=' + String(a.subelement ?? '无') + ' · position=' + pos + NL +
+                    '详情（含 geometry_signature）: ' + capText(JSON.stringify(a)),
+            };
+        },
+    });
+
+    // ─────────────────────────── 14) fc_task_status ───────────────────────────
+    reg('fc-task-status', {
+        name: 'fc_task_status',
+        description:
+            '【FreeCAD 同步任务状态】轮询 GUI 线程任务（execute_code）的执行结果。' +
+            'fc_rt_do 超时后回执带 task_id 且 mutation=still_running——任务其实还在跑/已跑完，用本工具带 task_id 读最终结果' +
+            '（state=done 时 result 带完整 exec 回执，不必重跑）。不给 task_id 则列出最近全部任务。只读，不占 GUI 线程。',
+        parameters: {
+            task_id: { type: 'string', description: 'fc_rt_do 返回的 task_id（可选；不传 = 列出最近全部任务）' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => true,
+        timeoutMs: T.task,
+        async execute(args) {
+            const taskId = args.task_id ? String(args.task_id) : null;
+            const r = await rpc('get_task_status', [taskId], T.task);
+            if (!r.ok)
+                return { text: '✗ get_task_status 调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            if (res.success !== true)
+                return { text: '✗ ' + String(res.error ?? '?') };
+            if (taskId !== null)
+                return { text: capText(formatTaskRecord(asRecord(res.task))) };
+            const tasks = Array.isArray(res.tasks) ? res.tasks : [];
+            if (tasks.length === 0)
+                return { text: '没有最近任务历史（FreeCAD 退出即清空）。' };
+            const lines = ['最近任务 ' + String(tasks.length) + ' 个:'];
+            for (const t0 of tasks.slice(-20))
+                lines.push('· ' + formatTaskRecord(asRecord(t0)));
             return { text: lines.join(NL) };
         },
     });

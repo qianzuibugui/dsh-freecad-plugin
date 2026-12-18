@@ -5,7 +5,7 @@ description: FreeCAD 参数化建模与交付流水线（dsh-freecad-plugin）�
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-用 8 个 `fc_*` 工具直接驱动本机 FreeCAD。铁律先说：
+用 14 个 `fc_*` 工具直接驱动本机 FreeCAD。铁律先说：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（Part.makeBox 等）一律毫米，别被文档里的单位显示设置骗了；用户说 cm 就 ×10。
@@ -70,6 +70,39 @@ doc.recompute()
 ```python
 doc.saveAs(r"C:\path\to\part.FCStd")   # fc_rt_do 里执行
 ```
+
+## 结构化对象操作（fc_obj_create / fc_obj_edit / fc_obj_get / fc_obj_delete）
+
+建/改"单个对象"优先用这四个工具，而不是裸 `fc_rt_do`：事务回滚、建后有效性校验、
+受限模式策略校验，回执带 mutation_outcome，成败一目了然。
+
+```
+fc_obj_create: doc=flange, name=Box, type=Part::Box, properties={"Length":20,"Width":30,"Height":40}
+fc_obj_get:    doc=flange, obj=Box        # 读全部属性当前值
+fc_obj_edit:   doc=flange, obj=Box, properties={"Height":50}   # 单事务，失败整体回滚
+fc_obj_delete: doc=flange, obj=Box
+```
+
+- **回执的 object_name 是实际名**（净化/去重：Box→Box001），后续调用一律用它。
+- properties 支持：尺寸（Part::Box 的 Length/Width/Height 等）、`Placement`
+  （`{"Base":{"x":0,"y":0,"z":10},"Rotation":{"Axis":{"x":0,"y":0,"z":1},"Angle":45}}`）、
+  Vector（`{"x":..,"y":..,"z":..}`）、对象引用（字符串对象名，如布尔的 Base/Tool）、
+  **References**（圆角/倒角/拔模的拓扑引用 `[{"object_name":"Box","face":"Face1"}]`）、
+  ShapeColor（RGB/RGBA 数组）。
+- FEM 类型（Fem::*）传 `analysis`（Fem::AnalysisPython 容器对象名）。
+- Draft 类型（Draft::Circle/Rectangle/Polygon/Wire、Part::Tube）走 Python 工厂；
+  未注册类型（Draft::Ellipse/BSpline 等）回执会提示改用 execute_code 里对应的 Draft.make_*。
+- 失败时 mutation 说明结局：`rolled_back`（无残留）/ `retained_invalid`（无效对象保留，
+  用 fc_obj_get / fc_audit 查看后处理）/ `cleanup_incomplete`（列出残留对象，先 fc_scene_info 检查再重试）。
+
+## 人机协同与任务环
+
+- **fc_selection**：用户在 FreeCAD 窗口里选中对象/面/边/点，AI 读选择锚点
+  （object_name + subelement + position + 几何签名），对"用户选中的那个东西"操作。
+  没选择时回执会提示用户先选。
+- **fc_task_status**：`fc_rt_do` 超时后（回执带 task_id、mutation=still_running）用本工具带
+  task_id 读最终结果——state=done 时 result 带完整 exec 回执，**不必重跑**。
+  不给 task_id 则列出最近全部任务。
 
 ## 异步执行（重活）：fc_rt_do_async + fc_rt_job
 
@@ -136,3 +169,9 @@ SOP：启动 → `fc_rt_job` 轮询（running 就稍后再 poll，**别重复提
 | `fc_export` | glb/step/stl 导出 + md5 回执 | 写 |
 | `fc_rt_do_async` | 后台线程执行重活（写文档走 commit） | 写 |
 | `fc_rt_job` | 异步任务状态轮询 | 读 |
+| `fc_obj_create` | 结构化建对象（事务回滚 + 有效性校验） | 写 |
+| `fc_obj_edit` | 结构化改对象属性（单事务） | 写 |
+| `fc_obj_get` | 对象详情（全属性 / Shape / Placement） | 读 |
+| `fc_obj_delete` | 删对象 | 写 |
+| `fc_selection` | 读用户 GUI 选择锚点 | 读 |
+| `fc_task_status` | 同步 GUI 任务轮询（超时后取结果） | 读 |

@@ -1,6 +1,6 @@
 # dsh-freecad-plugin 详情（v0.1.0）
 
-DSH × FreeCAD 直连插件：让 AI agent 通过 8 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模与交付。
+DSH × FreeCAD 直连插件：让 AI agent 通过 14 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模与交付。
 
 ## 架构
 
@@ -38,6 +38,12 @@ Node 没有内置 XML-RPC，所以走 helper 子进程模式：每次调用约 2
 | `fc_export` | glb / step / stl 导出，回执含绝对路径 + bytes + md5 | 写 |
 | `fc_rt_do_async` | 后台线程执行重 OCCT 活（立即返回 job_id；写文档走 commit(fn)） | 写 |
 | `fc_rt_job` | 异步任务状态轮询（running/done/failed + traceback；不给 job_id = 列全部） | 读 |
+| `fc_obj_create` | 结构化建对象：TypeId + 属性字典（事务回滚 + 有效性校验 + 受限模式策略） | 写 |
+| `fc_obj_edit` | 结构化改对象属性（单事务，失败整体回滚） | 写 |
+| `fc_obj_get` | 对象完整序列化（全属性 / Placement / Shape / ViewObject） | 读 |
+| `fc_obj_delete` | 删对象（被引用对象会报错） | 写 |
+| `fc_selection` | 读用户 GUI 选择锚点（object_name + subelement + position） | 读 |
+| `fc_task_status` | 同步 GUI 任务轮询（fc_rt_do 超时后按 task_id 取最终结果） | 读 |
 
 ## 配置（cordis.patch.yml config 段，全部可选）
 
@@ -61,7 +67,9 @@ Node 没有内置 XML-RPC，所以走 helper 子进程模式：每次调用约 2
 - fc_export 开放网格精度参数；导出格式加 3mf。
 - 文档级快照/回滚（saveAs 备份点）。
 - 事务模板：常用零件库（法兰/支架/外壳）一键起步。
-- 结构化对象工具（create/edit/delete_object）；FEM 仿真（run_fem_analysis）。
+- 持久 Python helper 通道（免每调 spawn，~200-400ms → ~10-50ms）。
+- FEM 仿真工具（run_fem_analysis + CalculiX 探测；property_mapper 已支持 FEM 约束）。
+- 零件库（get_parts_list / insert_part_from_library）与空间注释。
 
 ## 与旧桥接插件的关系
 
