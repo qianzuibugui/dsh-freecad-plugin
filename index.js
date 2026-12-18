@@ -1,11 +1,14 @@
 /**
- * dsh-freecad-plugin —— host 侧入口（v0.3.0）。
+ * dsh-freecad-plugin —— host 侧入口（v0.4.0）。
  *
- * 对齐 dsh-blender-plugin 的体验：14 个工具让 AI 直接驱动 FreeCAD——
+ * 对齐 dsh-blender-plugin 的体验：16 个工具让 AI 直接驱动 FreeCAD——
  *   fc_health / fc_scene_info / fc_rt_do / fc_rt_see / fc_audit / fc_export
  *   + fc_rt_do_async / fc_rt_job（重活走后台线程，接 addon execute_code_async）
  *   + fc_obj_create / fc_obj_edit / fc_obj_delete / fc_obj_get（结构化对象操作，object_factory）
  *   + fc_selection / fc_task_status（选择锚点读取 / 同步 GUI 任务轮询）
+ *   + fc_snapshot / fc_restore（文档备份点 / 回滚，saveCopy + open）
+ * 通道升级（v0.4.0）：优先走持久 daemon（runtime/fc_rpc_daemon.py，行 JSON 协议），
+ *   daemon 起不来时回退一次性 spawn（fc_rpc.py）——每调省 ~200-400ms 解释器启动。
  * 通道：Node → 随包 Python helper（runtime/fc_rpc.py，xmlrpc.client stdlib）
  *   → FreeCADMCP addon XML-RPC（默认 127.0.0.1:9875）。
  *
@@ -15,12 +18,12 @@
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { rpcCall, findPython } from './lib/rpc.js';
 import { registerBundledSkill } from './lib/skill.js';
-import { auditScript, exportScript } from './lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript } from './lib/scripts.js';
 
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const NL = String.fromCharCode(10);
 const T = {
     health: 15000,
@@ -34,6 +37,8 @@ const T = {
     obj: 60000,
     sel: 30000,
     task: 15000,
+    snapshot: 60000,
+    restore: 60000,
 };
 
 // —— 图像附件（对齐 dsh-blender-plugin lib/utils/image.js：失败不静默，返回 why 由调用方写进文本）——
@@ -820,6 +825,110 @@ export function apply(ctx, config) {
             for (const t0 of tasks.slice(-20))
                 lines.push('· ' + formatTaskRecord(asRecord(t0)));
             return { text: lines.join(NL) };
+        },
+    });
+
+    // ─────────────────────────── 15) fc_snapshot ───────────────────────────
+    reg('fc-snapshot', {
+        name: 'fc_snapshot',
+        description:
+            '【FreeCAD 快照】给文档做备份点：把当前状态保存到快照目录，回执含 path + bytes + md5。' +
+            '已存盘文档用 saveCopy 保存当前内存状态（不改文档的文件关联）；未存盘文档会 saveAs 到快照路径（回执 note 说明）。' +
+            'risky 修改前先打快照，回滚用 fc_restore。',
+        parameters: {
+            doc_name: { type: 'string', description: '文档名（默认活动文档）' },
+            label: { type: 'string', description: '快照标签（可选；拼进文件名，如 "before_fillet"）' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => false,
+        timeoutMs: T.snapshot,
+        async execute(args) {
+            const docName = args.doc_name ? String(args.doc_name) : null;
+            const label = args.label ? String(args.label) : null;
+            const py = snapshotScript({ docName, label, baseDir: '' });
+            const r = await rpc('execute_code', [py, null, false], T.snapshot);
+            if (!r.ok)
+                return { text: '✗ snapshot 调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            const fullText = String(res.message ?? '') + NL + String(res.output ?? '') + NL + String(res.error ?? '');
+            const jIdx = fullText.indexOf('FC_SNAPSHOT_JSON');
+            const eIdx = fullText.indexOf('FC_SNAPSHOT_ERR');
+            if (jIdx >= 0) {
+                let info;
+                try {
+                    info = asRecord(JSON.parse(fullText.slice(jIdx + 'FC_SNAPSHOT_JSON'.length).split(NL)[0]));
+                }
+                catch (e) {
+                    return { text: '✗ snapshot 回执解析失败：' + (e instanceof Error ? e.message : String(e)) };
+                }
+                return {
+                    text:
+                        '✓ 快照完成 · doc: ' + String(info.doc) + NL +
+                        'path: ' + String(info.path) + NL +
+                        'bytes: ' + String(info.bytes) + ' · md5: ' + String(info.md5) +
+                        (info.note ? NL + '⚠ ' + String(info.note) : '') + NL +
+                        '回滚用 fc_restore(snapshot_path="' + String(info.path) + '")。',
+                };
+            }
+            if (eIdx >= 0)
+                return { text: '✗ ' + fullText.slice(eIdx + 'FC_SNAPSHOT_ERR'.length).split(NL)[0] };
+            return {
+                text: '✗ snapshot 没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600),
+            };
+        },
+    });
+
+    // ─────────────────────────── 16) fc_restore ───────────────────────────
+    reg('fc-restore', {
+        name: 'fc_restore',
+        description:
+            '【FreeCAD 回滚】从 fc_snapshot 的快照恢复文档：先自动给当前状态做安全快照（pre_restore，改动不会丢），' +
+            '再关闭当前文档、重开快照文件。回执含重开后的文档名（快照文件名干，后续调用都用它）+ 安全快照路径。' +
+            '注意：当前文档的未保存改动随关闭丢弃——安全快照已把它们存盘，需要时可再恢复。',
+        parameters: {
+            snapshot_path: { type: 'string', description: 'fc_snapshot 返回的快照路径' },
+            doc_name: { type: 'string', description: '要关闭恢复的文档名（默认活动文档；不存在则直接打开快照）' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => false,
+        timeoutMs: T.restore,
+        async execute(args) {
+            const snapPath = args.snapshot_path ? String(args.snapshot_path) : '';
+            if (!snapPath)
+                return { text: '✗ snapshot_path 必填（fc_snapshot 返回的 path）。' };
+            const docName = args.doc_name ? String(args.doc_name) : null;
+            const py = restoreScript({ snapPath, docName, baseDir: '' });
+            const r = await rpc('execute_code', [py, null, false], T.restore);
+            if (!r.ok)
+                return { text: '✗ restore 调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            const fullText = String(res.message ?? '') + NL + String(res.output ?? '') + NL + String(res.error ?? '');
+            const jIdx = fullText.indexOf('FC_RESTORE_JSON');
+            const eIdx = fullText.indexOf('FC_RESTORE_ERR');
+            if (jIdx >= 0) {
+                let info;
+                try {
+                    info = asRecord(JSON.parse(fullText.slice(jIdx + 'FC_RESTORE_JSON'.length).split(NL)[0]));
+                }
+                catch (e) {
+                    return { text: '✗ restore 回执解析失败：' + (e instanceof Error ? e.message : String(e)) };
+                }
+                const lines = [
+                    '✓ 已恢复 · 重开文档: ' + String(info.opened) + NL +
+                    'snapshot: ' + String(info.path),
+                ];
+                if (info.safety)
+                    lines.push('安全快照（恢复前的状态）: ' + String(info.safety));
+                if (info.safety_note)
+                    lines.push('⚠ ' + String(info.safety_note));
+                lines.push('后续 fc_rt_do / fc_obj_* / fc_audit 都用新文档名 ' + String(info.opened) + '。');
+                return { text: lines.join(NL) };
+            }
+            if (eIdx >= 0)
+                return { text: '✗ ' + fullText.slice(eIdx + 'FC_RESTORE_ERR'.length).split(NL)[0] };
+            return {
+                text: '✗ restore 没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600),
+            };
         },
     });
 }

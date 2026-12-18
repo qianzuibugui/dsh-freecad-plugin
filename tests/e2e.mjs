@@ -3,8 +3,8 @@
  * 和**同一份脚本**（lib/scripts.js），覆盖 ping → 建文档 → 建模 → 体检 → 三格式导出 → 截图。
  *
  * 每一步都有断言：体积 24000 mm³、audit 三态、三格式落盘 bytes>0、截图 b64 非空、
- * 异步任务 done + 持久命名空间取回、结构化对象 建/改/查/删 环、任务历史可读。
- * 任何断言失败 exit 1——绿灯 = 全链路绿。
+ * 异步任务 done + 持久命名空间取回、结构化对象 建/改/查/删 环、任务历史可读、
+ * 快照落盘 + 恢复后重开文档体积正确。任何断言失败 exit 1——绿灯 = 全链路绿。
  *
  * 跑法（本机无 node on PATH，用 DSH 的 Electron 当 node）：
  *   $env:ELECTRON_RUN_AS_NODE=1
@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rpcCall, findPython } from '../lib/rpc.js';
-import { auditScript, exportScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript } from '../lib/scripts.js';
 
 const NL = String.fromCharCode(10);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -45,6 +45,8 @@ const finish = () => {
         process.exit(1);
     }
     console.log('E2E_DONE');
+    // 显式退出：daemon 已 unref，这里再兜一道，确保短命脚本必退。
+    process.exit(0);
 };
 // 致命失败（后续步骤依赖它）：立即收尾退出。
 const die = (why) => {
@@ -225,7 +227,62 @@ say('selection', sel.ok ? resOf(sel) : sel);
 expect('selection.shape', sel.ok && (resOf(sel).success === true || typeof resOf(sel).error === 'string'),
     sel.ok ? '' : String(sel.error));
 
-// 10) 收尾：再清一次测试文档（软失败）
+// 10) 快照：saveAs 到 tests/out/snapshots → 回执可解析 + 文件落盘 bytes>0
+const snapDir = path.join(here, 'out', 'snapshots');
+const snapR = await rpcCall('execute_code',
+    [snapshotScript({ docName, label: 'e2e', baseDir: snapDir }), null, false],
+    { timeoutMs: 60000 });
+const snapTxt = execTextOf(snapR);
+const sj = snapTxt.indexOf('FC_SNAPSHOT_JSON');
+let snapInfo = null;
+if (sj >= 0) {
+    try {
+        snapInfo = JSON.parse(snapTxt.slice(sj + 'FC_SNAPSHOT_JSON'.length).split(NL)[0]);
+    }
+    catch { /* 断言会抓到 */ }
+}
+say('snapshot', snapInfo ?? snapTxt.slice(0, 200));
+expect('snapshot.receipt', snapInfo !== null, '没有 FC_SNAPSHOT_JSON: ' + snapTxt.slice(0, 200));
+let snapPath = null;
+if (snapInfo) {
+    snapPath = String(snapInfo.path);
+    expect('snapshot.bytes', Number(snapInfo.bytes) > 0, 'bytes=' + String(snapInfo.bytes));
+    let onDisk = false;
+    try {
+        onDisk = fs.statSync(snapPath).size > 0;
+    }
+    catch { /* 断言会抓到 */ }
+    expect('snapshot.file', onDisk, '文件不在盘上或为空: ' + snapPath);
+}
+
+// 10b) 恢复：关 fc_plugin_test、重开快照 → 重开文档里 Box203040 体积仍是 24000
+if (snapPath) {
+    const rest = await rpcCall('execute_code',
+        [restoreScript({ snapPath, docName, baseDir: snapDir }), null, false],
+        { timeoutMs: 60000 });
+    const restTxt = execTextOf(rest);
+    const rj = restTxt.indexOf('FC_RESTORE_JSON');
+    let restInfo = null;
+    if (rj >= 0) {
+        try {
+            restInfo = JSON.parse(restTxt.slice(rj + 'FC_RESTORE_JSON'.length).split(NL)[0]);
+        }
+        catch { /* 断言会抓到 */ }
+    }
+    say('restore', restInfo ?? restTxt.slice(0, 200));
+    expect('restore.receipt', restInfo !== null, '没有 FC_RESTORE_JSON: ' + restTxt.slice(0, 200));
+    if (restInfo && restInfo.opened) {
+        const vol = await rpcCall('execute_code', [
+            'import FreeCAD\nprint("REST_VOL", FreeCAD.getDocument(' + JSON.stringify(String(restInfo.opened)) +
+            ').getObject("Box203040").Shape.Volume)',
+        ], { timeoutMs: 20000 });
+        const rv = execTextOf(vol).match(/REST_VOL\s+([\d.]+)/);
+        expect('restore.volume', rv !== null && Math.abs(Number(rv[1]) - 24000) < 0.01,
+            rv ? 'REST_VOL=' + rv[1] : '重开文档体积读不到: ' + execTextOf(vol).slice(0, 150));
+    }
+}
+
+// 11) 收尾：再清一次测试文档（软失败；恢复后的文档名是快照文件名干，同样以 fc_plugin_test 开头）
 const cleanup3 = await rpcCall('execute_code', [cleanupPy, null, false], { timeoutMs: 30000 });
 say('cleanup_final', cleanup3.ok ? 'ok' : String(cleanup3.error));
 finish();

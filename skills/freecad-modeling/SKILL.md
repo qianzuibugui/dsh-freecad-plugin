@@ -5,7 +5,7 @@ description: FreeCAD 参数化建模与交付流水线（dsh-freecad-plugin）�
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-用 14 个 `fc_*` 工具直接驱动本机 FreeCAD。铁律先说：
+用 16 个 `fc_*` 工具直接驱动本机 FreeCAD。铁律先说：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（Part.makeBox 等）一律毫米，别被文档里的单位显示设置骗了；用户说 cm 就 ×10。
@@ -95,6 +95,21 @@ fc_obj_delete: doc=flange, obj=Box
 - 失败时 mutation 说明结局：`rolled_back`（无残留）/ `retained_invalid`（无效对象保留，
   用 fc_obj_get / fc_audit 查看后处理）/ `cleanup_incomplete`（列出残留对象，先 fc_scene_info 检查再重试）。
 
+## 备份与回滚：fc_snapshot / fc_restore
+
+risky 改动（大布尔、删对象、参数大改）前先打快照，出问题一条命令回滚：
+
+```
+fc_snapshot: doc=flange, label="before_fillet"   # 回执 path + bytes + md5
+fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore 安全快照，再关当前文档、重开快照
+```
+
+- 已存盘文档：saveCopy 保存当前内存状态，**不改文档的文件关联**。
+- 未存盘文档：saveAs 到快照路径（回执 note 说明，doc.FileName 从此指向快照文件）。
+- 恢复后文档名 = 快照文件名干（如 `flange_20261218-204500`），**后续调用都用新名**；
+  恢复前的状态在 `*_pre_restore_*` 安全快照里，丢不了。
+- 快照目录默认 `~/Documents/freecad-snapshots`。
+
 ## 人机协同与任务环
 
 - **fc_selection**：用户在 FreeCAD 窗口里选中对象/面/边/点，AI 读选择锚点
@@ -175,3 +190,5 @@ SOP：启动 → `fc_rt_job` 轮询（running 就稍后再 poll，**别重复提
 | `fc_obj_delete` | 删对象 | 写 |
 | `fc_selection` | 读用户 GUI 选择锚点 | 读 |
 | `fc_task_status` | 同步 GUI 任务轮询（超时后取结果） | 读 |
+| `fc_snapshot` | 文档备份点（saveCopy，path+md5 回执） | 写 |
+| `fc_restore` | 从快照回滚（自动 pre_restore 安全快照） | 写 |

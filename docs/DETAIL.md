@@ -1,6 +1,6 @@
-# dsh-freecad-plugin 详情（v0.1.0）
+# dsh-freecad-plugin 详情（v0.4.0）
 
-DSH × FreeCAD 直连插件：让 AI agent 通过 14 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模与交付。
+DSH × FreeCAD 直连插件：让 AI agent 通过 16 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模与交付。
 
 ## 架构
 
@@ -8,15 +8,19 @@ DSH × FreeCAD 直连插件：让 AI agent 通过 14 个 `fc_*` 工具直接驱�
 DSH host（Node, index.js）
    │  ctx.tools.register(defineTool(...))
    ▼
-lib/rpc.js —— spawn 随包 Python helper
+lib/rpc.js —— 持久 daemon 优先，一次性 spawn 回退
    ▼
-runtime/fc_rpc.py（xmlrpc.client，纯 stdlib）
+runtime/fc_rpc_daemon.py（常驻，行 JSON 协议）/ fc_rpc.py（一次性）
+（均为 xmlrpc.client，纯 stdlib）
    ▼  XML-RPC http://127.0.0.1:9875
 FreeCADMCP addon（FreeCAD 26.x 内，GUI 线程分发）
 ```
 
-Node 没有内置 XML-RPC，所以走 helper 子进程模式：每次调用约 200–400ms（Python 解释器启动占大头），
-对建模交互完全够用；helper 与 Node 两侧各有超时闸，任何一侧卡死都不会拖住 agent。
+Node 没有内置 XML-RPC，所以走 Python helper 子进程。v0.4.0 起优先走**持久 daemon**：
+每个 host:port 一个常驻 `fc_rpc_daemon.py`，行分隔 JSON 请求/响应、id 关联并发，
+每调只剩 RPC 往返（~10-50ms）；daemon 起不来时自动回退一次性 `fc_rpc.py`（~200-400ms，
+解释器启动占大头）。两条路径语义一致、都不抛异常，且各有超时闸——任何一侧卡死都不会拖住 agent。
+daemon 随宿主进程退出而退出（stdin EOF），崩溃后下次调用自动重建。
 
 ## 前置条件
 
@@ -44,6 +48,8 @@ Node 没有内置 XML-RPC，所以走 helper 子进程模式：每次调用约 2
 | `fc_obj_delete` | 删对象（被引用对象会报错） | 写 |
 | `fc_selection` | 读用户 GUI 选择锚点（object_name + subelement + position） | 读 |
 | `fc_task_status` | 同步 GUI 任务轮询（fc_rt_do 超时后按 task_id 取最终结果） | 读 |
+| `fc_snapshot` | 文档备份点（saveCopy 存当前状态，path + bytes + md5 回执） | 写 |
+| `fc_restore` | 从快照回滚（自动 pre_restore 安全快照 → 关文档 → 重开快照） | 写 |
 
 ## 配置（cordis.patch.yml config 段，全部可选）
 
@@ -65,11 +71,10 @@ Node 没有内置 XML-RPC，所以走 helper 子进程模式：每次调用约 2
 ## 路线图（v0.2+）
 
 - fc_export 开放网格精度参数；导出格式加 3mf。
-- 文档级快照/回滚（saveAs 备份点）。
 - 事务模板：常用零件库（法兰/支架/外壳）一键起步。
-- 持久 Python helper 通道（免每调 spawn，~200-400ms → ~10-50ms）。
 - FEM 仿真工具（run_fem_analysis + CalculiX 探测；property_mapper 已支持 FEM 约束）。
 - 零件库（get_parts_list / insert_part_from_library）与空间注释。
+- 打包卫生（LICENSE / CHANGELOG / engines / README）。
 
 ## 与旧桥接插件的关系
 
