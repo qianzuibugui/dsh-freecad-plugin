@@ -1,12 +1,13 @@
 /**
- * dsh-freecad-plugin —— host 侧入口（v0.4.0）。
+ * dsh-freecad-plugin —— host 侧入口（v0.5.0）。
  *
- * 对齐 dsh-blender-plugin 的体验：16 个工具让 AI 直接驱动 FreeCAD——
+ * 对齐 dsh-blender-plugin 的体验：17 个工具让 AI 直接驱动 FreeCAD——
  *   fc_health / fc_scene_info / fc_rt_do / fc_rt_see / fc_audit / fc_export
  *   + fc_rt_do_async / fc_rt_job（重活走后台线程，接 addon execute_code_async）
  *   + fc_obj_create / fc_obj_edit / fc_obj_delete / fc_obj_get（结构化对象操作，object_factory）
  *   + fc_selection / fc_task_status（选择锚点读取 / 同步 GUI 任务轮询）
  *   + fc_snapshot / fc_restore（文档备份点 / 回滚，saveCopy + open）
+ *   + fc_fem_run（CalculiX FEM 求解；ccx/gmsh 用 FreeCAD 自带二进制）
  * 通道升级（v0.4.0）：优先走持久 daemon（runtime/fc_rpc_daemon.py，行 JSON 协议），
  *   daemon 起不来时回退一次性 spawn（fc_rpc.py）——每调省 ~200-400ms 解释器启动。
  * 通道：Node → 随包 Python helper（runtime/fc_rpc.py，xmlrpc.client stdlib）
@@ -23,7 +24,7 @@ import { auditScript, exportScript, snapshotScript, restoreScript } from './lib/
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const NL = String.fromCharCode(10);
 const T = {
     health: 15000,
@@ -39,6 +40,7 @@ const T = {
     task: 15000,
     snapshot: 60000,
     restore: 60000,
+    fem: 615000,
 };
 
 // —— 图像附件（对齐 dsh-blender-plugin lib/utils/image.js：失败不静默，返回 why 由调用方写进文本）——
@@ -929,6 +931,71 @@ export function apply(ctx, config) {
             return {
                 text: '✗ restore 没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600),
             };
+        },
+    });
+
+    // ─────────────────────────── 17) fc_fem_run ───────────────────────────
+    reg('fc-fem-run', {
+        name: 'fc_fem_run',
+        description:
+            '【FreeCAD FEM 求解】对已有 FEM 分析容器跑 CalculiX 求解，返回结果摘要' +
+            '（vonMises 应力 max/min MPa、位移 max/min mm、节点数、结果对象名）。' +
+            '前提：文档里已有完整 FEM 模型——Fem::AnalysisPython 容器 + 材料（Fem::MaterialCommon）+ 网格' +
+            '（Fem::FemMeshGmsh，gmsh 自动划）+ 约束（Fem::ConstraintFixed / Fem::ConstraintForce 等），' +
+            '全部可用 fc_obj_create 创建（FEM 类型走 addon 的 Fem 工厂分支）；求解器缺失会自动补。' +
+            'CalculiX/gmsh 用 FreeCAD 自带二进制（bin/ccx.exe、bin/gmsh.exe）。' +
+            '注意：ConstraintForce 要 Force（带单位，如 "100 N"）+ References（施力面）+ Direction（方向参考）三者齐全，' +
+            '缺 References 会被前置检查拒绝。求解占 GUI 线程，秒级到分钟级；长求解显式给 timeout。' +
+            '失败回执带 working_dir（.inp/.dat/.frd 输出，排查用）。',
+        parameters: {
+            doc_name: { type: 'string', description: '文档名' },
+            analysis_name: { type: 'string', description: 'FEM 分析容器对象名（Fem::AnalysisPython）' },
+            timeout: { type: 'number', description: '求解器超时（秒，整数；不传用 addon 默认 600）' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => false,
+        timeoutMs: T.fem,
+        async execute(args) {
+            const docName = String(args.doc_name ?? '');
+            const analysisName = String(args.analysis_name ?? '');
+            if (!docName || !analysisName)
+                return { text: '✗ doc_name / analysis_name 必填。' };
+            const timeoutArg =
+                args.timeout === undefined || args.timeout === null ? null : Math.round(Number(args.timeout));
+            const validTimeout = timeoutArg !== null && Number.isFinite(timeoutArg) && timeoutArg >= 1;
+            // addon 校验 timeout 必须是整数——不传时省略参数走默认 600，别传 null。
+            const femArgs = validTimeout ? [docName, analysisName, timeoutArg] : [docName, analysisName];
+            const rpcTimeoutMs = validTimeout
+                ? Math.min(1800000, Math.max(30000, (timeoutArg + 15) * 1000))
+                : T.fem;
+            const r = await rpc('run_fem_analysis', femArgs, rpcTimeoutMs);
+            if (!r.ok)
+                return { text: '✗ run_fem_analysis 调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            if (res.success === true) {
+                const fmt = (x) => {
+                    const n = Number(x);
+                    return Number.isFinite(n) ? String(Math.round(n * 1000) / 1000) : '-';
+                };
+                const loads = Array.isArray(res.applied_loads)
+                    ? res.applied_loads.map((l0) => {
+                        const l = asRecord(l0);
+                        return String(l.kind ?? '?') + '→' + (Array.isArray(l.references) ? l.references.join(',') : '?');
+                    }).join('  ')
+                    : '?';
+                return {
+                    text:
+                        '✓ 求解完成 · 结果对象: ' + String(res.result_object ?? '?') + NL +
+                        '节点数: ' + String(res.node_count ?? '?') + NL +
+                        'vonMises(MPa): max ' + fmt(res.max_von_mises_MPa) + ' · min ' + fmt(res.min_von_mises_MPa) + NL +
+                        '位移(mm): max ' + fmt(res.max_displacement_mm) + ' · min ' + fmt(res.min_displacement_mm) + NL +
+                        '载荷: ' + loads,
+                };
+            }
+            const parts = ['✗ 求解失败: ' + String(res.error ?? '?')];
+            if (res.working_dir)
+                parts.push('working_dir: ' + String(res.working_dir) + '（含 .inp/.dat/.frd，排查失败看这里）');
+            return { text: capText(parts.join(NL)) };
         },
     });
 }

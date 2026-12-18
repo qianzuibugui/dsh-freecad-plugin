@@ -1,6 +1,6 @@
-# dsh-freecad-plugin 详情（v0.4.0）
+# dsh-freecad-plugin 详情（v0.5.0）
 
-DSH × FreeCAD 直连插件：让 AI agent 通过 16 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模与交付。
+DSH × FreeCAD 直连插件：让 AI agent 通过 17 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
 
 ## 架构
 
@@ -50,6 +50,7 @@ daemon 随宿主进程退出而退出（stdin EOF），崩溃后下次调用自�
 | `fc_task_status` | 同步 GUI 任务轮询（fc_rt_do 超时后按 task_id 取最终结果） | 读 |
 | `fc_snapshot` | 文档备份点（saveCopy 存当前状态，path + bytes + md5 回执） | 写 |
 | `fc_restore` | 从快照回滚（自动 pre_restore 安全快照 → 关文档 → 重开快照） | 写 |
+| `fc_fem_run` | CalculiX FEM 求解（vonMises/位移摘要；ccx/gmsh 用 FreeCAD 自带二进制） | 写 |
 
 ## 配置（cordis.patch.yml config 段，全部可选）
 
@@ -72,7 +73,6 @@ daemon 随宿主进程退出而退出（stdin EOF），崩溃后下次调用自�
 
 - fc_export 开放网格精度参数；导出格式加 3mf。
 - 事务模板：常用零件库（法兰/支架/外壳）一键起步。
-- FEM 仿真工具（run_fem_analysis + CalculiX 探测；property_mapper 已支持 FEM 约束）。
 - 零件库（get_parts_list / insert_part_from_library）与空间注释。
 - 打包卫生（LICENSE / CHANGELOG / engines / README）。
 

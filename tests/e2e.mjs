@@ -4,7 +4,7 @@
  *
  * 每一步都有断言：体积 24000 mm³、audit 三态、三格式落盘 bytes>0、截图 b64 非空、
  * 异步任务 done + 持久命名空间取回、结构化对象 建/改/查/删 环、任务历史可读、
- * 快照落盘 + 恢复后重开文档体积正确。任何断言失败 exit 1——绿灯 = 全链路绿。
+ * FEM 求解出结果、快照落盘 + 恢复后重开文档体积正确。任何断言失败 exit 1——绿灯 = 全链路绿。
  *
  * 跑法（本机无 node on PATH，用 DSH 的 Electron 当 node）：
  *   $env:ELECTRON_RUN_AS_NODE=1
@@ -226,6 +226,44 @@ const sel = await rpcCall('get_current_selection_anchor', [docName], { timeoutMs
 say('selection', sel.ok ? resOf(sel) : sel);
 expect('selection.shape', sel.ok && (resOf(sel).success === true || typeof resOf(sel).error === 'string'),
     sel.ok ? '' : String(sel.error));
+
+// 9d) FEM 求解冒烟：分析+材料+gmsh 网格+约束 → CalculiX 求解（实测管线，约 10-60s）
+const femA = await rpcCall('create_object',
+    [docName, { Name: 'E2EAnalysis', Type: 'Fem::AnalysisPython', Properties: {} }],
+    { timeoutMs: 30000 });
+say('fem_analysis', femA.ok ? resOf(femA).mutation_outcome : femA);
+expect('fem.analysis', femA.ok && resOf(femA).success === true,
+    femA.ok ? String(resOf(femA).error ?? '') : String(femA.error));
+if (femA.ok && resOf(femA).success === true) {
+    await rpcCall('create_object', [docName, {
+        Name: 'E2EMaterial', Type: 'Fem::MaterialCommon', Analysis: 'E2EAnalysis',
+        Properties: { Material: { Name: 'CalculiX-Steel', YoungsModulus: '210000 MPa', PoissonRatio: '0.30', Density: '7900 kg/m^3' } },
+    }], { timeoutMs: 30000 });
+    const femMesh = await rpcCall('create_object', [docName, {
+        Name: 'E2EMesh', Type: 'Fem::FemMeshGmsh', Analysis: 'E2EAnalysis',
+        Properties: { Part: 'Box203040', CharacteristicLengthMax: 5.0 },
+    }], { timeoutMs: 120000 });
+    say('fem_mesh', femMesh.ok ? resOf(femMesh).mutation_outcome : femMesh);
+    expect('fem.mesh', femMesh.ok && resOf(femMesh).success === true,
+        femMesh.ok ? String(resOf(femMesh).error ?? '') : String(femMesh.error));
+    await rpcCall('create_object', [docName, {
+        Name: 'E2EFixed', Type: 'Fem::ConstraintFixed', Analysis: 'E2EAnalysis',
+        Properties: { References: [{ object_name: 'Box203040', face: 'Face1' }] },
+    }], { timeoutMs: 30000 });
+    const femForce = await rpcCall('create_object', [docName, {
+        Name: 'E2EForce', Type: 'Fem::ConstraintForce', Analysis: 'E2EAnalysis',
+        Properties: { Force: '50 N', References: [{ object_name: 'Box203040', face: 'Face6' }], Direction: { object_name: 'Box203040', face: 'Face2' } },
+    }], { timeoutMs: 30000 });
+    expect('fem.force', femForce.ok && resOf(femForce).success === true,
+        femForce.ok ? String(resOf(femForce).error ?? '') : String(femForce.error));
+    const femRun = await rpcCall('run_fem_analysis', [docName, 'E2EAnalysis', 120], { timeoutMs: 150000 });
+    const runRes = resOf(femRun);
+    say('fem_run', femRun.ok ? { success: runRes.success, nodes: runRes.node_count, maxVM: runRes.max_von_mises_MPa } : femRun);
+    expect('fem.run', femRun.ok && runRes.success === true && Number(runRes.node_count) > 0,
+        femRun.ok ? String(runRes.error ?? 'node_count=' + String(runRes.node_count)) : String(femRun.error));
+    expect('fem.vonmises', femRun.ok && runRes.success === true && Number.isFinite(Number(runRes.max_von_mises_MPa)),
+        'max_von_mises=' + String(runRes.max_von_mises_MPa));
+}
 
 // 10) 快照：saveAs 到 tests/out/snapshots → 回执可解析 + 文件落盘 bytes>0
 const snapDir = path.join(here, 'out', 'snapshots');

@@ -5,7 +5,7 @@ description: FreeCAD 参数化建模与交付流水线（dsh-freecad-plugin）�
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-用 16 个 `fc_*` 工具直接驱动本机 FreeCAD。铁律先说：
+用 17 个 `fc_*` 工具直接驱动本机 FreeCAD。铁律先说：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（Part.makeBox 等）一律毫米，别被文档里的单位显示设置骗了；用户说 cm 就 ×10。
@@ -110,6 +110,40 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
   恢复前的状态在 `*_pre_restore_*` 安全快照里，丢不了。
 - 快照目录默认 `~/Documents/freecad-snapshots`。
 
+## FEM 仿真（fc_fem_run）：CalculiX 求解
+
+FreeCAD 的差异化能力——结构仿真。CalculiX（ccx）与 gmsh 是 **FreeCAD 自带二进制**
+（`bin/ccx.exe`、`bin/gmsh.exe`），无需另装。整套模型都用结构化工具搭（已实测跑通）：
+
+```
+# 1) 试件（Part 几何）
+fc_rt_do: box = doc.addObject("Part::Feature", "Box"); box.Shape = Part.makeBox(10,10,10); doc.recompute()
+# 2) 分析容器
+fc_obj_create: type=Fem::AnalysisPython, name=Analysis, properties={}
+# 3) 材料（带单位字符串）
+fc_obj_create: type=Fem::MaterialCommon, analysis=Analysis,
+    properties={"Material": {"Name": "CalculiX-Steel", "YoungsModulus": "210000 MPa", "PoissonRatio": "0.30", "Density": "7900 kg/m^3"}}
+# 4) 网格（gmsh 自动划；Part = 试件对象名）
+fc_obj_create: type=Fem::FemMeshGmsh, analysis=Analysis,
+    properties={"Part": "Box", "CharacteristicLengthMax": 3.0}
+# 5) 约束
+fc_obj_create: type=Fem::ConstraintFixed, analysis=Analysis,
+    properties={"References": [{"object_name": "Box", "face": "Face1"}]}
+fc_obj_create: type=Fem::ConstraintForce, analysis=Analysis,
+    properties={"Force": "100 N", "References": [{"object_name": "Box", "face": "Face6"}],
+                "Direction": {"object_name": "Box", "face": "Face2"}}
+# 6) 求解 → vonMises max/min MPa、位移 max/min mm、节点数、结果对象名
+fc_fem_run: doc=..., analysis=Analysis
+```
+
+**实测经验（别重踩）**：
+- **ConstraintForce 三件套缺一不可**：Force（带单位）+ **References（施力面）** + Direction（方向参考）。
+  缺 References 前置检查报 "has empty references"——最容易踩的坑。
+- 材料/力的单位是带单位字符串（`"210000 MPa"`、`"100 N"`），别传裸数字。
+- 求解器缺失会自动补（CalculiX 对象）；失败回执带 working_dir（.inp/.dat/.frd 在里面，排查求解问题看它）。
+- 求解占 GUI 线程；长求解显式给 timeout（秒）。
+- Face 编号（Face1..Face6）不保证固定语义；上约束前用 fc_rt_see 或 print BoundBox 确认哪面是哪面。
+
 ## 人机协同与任务环
 
 - **fc_selection**：用户在 FreeCAD 窗口里选中对象/面/边/点，AI 读选择锚点
@@ -192,3 +226,4 @@ SOP：启动 → `fc_rt_job` 轮询（running 就稍后再 poll，**别重复提
 | `fc_task_status` | 同步 GUI 任务轮询（超时后取结果） | 读 |
 | `fc_snapshot` | 文档备份点（saveCopy，path+md5 回执） | 写 |
 | `fc_restore` | 从快照回滚（自动 pre_restore 安全快照） | 写 |
+| `fc_fem_run` | CalculiX FEM 求解（vonMises/位移摘要） | 写 |

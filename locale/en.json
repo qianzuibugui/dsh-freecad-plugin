@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "FreeCAD Direct Plugin",
-    "description": "Sixteen tools that drive local FreeCAD directly: health check / scene info / GUI-thread Python / viewport screenshot / geometry audit / GLB·STEP·STL export / background async execution / job polling / structured object CRUD / selection anchor / sync task status / document snapshot & restore. Requires FreeCAD running with the FreeCADMCP addon RPC service up (auto-start configured). Ships with the freecad-modeling skill.",
+    "description": "Seventeen tools that drive local FreeCAD directly: health check / scene info / GUI-thread Python / viewport screenshot / geometry audit / GLB·STEP·STL export / background async execution / job polling / structured object CRUD / selection anchor / sync task status / document snapshot & restore / CalculiX FEM solve. Requires FreeCAD running with the FreeCADMCP addon RPC service up (auto-start configured). Ships with the freecad-modeling skill.",
     "detail": "docs/DETAIL.md"
   }
 }
