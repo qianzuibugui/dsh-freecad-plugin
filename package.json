@@ -1,0 +1,32 @@
+{
+  "name": "dsh-freecad-plugin",
+  "version": "0.2.0",
+  "private": true,
+  "description": "DSH × FreeCAD 直连插件（v0.2.0）：8 个工具让 AI 直接驱动 FreeCAD——健康检查、场景信息、GUI 线程 Python 执行、视口截图、几何体检、GLB/STEP/STL 导出、后台异步执行与任务轮询。通道：Node → 随包 Python helper（xmlrpc.client stdlib）→ FreeCADMCP addon XML-RPC（127.0.0.1:9875）。需要 FreeCAD 已启动且 FreeCADMCP addon 已配置 auto_start_rpc。随包 freecad-modeling skill。",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "cordis.patch.yml",
+    "index.js",
+    "lib",
+    "runtime",
+    "skills",
+    "docs",
+    "locale/*.json",
+    "icon.svg",
+    "!**/__pycache__"
+  ],
+  "keywords": ["dsh", "freecad", "ai-agent", "tooling", "parametric", "cad", "skill"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": ">=0.0.1-rc <2"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-tools": { "optional": true }
+  }
+}

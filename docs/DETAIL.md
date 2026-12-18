@@ -1,0 +1,69 @@
+# dsh-freecad-plugin 详情（v0.1.0）
+
+DSH × FreeCAD 直连插件：让 AI agent 通过 8 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模与交付。
+
+## 架构
+
+```
+DSH host（Node, index.js）
+   │  ctx.tools.register(defineTool(...))
+   ▼
+lib/rpc.js —— spawn 随包 Python helper
+   ▼
+runtime/fc_rpc.py（xmlrpc.client，纯 stdlib）
+   ▼  XML-RPC http://127.0.0.1:9875
+FreeCADMCP addon（FreeCAD 26.x 内，GUI 线程分发）
+```
+
+Node 没有内置 XML-RPC，所以走 helper 子进程模式：每次调用约 200–400ms（Python 解释器启动占大头），
+对建模交互完全够用；helper 与 Node 两侧各有超时闸，任何一侧卡死都不会拖住 agent。
+
+## 前置条件
+
+1. FreeCAD 26.x 已安装并启动。
+2. FreeCADMCP addon 已装入**版本化**配置目录：`%APPDATA%\FreeCAD\v26-3\Mod\FreeCADMCP`
+   （注意：根目录 `FreeCAD\Mod` 不会被扫描，这是踩过的坑）。
+3. addon 自动启动 RPC：`%APPDATA%\FreeCAD\v26-3\freecad_mcp_settings.json` 里 `auto_start_rpc: true`。
+4. 系统里有 Python 3.10+（探测顺序：config.python → FC_PYTHON → 常见安装路径 → PATH）。
+
+## 工具
+
+| 工具 | 说明 | 读/写 |
+|---|---|---|
+| `fc_health` | RPC 可达性、addon/协议版本、GUI dispatch 状态、异步任务数、访问策略、配置是否需重启、超时上限、Python 路径 | 读 |
+| `fc_scene_info` | 打开的文档 + 每文档对象数量/类型分布/前 15 个名字 | 读 |
+| `fc_rt_do` | GUI 线程执行 Python（print 回传；可选 timeout / rollback） | 写 |
+| `fc_rt_see` | 活动视口截图（标准视角/对焦对象/限定文档）→ 图像附件 | 读 |
+| `fc_audit` | 带 Shape 对象体检：valid/实体/体积/面积/包围盒/面数 + PASS/WARN/FAIL | 读 |
+| `fc_export` | glb / step / stl 导出，回执含绝对路径 + bytes + md5 | 写 |
+| `fc_rt_do_async` | 后台线程执行重 OCCT 活（立即返回 job_id；写文档走 commit(fn)） | 写 |
+| `fc_rt_job` | 异步任务状态轮询（running/done/failed + traceback；不给 job_id = 列全部） | 读 |
+
+## 配置（cordis.patch.yml config 段，全部可选）
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `rpcHost` | `127.0.0.1` | addon RPC 地址 |
+| `rpcPort` | `9875` | addon RPC 端口 |
+| `python` | 自动探测 | Python 解释器绝对路径 |
+| `exportsDir` | `~/Documents/freecad-exports` | fc_export 未指定 path 时的落盘目录 |
+
+## 故障排查
+
+- **fc_health 报 connection refused**：FreeCAD 没开，或 addon 没起 RPC。启动 FreeCAD；
+  检查 `freecad_mcp_settings.json` 的 `auto_start_rpc`。
+- **fc_health 报无法启动 Python**：设置 config.python 为绝对路径，或设环境变量 FC_PYTHON。
+- **fc_rt_see 返回空**：FreeCAD 没有可见 3D 视口（最小化/无显示会话）。恢复窗口再截。
+- **execute_code 超时**：任务可能仍在 GUI 线程跑——回执带 task_id，`fc_health` 看 quiescent，别堆积重试；重活改 `fc_rt_do_async`。
+
+## 路线图（v0.2+）
+
+- fc_export 开放网格精度参数；导出格式加 3mf。
+- 文档级快照/回滚（saveAs 备份点）。
+- 事务模板：常用零件库（法兰/支架/外壳）一键起步。
+- 结构化对象工具（create/edit/delete_object）；FEM 仿真（run_fem_analysis）。
+
+## 与旧桥接插件的关系
+
+`@local/freecad-mcp`（MCP stdio 桥接）已停用备份于
+`backups/freecad-mcp-bridge-20261218/`。本插件不依赖它，直接走 XML-RPC。

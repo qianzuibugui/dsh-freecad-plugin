@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "FreeCAD 直连插件",
+    "description": "8 个工具直接驱动本机 FreeCAD：健康检查 / 场景信息 / GUI 线程执行 Python / 视口截图 / 几何体检 / GLB·STEP·STL 导出 / 后台异步执行 / 任务轮询。需要 FreeCAD 已启动且 FreeCADMCP addon 的 RPC 服务已运行（已配置自动启动）。随包 freecad-modeling 建模技能。",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,184 @@
+/**
+ * helper 联调测试：走与工具面**同一条通道**（lib/rpc.js → runtime/fc_rpc.py → XML-RPC 9875）
+ * 和**同一份脚本**（lib/scripts.js），覆盖 ping → 建文档 → 建模 → 体检 → 三格式导出 → 截图。
+ *
+ * 每一步都有断言：体积 24000 mm³、audit 三态、三格式落盘 bytes>0、截图 b64 非空、
+ * 异步任务 done + 持久命名空间取回。任何断言失败 exit 1——绿灯 = 全链路绿。
+ *
+ * 跑法（本机无 node on PATH，用 DSH 的 Electron 当 node）：
+ *   $env:ELECTRON_RUN_AS_NODE=1
+ *   & 'C:\Users\wy\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe' tests\e2e.mjs
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { rpcCall, findPython } from '../lib/rpc.js';
+import { auditScript, exportScript } from '../lib/scripts.js';
+
+const NL = String.fromCharCode(10);
+const here = path.dirname(fileURLToPath(import.meta.url));
+const outDir = path.join(here, 'out');
+const report = [];
+const failures = [];
+
+const say = (k, v) => {
+    const s = typeof v === 'string' ? v : JSON.stringify(v);
+    report.push(k + ': ' + String(s).slice(0, 400));
+    console.error('· ' + k);
+};
+const expect = (k, cond, detail) => {
+    if (!cond)
+        failures.push(k + (detail ? ': ' + String(detail).slice(0, 300) : ''));
+};
+const resOf = (r) => (r.ok && r.result && typeof r.result === 'object' && !Array.isArray(r.result) ? r.result : {});
+const execTextOf = (r) => {
+    const res = resOf(r);
+    return String(res.message ?? '') + NL + String(res.output ?? '') + NL + String(res.error ?? '');
+};
+const finish = () => {
+    console.log(report.join(NL));
+    if (failures.length) {
+        console.log('E2E_FAIL（' + String(failures.length) + ' 条断言失败）');
+        for (const f of failures)
+            console.log('  ✗ ' + f);
+        process.exit(1);
+    }
+    console.log('E2E_DONE');
+};
+// 致命失败（后续步骤依赖它）：立即收尾退出。
+const die = (why) => {
+    failures.push('致命: ' + why);
+    finish();
+};
+
+say('python', findPython());
+try {
+    fs.mkdirSync(outDir, { recursive: true });
+}
+catch { /* 已存在或无权限——导出断言会抓到 */ }
+
+// 1) ping
+const ping = await rpcCall('ping', [], { timeoutMs: 8000 });
+say('ping', ping);
+if (!ping.ok)
+    die('ping 失败: ' + String(ping.error));
+
+// 2) 清掉旧测试文档（软失败：不阻断，但重名导致 create 失败会被下面的断言抓到）
+const cleanupPy =
+    'import FreeCAD\nfor n in list(FreeCAD.listDocuments()):\n    if n.startswith("fc_plugin_test"):\n        FreeCAD.closeDocument(n)';
+const cleanup = await rpcCall('execute_code', [cleanupPy, null, false], { timeoutMs: 30000 });
+say('cleanup', cleanup.ok ? 'ok' : cleanup);
+
+// 3) 建文档
+const cr = await rpcCall('create_document', ['fc_plugin_test'], { timeoutMs: 20000 });
+say('create', cr);
+if (!cr.ok || !resOf(cr).document_name)
+    die('create_document 失败: ' + String(cr.ok ? '无 document_name' : cr.error));
+const docName = String(resOf(cr).document_name);
+
+// 4) 建模：20×30×40 长方体，断言体积 24000 mm³
+const buildPy = [
+    'import FreeCAD, Part',
+    'doc = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'obj = doc.addObject("Part::Feature", "Box203040")',
+    'obj.Shape = Part.makeBox(20, 30, 40)',
+    'doc.recompute()',
+    'print("VOLUME", obj.Shape.Volume)',
+].join(NL);
+const build = await rpcCall('execute_code', [buildPy, null, false], { timeoutMs: 60000 });
+const buildTxt = execTextOf(build);
+const vm = buildTxt.match(/VOLUME\s+([\d.]+)/);
+say('build', build.ok ? (vm ? 'VOLUME=' + vm[1] : buildTxt.slice(0, 200)) : build);
+expect('build.exec', build.ok && resOf(build).success === true, build.ok ? '' : String(build.error));
+expect('build.volume', vm !== null && Math.abs(Number(vm[1]) - 24000) < 0.01,
+    vm ? 'VOLUME=' + vm[1] : '没打印 VOLUME: ' + buildTxt.slice(0, 200));
+
+// 5) 体检（lib/scripts.js 同一份脚本）：断言标记行可解析 + Box203040 是有效实体且体积对
+const audit = await rpcCall('execute_code', [auditScript(), null, false], { timeoutMs: 60000 });
+const auditTxt = execTextOf(audit);
+const ai = auditTxt.indexOf('FC_AUDIT_JSON');
+let auditRows = null;
+if (ai >= 0) {
+    try {
+        auditRows = JSON.parse(auditTxt.slice(ai + 'FC_AUDIT_JSON'.length).split(NL)[0]);
+    }
+    catch { /* 下面断言会抓到 */ }
+}
+const row = Array.isArray(auditRows) ? auditRows.find((x) => x && x.name === 'Box203040') : null;
+say('audit', Array.isArray(auditRows) ? auditRows.length + ' 行' : auditTxt.slice(0, 200));
+expect('audit.exec', audit.ok && resOf(audit).success === true, audit.ok ? '' : String(audit.error));
+expect('audit.marker', ai >= 0, '没有 FC_AUDIT_JSON 标记行');
+expect('audit.box', row !== undefined && row !== null && row.valid === true &&
+    Math.abs(Number(row.volume_mm3) - 24000) < 0.01,
+    row ? JSON.stringify(row).slice(0, 200) : 'audit 行里没有 Box203040');
+
+// 6) 三格式导出：断言回执可解析 + bytes>0 + 文件真实落盘
+for (const fmt of ['stl', 'glb', 'step']) {
+    const py = exportScript({ fmt, docName, objNames: [], outPath: null, baseDir: outDir });
+    const r = await rpcCall('execute_code', [py, null, false], { timeoutMs: 120000 });
+    const txt = execTextOf(r);
+    const ji = txt.indexOf('FC_EXPORT_JSON');
+    let info = null;
+    if (ji >= 0) {
+        try {
+            info = JSON.parse(txt.slice(ji + 'FC_EXPORT_JSON'.length).split(NL)[0]);
+        }
+        catch { /* 下面断言会抓到 */ }
+    }
+    say('export_' + fmt, info ?? txt.slice(0, 200));
+    expect('export_' + fmt + '.exec', r.ok && resOf(r).success === true, r.ok ? '' : String(r.error));
+    expect('export_' + fmt + '.receipt', info !== null, '没有 FC_EXPORT_JSON: ' + txt.slice(0, 200));
+    if (info) {
+        expect('export_' + fmt + '.bytes', Number(info.bytes) > 0, 'bytes=' + String(info.bytes));
+        let onDisk = false;
+        try {
+            onDisk = fs.statSync(String(info.path)).size > 0;
+        }
+        catch { /* 断言会抓到 */ }
+        expect('export_' + fmt + '.file', onDisk, '文件不在盘上或为空: ' + String(info.path));
+    }
+}
+
+// 7) 截图：断言 b64 非空
+const shot = await rpcCall('get_active_screenshot', ['Isometric', 480, 270, null, docName], { timeoutMs: 60000 });
+const b64len = shot.ok && typeof shot.result === 'string' ? shot.result.length : 0;
+say('screenshot', shot.ok ? { ok: true, b64len } : shot);
+expect('screenshot', b64len > 100, 'b64len=' + String(b64len) + '（没有匹配的显示视图？）');
+
+// 8) 异步执行：启动 → 轮询 → 持久命名空间取回（fc_rt_do_async / fc_rt_job 同通道）
+const asyncPy = [
+    'import Part',
+    '_fc_e2e_async_shape = Part.makeBox(5, 5, 5)',
+    '_fc_e2e_async_done = True',
+].join(NL);
+const la = await rpcCall('execute_code_async', [asyncPy], { timeoutMs: 20000 });
+const laRes = resOf(la);
+say('async_launch', la.ok ? { job_id: laRes.job_id } : la);
+expect('async.launch', la.ok && laRes.success === true && typeof laRes.job_id === 'string',
+    la.ok ? String(laRes.error ?? '') : String(la.error));
+if (la.ok && laRes.success === true && typeof laRes.job_id === 'string') {
+    let job = null;
+    for (let i = 0; i < 20; i++) {
+        const st = await rpcCall('get_async_status', [String(laRes.job_id)], { timeoutMs: 10000 });
+        if (st.ok && resOf(st).success === true) {
+            job = resOf(st).job;
+            if (job && (job.state === 'done' || job.state === 'failed'))
+                break;
+        }
+        await new Promise((r) => setTimeout(r, 500));
+    }
+    say('async_job', job ?? '未取到状态');
+    expect('async.state', job !== null && job.state === 'done',
+        job ? 'state=' + String(job.state) + ' ' + String(job.error ?? '') : '轮询 20 次未取到状态');
+    // 持久命名空间：异步 worker 写的变量，同步 GUI 线程应可见（5³ = 125 mm³）
+    const pick = await rpcCall('execute_code', ['print("ASYNC_VOL", _fc_e2e_async_shape.Volume)'], { timeoutMs: 20000 });
+    const pv = execTextOf(pick).match(/ASYNC_VOL\s+([\d.]+)/);
+    expect('async.namespace', pv !== null && Math.abs(Number(pv[1]) - 125) < 0.01,
+        pv ? 'ASYNC_VOL=' + pv[1] : '同步命名空间取不到变量: ' + execTextOf(pick).slice(0, 200));
+}
+
+// 9) 收尾：再清一次测试文档（软失败）
+const cleanup2 = await rpcCall('execute_code', [cleanupPy, null, false], { timeoutMs: 30000 });
+say('cleanup_end', cleanup2.ok ? 'ok' : String(cleanup2.error));
+
+finish();

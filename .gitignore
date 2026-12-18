@@ -1,0 +1,9 @@
+# 测试导出产物（e2e 每次重跑生成，不入库）
+tests/out/
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# Node
+node_modules/
