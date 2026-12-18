@@ -1,13 +1,16 @@
 /**
- * dsh-freecad-plugin —— host 侧入口（v0.6.0）。
+ * dsh-freecad-plugin —— host 侧入口（v0.7.0）。
  *
- * 对齐 dsh-blender-plugin 的体验：17 个工具让 AI 直接驱动 FreeCAD——
+ * 对齐 dsh-blender-plugin 的体验：20 个工具让 AI 直接驱动 FreeCAD——
  *   fc_health / fc_scene_info / fc_rt_do / fc_rt_see / fc_audit / fc_export
  *   + fc_rt_do_async / fc_rt_job（重活走后台线程，接 addon execute_code_async）
  *   + fc_obj_create / fc_obj_edit / fc_obj_delete / fc_obj_get（结构化对象操作，object_factory）
  *   + fc_selection / fc_task_status（选择锚点读取 / 同步 GUI 任务轮询）
  *   + fc_snapshot / fc_restore（文档备份点 / 回滚，saveCopy + open）
  *   + fc_fem_run（CalculiX FEM 求解；ccx/gmsh 用 FreeCAD 自带二进制）
+ *   + fc_parts_list / fc_part_insert（零件库浏览 / 从库插入零件）
+ *   + fc_reload_document（重开文档，拾取外部进程的文件改动）
+ * fc_export（v0.7.0）：加 3mf 格式 + STL 网格精度参数（linear/angular deflection）。
  * 通道升级（v0.4.0）：优先走持久 daemon（runtime/fc_rpc_daemon.py，行 JSON 协议），
  *   daemon 起不来时回退一次性 spawn（fc_rpc.py）——每调省 ~200-400ms 解释器启动。
  * 通道升级（v0.6.0）：daemon 每请求一线程并发（addon 是 ThreadingMixIn），非 GUI 方法
@@ -28,7 +31,7 @@ import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScrip
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
 
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const NL = String.fromCharCode(10);
 const T = {
     health: 15000,
@@ -45,6 +48,9 @@ const T = {
     snapshot: 60000,
     restore: 60000,
     fem: 615000,
+    parts: 15000,
+    insert: 60000,
+    reload: 60000,
 };
 
 // —— 图像附件（对齐 dsh-blender-plugin lib/utils/image.js：失败不静默，返回 why 由调用方写进文本）——
@@ -527,24 +533,26 @@ export function apply(ctx, config) {
     reg('fc-export', {
         name: 'fc_export',
         description:
-            '【导出交付】把文档（或指定对象）导出为 glb / step / stl，回执含绝对路径 + bytes + md5。' +
-            'step 走 Part.export（工程交付/CAM），glb 走 ImportGui.export（渲染/网页），stl 走网格化导出（3D 打印）。' +
+            '【导出交付】把文档（或指定对象）导出为 glb / step / stl / 3mf，回执含绝对路径 + bytes + md5。' +
+            'step 走 Part.export（工程交付/CAM），glb 走 ImportGui.export（渲染/网页），stl 走网格化导出（3D 打印，linear/angular_deflection 控精度），3mf 走 Mesh.export（现代打印格式）。' +
             'objects 不传 = 导出文档里全部带 Shape 的对象。path 不传 = 落到默认导出目录（config.exportsDir 或 文档/freecad-exports）。' +
             '大装配导出慢：显式给 timeout。导出前建议先 fc_audit。',
         parameters: {
-            format: { type: 'string', description: 'glb | step | stl（默认 glb）' },
+            format: { type: 'string', description: 'glb | step | stl | 3mf（默认 glb）' },
             doc_name: { type: 'string', description: '文档名（默认活动文档）' },
             objects: { type: 'string', description: '逗号分隔的对象名（默认全部带 Shape 的对象）' },
             path: { type: 'string', description: '输出文件绝对路径（默认自动命名）' },
             timeout: { type: 'number', description: 'GUI 线程超时（秒），大装配建议 120–300' },
+            linear_deflection: { type: 'number', description: 'STL 网格线性偏差（mm），越小越细，默认 0.1；仅影响 stl' },
+            angular_deflection: { type: 'number', description: 'STL 网格角度偏差（弧度），越小越细，默认 0.5；仅影响 stl' },
         },
         output: { schema: ANY_SCHEMA, render: renderOne },
         isConcurrencySafe: () => false,
         timeoutMs: T.export,
         async execute(args) {
             const fmtRaw = String(args.format ?? 'glb').toLowerCase();
-            if (!['glb', 'step', 'stl'].includes(fmtRaw))
-                return { text: '✗ format 只支持 glb / step / stl（收到 ' + fmtRaw + '）' };
+            if (!['glb', 'step', 'stl', '3mf'].includes(fmtRaw))
+                return { text: '✗ format 只支持 glb / step / stl / 3mf（收到 ' + fmtRaw + '）' };
             // path 后缀一致性：format=step 却给 .glb 会把 STEP 内容写进 .glb 且不报错——提前拦下。
             const wantExts = fmtRaw === 'step' ? ['.step', '.stp'] : ['.' + fmtRaw];
             if (args.path) {
@@ -572,6 +580,8 @@ export function apply(ctx, config) {
                 objNames,
                 outPath,
                 baseDir: exportsDirCfg || '',
+                linearDeflection: args.linear_deflection,
+                angularDeflection: args.angular_deflection,
             });
             const r = await rpc('execute_code', [py, timeoutArg, false], rpcTimeoutMs);
             if (!r.ok)
@@ -1057,6 +1067,94 @@ export function apply(ctx, config) {
             if (res.working_dir)
                 parts.push('working_dir: ' + String(res.working_dir) + '（含 .inp/.dat/.frd，排查失败看这里）');
             return { text: capText(parts.join(NL)) };
+        },
+    });
+
+    // ─────────────────────────── 18) fc_parts_list ───────────────────────────
+    reg('fc-parts-list', {
+        name: 'fc_parts_list',
+        description:
+            '【FreeCAD 零件库】列出零件库里的 .FCStd 文件（相对路径）。' +
+            '零件库目录是 %APPDATA%\\FreeCAD\\v26-3\\Mod\\parts_library；未装零件库插件时返回空列表。' +
+            '这里返回的路径可直接传给 fc_part_insert 把零件插入当前文档。只读。',
+        parameters: {},
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => true,
+        timeoutMs: T.parts,
+        async execute() {
+            const r = await rpc('get_parts_list', [], T.parts);
+            if (!r.ok)
+                return { text: '✗ get_parts_list 调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const list = Array.isArray(r.result) ? r.result : [];
+            if (list.length === 0)
+                return { text: '零件库：未安装或为空（%APPDATA%\\FreeCAD\\v26-3\\Mod\\parts_library 下无 .FCStd）。仍可用 fc_rt_do / fc_obj_create 直接建模。' };
+            const lines = ['零件库: ' + String(list.length) + ' 个零件（相对路径，供 fc_part_insert）:'];
+            for (const p of list.slice(0, 50))
+                lines.push('· ' + String(p));
+            if (list.length > 50)
+                lines.push('…还有 ' + String(list.length - 50) + ' 个');
+            return { text: lines.join(NL) };
+        },
+    });
+
+    // ─────────────────────────── 19) fc_part_insert ───────────────────────────
+    reg('fc-part-insert', {
+        name: 'fc_part_insert',
+        description:
+            '【FreeCAD 从零件库插入】把零件库里的零件插入当前文档（mergeProject）。' +
+            'relative_path 用 fc_parts_list 返回的相对路径（越出库外的路径会被拒绝）。' +
+            '没有打开的文档时会自动新建一个。写操作。',
+        parameters: {
+            relative_path: { type: 'string', description: 'fc_parts_list 返回的零件相对路径' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => false,
+        timeoutMs: T.insert,
+        async execute(args) {
+            const rel = String(args.relative_path ?? '');
+            if (!rel)
+                return { text: '✗ relative_path 必填（先用 fc_parts_list 看可用零件）。' };
+            const r = await rpc('insert_part_from_library', [rel], T.insert);
+            if (!r.ok)
+                return { text: '✗ insert_part_from_library 调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            if (res.success === true)
+                return { text: '✓ 已插入零件: ' + rel + (res.message ? ' · ' + String(res.message) : '') + NL + '用 fc_scene_info / fc_audit 查看插入的对象。' };
+            return { text: '✗ 插入失败: ' + String(res.error ?? '?') + NL + '修法: 用 fc_parts_list 确认路径存在且在库内。' };
+        },
+    });
+
+    // ─────────────────────────── 20) fc_reload_document ───────────────────────────
+    reg('fc-reload-document', {
+        name: 'fc_reload_document',
+        description:
+            '【FreeCAD 重开文档】关闭并重开一个文档，拾取外部进程（如 freecadcmd 无头）对文件做的改动。' +
+            '重开后的文档按文件名干命名（可能与原文档名不同），回执含实际新名，后续调用都用新名。' +
+            '未存盘文档（盘上无文件）无法重载。写操作（会关闭当前文档）。',
+        parameters: {
+            doc_name: { type: 'string', description: '要重载的文档名' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => false,
+        timeoutMs: T.reload,
+        async execute(args) {
+            const docName = String(args.doc_name ?? '');
+            if (!docName)
+                return { text: '✗ doc_name 必填。' };
+            const r = await rpc('reload_document', [docName], T.reload);
+            if (!r.ok)
+                return { text: '✗ reload_document 调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            if (res.success === true) {
+                const newName = String(res.document_name ?? docName);
+                return {
+                    text:
+                        '✓ 已重载 · 新文档名: ' + newName +
+                        (newName !== docName ? '（与原名 "' + docName + '" 不同，按文件名干命名）' : '') + NL +
+                        '后续 fc_rt_do / fc_obj_* / fc_audit 都用 ' + newName + '。',
+                };
+            }
+            return { text: '✗ 重载失败: ' + String(res.error ?? '?') + NL + 'mutation: ' + String(res.mutation_outcome ?? '?') };
         },
     });
 }

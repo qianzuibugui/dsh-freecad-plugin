@@ -5,7 +5,7 @@ description: FreeCAD 参数化建模与交付流水线（dsh-freecad-plugin）�
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-用 17 个 `fc_*` 工具直接驱动本机 FreeCAD。铁律先说：
+用 20 个 `fc_*` 工具直接驱动本机 FreeCAD。铁律先说：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（Part.makeBox 等）一律毫米，别被文档里的单位显示设置骗了；用户说 cm 就 ×10。
@@ -62,7 +62,8 @@ doc.recompute()
 
 ### 5. 导出
 
-`fc_export`：format 按用途选（step=工程 / glb=展示 / stl=打印）。
+`fc_export`：format 按用途选（step=工程 / glb=展示 / stl=打印 / 3mf=现代打印格式）。
+stl 可用 `linear_deflection` / `angular_deflection` 调网格精度（越小越细，默认 0.1 / 0.5）。
 回执里有 path + md5——把 path 报给用户，md5 留作交付凭证。
 
 ### 6. 存盘
@@ -215,7 +216,7 @@ SOP：启动 → `fc_rt_job` 轮询（running 就稍后再 poll，**别重复提
 | `fc_rt_do` | GUI 线程执行 Python | 写 |
 | `fc_rt_see` | 视口截图回传（帧去重，force=true 强制） | 读 |
 | `fc_audit` | 几何体检（verdict 三态） | 读 |
-| `fc_export` | glb/step/stl 导出 + md5 回执 | 写 |
+| `fc_export` | glb/step/stl/3mf 导出 + md5 回执（STL 精度可调） | 写 |
 | `fc_rt_do_async` | 后台线程执行重活（写文档走 commit） | 写 |
 | `fc_rt_job` | 异步任务状态轮询 | 读 |
 | `fc_obj_create` | 结构化建对象（事务回滚 + 有效性校验） | 写 |
@@ -227,3 +228,6 @@ SOP：启动 → `fc_rt_job` 轮询（running 就稍后再 poll，**别重复提
 | `fc_snapshot` | 文档备份点（saveCopy，path+md5 回执） | 写 |
 | `fc_restore` | 从快照回滚（自动 pre_restore 安全快照） | 写 |
 | `fc_fem_run` | CalculiX FEM 求解（vonMises/位移摘要） | 写 |
+| `fc_parts_list` | 零件库 .FCStd 列表（未装库返回空） | 读 |
+| `fc_part_insert` | 从零件库插入零件（mergeProject） | 写 |
+| `fc_reload_document` | 重开文档拾取外部改动 | 写 |

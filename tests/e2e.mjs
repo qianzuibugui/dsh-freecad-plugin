@@ -116,7 +116,7 @@ expect('audit.box', row !== undefined && row !== null && row.valid === true &&
     row ? JSON.stringify(row).slice(0, 200) : 'audit 行里没有 Box203040');
 
 // 6) 三格式导出：断言回执可解析 + bytes>0 + 文件真实落盘
-for (const fmt of ['stl', 'glb', 'step']) {
+for (const fmt of ['stl', 'glb', 'step', '3mf']) {
     const py = exportScript({ fmt, docName, objNames: [], outPath: null, baseDir: outDir });
     const r = await rpcCall('execute_code', [py, null, false], { timeoutMs: 120000 });
     const txt = execTextOf(r);
@@ -264,6 +264,34 @@ if (femA.ok && resOf(femA).success === true) {
     expect('fem.vonmises', femRun.ok && runRes.success === true && Number.isFinite(Number(runRes.max_von_mises_MPa)),
         'max_von_mises=' + String(runRes.max_von_mises_MPa));
 }
+
+// 9e) 零件库冒烟：get_parts_list 应返回列表（未装库时空列表也是合法形态）
+const partsR = await rpcCall('get_parts_list', [], { timeoutMs: 15000 });
+say('parts_list', partsR.ok ? { count: Array.isArray(partsR.result) ? partsR.result.length : '?' } : partsR);
+expect('parts.list', partsR.ok && Array.isArray(partsR.result), partsR.ok ? '' : String(partsR.error));
+
+// 9f) reload_document 冒烟：新文档 → saveAs 到 temp → 重载 → 期望 success + document_name
+await rpcCall('execute_code', ['import FreeCAD\nfor n in list(FreeCAD.listDocuments()):\n    if n == "fc_reload_probe": FreeCAD.closeDocument(n)'], { timeoutMs: 15000 });
+const rlSetup = await rpcCall('execute_code', [
+    'import FreeCAD, Part, os, tempfile\n' +
+    'doc = FreeCAD.newDocument("fc_reload_probe")\n' +
+    'o = doc.addObject("Part::Feature", "R")\n' +
+    'o.Shape = Part.makeBox(10, 10, 10)\n' +
+    'doc.recompute()\n' +
+    'p = os.path.join(tempfile.gettempdir(), "fc_reload_probe.FCStd")\n' +
+    'doc.saveAs(p)\n' +
+    'print("RL_SETUP_OK", os.path.exists(p))',
+], { timeoutMs: 30000 });
+const rlSetupTxt = execTextOf(rlSetup);
+expect('reload.setup', rlSetup.ok && /RL_SETUP_OK True/.test(rlSetupTxt), rlSetupTxt.slice(0, 150));
+const rl = await rpcCall('reload_document', ['fc_reload_probe'], { timeoutMs: 30000 });
+const rlRes = resOf(rl);
+say('reload', rl.ok ? { document_name: rlRes.document_name } : rl);
+expect('reload.ok', rl.ok && rlRes.success === true, rl.ok ? String(rlRes.error ?? '') : String(rl.error));
+expect('reload.name', rl.ok && typeof rlRes.document_name === 'string' && rlRes.document_name.length > 0,
+    'document_name=' + String(rlRes.document_name));
+// 清理：关 fc_reload_probe（重载后文档名按文件干命名，前缀匹配关闭）
+await rpcCall('execute_code', ['import FreeCAD\nfor n in list(FreeCAD.listDocuments()):\n    if n.startswith("fc_reload_probe"): FreeCAD.closeDocument(n)'], { timeoutMs: 15000 });
 
 // 10) 快照：saveAs 到 tests/out/snapshots → 回执可解析 + 文件落盘 bytes>0
 const snapDir = path.join(here, 'out', 'snapshots');

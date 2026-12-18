@@ -1,6 +1,6 @@
-# dsh-freecad-plugin 详情（v0.6.0）
+# dsh-freecad-plugin 详情（v0.7.0）
 
-DSH × FreeCAD 直连插件：让 AI agent 通过 17 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
+DSH × FreeCAD 直连插件：让 AI agent 通过 20 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
 
 ## 架构
 
@@ -42,7 +42,7 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 | `fc_rt_do` | GUI 线程执行 Python（print 回传；可选 timeout / rollback） | 写 |
 | `fc_rt_see` | 活动视口截图（标准视角/对焦对象/限定文档）→ 图像附件；帧去重（同画面不重复附，force=true 强制） | 读 |
 | `fc_audit` | 带 Shape 对象体检：valid/实体/体积/面积/包围盒/面数 + PASS/WARN/FAIL | 读 |
-| `fc_export` | glb / step / stl 导出，回执含绝对路径 + bytes + md5 | 写 |
+| `fc_export` | glb / step / stl / 3mf 导出（STL 精度 linear/angular_deflection 可调），回执含绝对路径 + bytes + md5 | 写 |
 | `fc_rt_do_async` | 后台线程执行重 OCCT 活（立即返回 job_id；写文档走 commit(fn)） | 写 |
 | `fc_rt_job` | 异步任务状态轮询（running/done/failed + traceback；不给 job_id = 列全部） | 读 |
 | `fc_obj_create` | 结构化建对象：TypeId + 属性字典（事务回滚 + 有效性校验 + 受限模式策略） | 写 |
@@ -54,6 +54,9 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 | `fc_snapshot` | 文档备份点（saveCopy 存当前状态，path + bytes + md5 回执） | 写 |
 | `fc_restore` | 从快照回滚（自动 pre_restore 安全快照 → 关文档 → 重开快照） | 写 |
 | `fc_fem_run` | CalculiX FEM 求解（vonMises/位移摘要；ccx/gmsh 用 FreeCAD 自带二进制） | 写 |
+| `fc_parts_list` | 零件库 .FCStd 列表（相对路径；未装库返回空） | 读 |
+| `fc_part_insert` | 从零件库插入零件（mergeProject；路径越界拒绝） | 写 |
+| `fc_reload_document` | 重开文档拾取外部改动（重开按文件名干命名） | 写 |
 
 ## 配置（cordis.patch.yml config 段，全部可选）
 
@@ -74,10 +77,9 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 
 ## 路线图（v0.2+）
 
-- fc_export 开放网格精度参数；导出格式加 3mf。
 - 事务模板：常用零件库（法兰/支架/外壳）一键起步。
-- 零件库（get_parts_list / insert_part_from_library）与空间注释。
-- 打包卫生（LICENSE / CHANGELOG / engines / README）。
+- 空间注释（5 方法）——按需评估必要性。
+- 配置 schema 校验（需 contract 层，按需）。
 
 ## 与旧桥接插件的关系
 
