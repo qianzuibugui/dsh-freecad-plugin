@@ -53,7 +53,7 @@ doc.recompute()
 
 ### 3. 核对
 
-- `fc_rt_see`（view_name=Isometric/Front/Top…）：改一步看一眼。
+- `fc_rt_see`（view_name=Isometric/Front/Top…）：改一步看一眼。**帧去重**：画面与上次完全相同时不重复附附件（省 token），要重发传 `force=true`。
 - 尺寸核对别靠眼：`fc_rt_do` 里 print `obj.Shape.BoundBox` 与 `Volume`，和任务卡对数。
 
 ### 4. 体检
@@ -213,7 +213,7 @@ SOP：启动 → `fc_rt_job` 轮询（running 就稍后再 poll，**别重复提
 | `fc_health` | RPC/addon/Python 健康检查 | 读 |
 | `fc_scene_info` | 文档与对象清单 | 读 |
 | `fc_rt_do` | GUI 线程执行 Python | 写 |
-| `fc_rt_see` | 视口截图回传 | 读 |
+| `fc_rt_see` | 视口截图回传（帧去重，force=true 强制） | 读 |
 | `fc_audit` | 几何体检（verdict 三态） | 读 |
 | `fc_export` | glb/step/stl 导出 + md5 回执 | 写 |
 | `fc_rt_do_async` | 后台线程执行重活（写文档走 commit） | 写 |

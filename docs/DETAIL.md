@@ -1,4 +1,4 @@
-# dsh-freecad-plugin 详情（v0.5.0）
+# dsh-freecad-plugin 详情（v0.6.0）
 
 DSH × FreeCAD 直连插件：让 AI agent 通过 17 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
 
@@ -21,6 +21,9 @@ Node 没有内置 XML-RPC，所以走 Python helper 子进程。v0.4.0 起优先
 每调只剩 RPC 往返（~10-50ms）；daemon 起不来时自动回退一次性 `fc_rpc.py`（~200-400ms，
 解释器启动占大头）。两条路径语义一致、都不抛异常，且各有超时闸——任何一侧卡死都不会拖住 agent。
 daemon 随宿主进程退出而退出（stdin EOF），崩溃后下次调用自动重建。
+v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 ThreadingMixIn，本就支持并发）：
+非 GUI 方法（ping / get_rpc_status / get_async_status / get_task_status / get_parts_list）
+不再被长 execute_code 阻塞——重活跑着的同时，fc_health / fc_scene_info 等读取即刻返回。
 
 ## 前置条件
 
@@ -34,10 +37,10 @@ daemon 随宿主进程退出而退出（stdin EOF），崩溃后下次调用自�
 
 | 工具 | 说明 | 读/写 |
 |---|---|---|
-| `fc_health` | RPC 可达性、addon/协议版本、GUI dispatch 状态、异步任务数、访问策略、配置是否需重启、超时上限、Python 路径 | 读 |
+| `fc_health` | RPC 可达性、addon/协议版本、持久 daemon 状态、GUI dispatch 状态、异步任务数、访问策略、配置是否需重启、FEM 工具链（ccx/gmsh）、零件库、超时上限、Python 路径 | 读 |
 | `fc_scene_info` | 打开的文档 + 每文档对象数量/类型分布/前 15 个名字 | 读 |
 | `fc_rt_do` | GUI 线程执行 Python（print 回传；可选 timeout / rollback） | 写 |
-| `fc_rt_see` | 活动视口截图（标准视角/对焦对象/限定文档）→ 图像附件 | 读 |
+| `fc_rt_see` | 活动视口截图（标准视角/对焦对象/限定文档）→ 图像附件；帧去重（同画面不重复附，force=true 强制） | 读 |
 | `fc_audit` | 带 Shape 对象体检：valid/实体/体积/面积/包围盒/面数 + PASS/WARN/FAIL | 读 |
 | `fc_export` | glb / step / stl 导出，回执含绝对路径 + bytes + md5 | 写 |
 | `fc_rt_do_async` | 后台线程执行重 OCCT 活（立即返回 job_id；写文档走 commit(fn)） | 写 |

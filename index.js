@@ -1,5 +1,5 @@
 /**
- * dsh-freecad-plugin —— host 侧入口（v0.5.0）。
+ * dsh-freecad-plugin —— host 侧入口（v0.6.0）。
  *
  * 对齐 dsh-blender-plugin 的体验：17 个工具让 AI 直接驱动 FreeCAD——
  *   fc_health / fc_scene_info / fc_rt_do / fc_rt_see / fc_audit / fc_export
@@ -10,21 +10,25 @@
  *   + fc_fem_run（CalculiX FEM 求解；ccx/gmsh 用 FreeCAD 自带二进制）
  * 通道升级（v0.4.0）：优先走持久 daemon（runtime/fc_rpc_daemon.py，行 JSON 协议），
  *   daemon 起不来时回退一次性 spawn（fc_rpc.py）——每调省 ~200-400ms 解释器启动。
+ * 通道升级（v0.6.0）：daemon 每请求一线程并发（addon 是 ThreadingMixIn），非 GUI 方法
+ *   不再被长 execute_code 阻塞；fc_health 增报 FEM 工具链/零件库/daemon 状态；
+ *   fc_rt_see 帧去重（同画面不重复附附件，force=true 可强制）。
  * 通道：Node → 随包 Python helper（runtime/fc_rpc.py，xmlrpc.client stdlib）
  *   → FreeCADMCP addon XML-RPC（默认 127.0.0.1:9875）。
  *
  * 配置（cordis.patch.yml 的 config）：
  *   rpcHost / rpcPort / python / exportsDir，全部可选，见 docs/DETAIL.md。
  */
+import { createHash } from 'node:crypto';
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { rpcCall, findPython } from './lib/rpc.js';
+import { rpcCall, findPython, channelStatus } from './lib/rpc.js';
 import { registerBundledSkill } from './lib/skill.js';
-import { auditScript, exportScript, snapshotScript, restoreScript } from './lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript } from './lib/scripts.js';
 
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
 
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 const NL = String.fromCharCode(10);
 const T = {
     health: 15000,
@@ -208,6 +212,8 @@ export function apply(ctx, config) {
         ' 监听。没运行就启动 FreeCAD（addon 已配置 auto_start_rpc 会自动起服务）；' +
         '先用 fc_health 看具体诊断。';
 
+    // fc_rt_see 帧去重：上一次截图的 hash（同画面不重复附附件；force=true 强制）
+    let lastSeeHash = null;
     const reg = (key, spec) =>
         ctx.effect(() => ctx.tools.register(defineTool(spec)), 'dsh-freecad-plugin: ' + key);
 
@@ -216,7 +222,7 @@ export function apply(ctx, config) {
         name: 'fc_health',
         description:
             '【FreeCAD 健康检查】一次调用回答：RPC 通不通（127.0.0.1:9875）、addon/协议版本、' +
-            'GUI dispatch 状态、execute_code 超时上限、本机 Python 路径。' +
+            'GUI dispatch 状态、持久 daemon 状态、FEM 工具链（ccx/gmsh）、零件库、execute_code 超时上限、本机 Python 路径。' +
             '所有 fc_* 工具报错时先跑它定位是哪一层断了（FreeCAD 没开 / addon 没起 / Python 找不到）。',
         parameters: {},
         output: { schema: ANY_SCHEMA, render: renderOne },
@@ -243,15 +249,61 @@ export function apply(ctx, config) {
                 ? '⚠ 设置已变更，需重启 addon 才生效（' +
                   (Array.isArray(cfgS.changed_fields) ? cfgS.changed_fields.join(', ') : '?') + '）'
                 : '已同步';
+
+            // 通道状态：持久 daemon vs 一次性回退
+            const chans = channelStatus();
+            const aliveChans = chans.filter((c) => c.alive);
+            const daemonLine = aliveChans.length > 0
+                ? '持久 daemon: ' + String(aliveChans.length) + ' 个活跃（' + aliveChans.map((c) => c.key).join(', ') + '）'
+                : '持久 daemon: 未起（当前为一次性模式）';
+
+            // 零件库（非 GUI，best-effort）
+            let partsLine = '零件库: 探测失败';
+            const pl = await rpc('get_parts_list', [], 8000);
+            if (pl.ok && Array.isArray(pl.result))
+                partsLine = pl.result.length > 0
+                    ? '零件库: ' + String(pl.result.length) + ' 个零件'
+                    : '零件库: 已装但空（无 .FCStd）';
+            else
+                partsLine = '零件库: 未安装或不可用';
+
+            // FEM 工具链（GUI 探测，best-effort，5s 超时——不拖垮主通道诊断）
+            let femLine = 'FEM 工具链: 探测跳过';
+            const probe = await rpc('execute_code', [femProbeScript(), null, false], 5000);
+            if (probe.ok) {
+                const pRes = asRecord(probe.result);
+                const pTxt = String(pRes.message ?? '') + NL + String(pRes.output ?? '');
+                const m = pTxt.match(/FC_FEM_PROBE(\{.*\})/);
+                if (m) {
+                    try {
+                        const info = asRecord(JSON.parse(m[1]));
+                        femLine = 'FEM 工具链: ccx=' + String(info.ccx ?? '未找到') +
+                            ' · gmsh=' + String(info.gmsh ?? '未找到');
+                    }
+                    catch {
+                        femLine = 'FEM 工具链: 探测输出解析失败';
+                    }
+                }
+                else {
+                    femLine = 'FEM 工具链: 无探测输出';
+                }
+            }
+            else {
+                femLine = 'FEM 工具链: 探测失败（' + String(probe.error).slice(0, 60) + '，GUI 忙？）';
+            }
+
             return {
                 text:
                     '✓ FreeCAD RPC 可达（' + host + ':' + String(port) + '）' + NL +
                     'addon: ' + String(s.addon_version ?? '?') + ' · protocol: ' + String(s.protocol_version ?? '?') + NL +
+                    daemonLine + NL +
                     'GUI dispatch: ' + String(gd.state ?? '?') + '（队列 ' + String(gd.queued_tasks ?? '?') + '）· 异步任务运行中: ' + String(asyncJobs.length) + NL +
                     '空闲（quiescent）: ' + String(s.quiescent ?? '?') + NL +
                     '访问策略: ' + String(ap.mode ?? '?') +
                     (ap.mode === 'restricted' ? '（受限模式：写操作可能被拒绝）' : '') + NL +
                     'addon 配置: ' + cfgLine + NL +
+                    femLine + NL +
+                    partsLine + NL +
                     'execute_code 默认超时: ' + String(s.execute_code_timeout ?? '?') + 's（上限 ' + String(s.max_execute_code_timeout ?? '?') + 's）' + NL +
                     'Python: ' + py,
             };
@@ -347,13 +399,15 @@ export function apply(ctx, config) {
             '【看视口】截取 FreeCAD 当前显示视图并作为图像附件回传：建模改一步看一眼就用它。' +
             'view_name 可选 Isometric / Front / Top / Bottom / Left / Right / Back / Dimetric / Trimetric（切视角再截）。' +
             'focus_object 给对象名则镜头对准它；doc_name 限定只截该文档（文档不是活动文档时返回空）。' +
-            '需要 FreeCAD 有可见的 3D 视口；纯后台无显示时会失败。只读。',
+            '需要 FreeCAD 有可见的 3D 视口；纯后台无显示时会失败。只读。' +
+            '帧去重：画面与上次完全相同时默认不重复附附件（省 token），force=true 可强制重发。',
         parameters: {
             view_name: { type: 'string', description: '标准视角名，默认 Isometric' },
             width: { type: 'integer', description: '截图宽（像素），默认跟随视口' },
             height: { type: 'integer', description: '截图高（像素），默认跟随视口' },
             focus_object: { type: 'string', description: '对焦的对象名（可选）' },
             doc_name: { type: 'string', description: '限定文档名（可选；非活动文档时返回空）' },
+            force: { type: 'boolean', description: 'true = 画面与上次相同时也强制重新附附件（默认不重复附同画面）' },
         },
         output: { schema: ANY_SCHEMA, render: renderOne },
         isConcurrencySafe: () => true,
@@ -378,13 +432,20 @@ export function apply(ctx, config) {
             catch {
                 return { text: '✗ base64 解码失败' };
             }
-            const att = await toAttachment(ctx, data, 'fc-see-' + String(Date.now()) + '.png');
             const base =
                 '视口截图: view=' + view +
                 (w !== null && h !== null ? ' ' + String(w) + '×' + String(h) : '') +
                 (focus ? ' focus=' + focus : '') +
                 (doc ? ' doc=' + doc : '') +
                 ' · ' + String(data.length) + ' bytes';
+            // 帧去重：画面与上次相同就不重复附附件（省视觉 token）；force=true 强制
+            const hash = createHash('sha256').update(data).digest('hex');
+            const force = args.force === true;
+            const unchanged = !force && lastSeeHash !== null && lastSeeHash === hash;
+            lastSeeHash = hash;
+            if (unchanged)
+                return { text: base + ' · 画面与上次完全相同（未重复附图；force=true 可强制）' };
+            const att = await toAttachment(ctx, data, 'fc-see-' + String(Date.now()) + '.png');
             if (att.ref)
                 return { text: base, image: att.ref };
             return { text: base + NL + '⚠ 图片未回传：' + String(att.why ?? '未知原因') };
