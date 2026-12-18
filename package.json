@@ -24,7 +24,9 @@
     "docs",
     "locale/*.json",
     "icon.svg",
-    "!**/__pycache__"
+    "CHANGELOG.md",
+    "!**/*.pyc",
+    "!**/__pycache__/**"
   ],
   "keywords": ["dsh", "freecad", "ai-agent", "tooling", "parametric", "cad", "skill"],
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
