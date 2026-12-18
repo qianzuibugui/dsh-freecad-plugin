@@ -1,0 +1,50 @@
+{
+  "name": "dsh-freecad-plugin",
+  "title": {
+    "en": "FreeCAD Direct Plugin",
+    "zh": "FreeCAD 直连插件"
+  },
+  "author": "wine",
+  "repository": {
+    "url": "https://github.com/qianzuibugui/dsh-freecad-plugin"
+  },
+  "homepage": "https://github.com/qianzuibugui/dsh-freecad-plugin#readme",
+  "metadata": {
+    "category": "tools",
+    "keywords": [
+      "dsh",
+      "dsh-plugin",
+      "dsh-bundle",
+      "deepseek-harness",
+      "deepseek",
+      "freecad",
+      "cad",
+      "parametric",
+      "3d-printing",
+      "step",
+      "glb",
+      "stl",
+      "3mf",
+      "fem",
+      "calculix",
+      "cordis",
+      "skill"
+    ]
+  },
+  "versions": [
+    {
+      "version": "0.7.0",
+      "source": {
+        "type": "npm",
+        "registry": "https://registry.npmjs.org/"
+      },
+      "engines": {
+        "dsh": "^0.3.0-rc.3"
+      }
+    }
+  ],
+  "description": {
+    "en": "Drive local FreeCAD directly with 20 tools: GUI-thread Python execution, viewport screenshots, geometry audit, GLB/STEP/STL/3MF export with tunable STL precision, background async jobs, structured object CRUD, selection anchor, document snapshot and restore, CalculiX FEM solve, parts library browse and insert, and document reload. Requires FreeCAD running with the FreeCADMCP addon RPC service up (auto-start configured). Ships with the freecad-modeling skill.",
+    "zh": "20 个工具直接驱动本机 FreeCAD：GUI 线程执行 Python、视口截图、几何体检、GLB·STEP·STL·3MF 导出（STL 精度可调）、后台异步任务、结构化对象增删改查、选择读取、文档快照与回滚、CalculiX FEM 求解、零件库浏览与插入、文档重载。需要 FreeCAD 已启动且 FreeCADMCP addon 的 RPC 服务在运行（已配置自动启动）。随包 freecad-modeling 建模技能。"
+  }
+}
