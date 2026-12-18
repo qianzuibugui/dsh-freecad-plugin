@@ -1,0 +1,84 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.6.0] - 2026-12-18
+
+### Added
+- `fc_health` now reports persistent-daemon status, FEM toolchain probe (ccx / gmsh
+  availability via `femProbeScript`), and parts-library availability.
+- `fc_rt_see` frame de-duplication: an identical screenshot skips re-attaching the
+  image (saves vision tokens); `force=true` re-attaches regardless.
+- `lib/rpc.js` exports `channelStatus()` for channel diagnostics.
+
+### Changed
+- **Daemon is now concurrent**: each RPC request is handled in its own thread (the addon
+  server is `ThreadingMixIn`, already concurrent). Non-GUI methods (`ping`,
+  `get_rpc_status`, `get_async_status`, `get_task_status`, `get_parts_list`) are no longer
+  blocked by a long-running `execute_code`. Measured: `ping` returns in ~3 ms while a 3 s
+  GUI task runs (the previous serial daemon would wait ~2.7 s).
+
+## [0.5.0] - 2026-12-18
+
+### Added
+- `fc_fem_run`: run a CalculiX FEM solve on an existing analysis container; returns
+  vonMises / displacement summaries, node count, and result object name. Uses the
+  CalculiX (`ccx.exe`) and Gmsh (`gmsh.exe`) binaries bundled with FreeCAD.
+- SKILL: full FEM workflow section (analysis container → material → gmsh mesh →
+  constraints → solve), including the ConstraintForce "Force + References + Direction"
+  lesson learned from real runs.
+
+## [0.4.0] - 2026-12-18
+
+### Added
+- Persistent daemon channel (`runtime/fc_rpc_daemon.py`, line-JSON protocol, id
+  correlation) with one-shot spawn fallback. Warm calls drop from ~200–400 ms to ~4 ms.
+- `fc_snapshot` / `fc_restore`: document backup points (saveCopy) and rollback with an
+  automatic `pre_restore` safety snapshot.
+
+### Fixed
+- Daemon double pending-delete starved `resolve` (caller hung forever).
+- Daemon child handle now `unref`'d so short-lived scripts exit cleanly.
+- `pyLit` hoisted to module scope (snapshotScript ReferenceError).
+
+## [0.3.0] - 2026-12-18
+
+### Added
+- Structured object tools: `fc_obj_create` / `fc_obj_edit` / `fc_obj_delete` /
+  `fc_obj_get` (wired to the addon object_factory + property_mapper: transaction
+  rollback, validity check, restricted-mode policy).
+- `fc_selection`: read the user's current GUI selection anchor.
+- `fc_task_status`: poll a synchronous GUI task by `task_id` (completes the
+  `fc_rt_do` timeout guidance loop).
+
+## [0.2.0] - 2026-12-18
+
+### Added
+- `fc_rt_do_async` / `fc_rt_job`: background-thread execution for heavy OCCT work
+  (addon `execute_code_async` / `get_async_status`), with the `commit(fn)` thread-safe
+  write pattern documented in the SKILL.
+- SKILL: async execution SOP and the persistent `_EXEC_NAMESPACE` feature.
+
+### Changed
+- `fc_export`: path-extension/format consistency check; friendly receipt when the
+  document does not exist.
+- `lib/rpc.js` hygiene: cached Python discovery, safer killer ordering, stderr tail on
+  failure receipts.
+
+## [0.1.1] - 2026-12-18
+
+### Added
+- `fc_rt_do` timeout receipts extract `task_id` and guide polling before retry.
+- 16 KB receipt text cap (prevents script print floods).
+- `fc_health` reports access policy and configuration restart status.
+- `tests/e2e.mjs` full-chain assertions.
+
+## [0.1.0] - 2026-12-18
+
+### Added
+- Initial release: 6 tools (`fc_health`, `fc_scene_info`, `fc_rt_do`, `fc_rt_see`,
+  `fc_audit`, `fc_export`) + bundled `freecad-modeling` skill.
+- Channel: Node → bundled Python XML-RPC helper → FreeCADMCP addon (127.0.0.1:9875).

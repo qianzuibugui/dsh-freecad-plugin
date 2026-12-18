@@ -1,0 +1,57 @@
+# dsh-freecad-plugin
+
+DSH × FreeCAD 直连插件：让 AI agent 通过 **17 个 `fc_*` 工具**直接驱动本机 FreeCAD，
+完成参数化建模、结构仿真（FEM）与交付导出。体验对齐 `dsh-blender-plugin`。
+
+```
+DSH host（Node）→ lib/rpc.js（持久 daemon 优先，一次性 spawn 回退）
+  → runtime/fc_rpc_daemon.py（行 JSON 协议，纯 stdlib）
+    → XML-RPC 127.0.0.1:9875 → FreeCADMCP addon（FreeCAD 26.x，GUI 线程分发）
+```
+
+## 前置条件
+
+1. **FreeCAD 26.x** 已安装并启动。
+2. **FreeCADMCP addon** 已装入版本化配置目录：`%APPDATA%\FreeCAD\v26-3\Mod\FreeCADMCP`
+   （根目录 `FreeCAD\Mod` 不会被扫描）。
+3. addon 自动启动 RPC：`%APPDATA%\FreeCAD\v26-3\freecad_mcp_settings.json` 里 `auto_start_rpc: true`。
+4. 系统里有 **Python 3.10+**（探测顺序：config.python → FC_PYTHON → 常见安装路径 → PATH）。
+
+> FEM 求解所需的 CalculiX（`ccx.exe`）与 Gmsh（`gmsh.exe`）是 FreeCAD 自带二进制，无需另装。
+
+## 安装
+
+```
+plugin_manager action=install_bundle target=<本目录绝对路径>
+```
+
+（pnpm link 进 profile；改文件后 `remove_bundle` + `install_bundle` 重载。）
+
+## 工具（17 个）
+
+| 类别 | 工具 |
+|---|---|
+| 诊断 / 只读 | `fc_health` · `fc_scene_info` · `fc_rt_see` · `fc_audit` · `fc_obj_get` · `fc_selection` · `fc_task_status` · `fc_rt_job` |
+| 执行 / 写入 | `fc_rt_do`（GUI 线程）· `fc_rt_do_async`（后台线程）· `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` |
+
+随包 **`freecad-modeling`** skill：健康检查 → 任务卡 → mm 单位 → 建模 → 视口核对 →
+几何体检 → FEM → 导出 的完整流水线 SOP（含 FreeCAD 特有坑与实测经验）。
+
+## 配置（cordis.patch.yml 的 config 段，全部可选）
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `rpcHost` | `127.0.0.1` | addon RPC 地址 |
+| `rpcPort` | `9875` | addon RPC 端口 |
+| `python` | 自动探测 | Python 解释器绝对路径 |
+| `exportsDir` | `~/Documents/freecad-exports` | `fc_export` 未指定 path 时的落盘目录 |
+
+## 文档
+
+- [`docs/DETAIL.md`](docs/DETAIL.md)：架构、前置条件、故障排查、路线图。
+- [`CHANGELOG.md`](CHANGELOG.md)：版本历史。
+- `skills/freecad-modeling/SKILL.md`：建模 / FEM / 交付 SOP。
+
+## License
+
+BSD-3-Clause（见 [`LICENSE`](LICENSE)）。

@@ -1,8 +1,10 @@
 {
   "name": "dsh-freecad-plugin",
   "version": "0.6.0",
-  "private": true,
-  "description": "DSH × FreeCAD 直连插件（v0.5.0）：17 个工具让 AI 直接驱动 FreeCAD——健康检查、场景信息、GUI 线程 Python 执行、视口截图、几何体检、GLB/STEP/STL 导出、后台异步执行与任务轮询、结构化对象操作（建/改/查/删）、选择读取、同步任务状态、文档快照与回滚、CalculiX FEM 求解。通道：Node → 持久 Python daemon（xmlrpc.client stdlib，失败回退一次性 spawn）→ FreeCADMCP addon XML-RPC（127.0.0.1:9875）。需要 FreeCAD 已启动且 FreeCADMCP addon 已配置 auto_start_rpc。随包 freecad-modeling skill。",
+  "private": false,
+  "license": "BSD-3-Clause",
+  "engines": { "node": ">=24.9.0" },
+  "description": "DSH × FreeCAD 直连插件（v0.6.0）：17 个工具让 AI 直接驱动 FreeCAD——健康检查、场景信息、GUI 线程 Python 执行、视口截图、几何体检、GLB/STEP/STL 导出、后台异步执行与任务轮询、结构化对象操作（建/改/查/删）、选择读取、同步任务状态、文档快照与回滚、CalculiX FEM 求解。通道：Node → 持久 Python daemon（xmlrpc.client stdlib，失败回退一次性 spawn）→ FreeCADMCP addon XML-RPC（127.0.0.1:9875）。需要 FreeCAD 已启动且 FreeCADMCP addon 已配置 auto_start_rpc。随包 freecad-modeling skill。",
   "type": "module",
   "main": "./index.js",
   "exports": {
