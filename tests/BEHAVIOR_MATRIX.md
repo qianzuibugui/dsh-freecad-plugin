@@ -1,0 +1,65 @@
+# dsh-freecad-plugin 行为矩阵（测试覆盖追溯）
+
+本插件的测试分**三层**，各自验证不同的东西：
+
+| 层 | 文件 | 验证什么 | 需要 FreeCAD？ |
+|---|---|---|---|
+| 纯函数层 | `tests/unit.mjs` | 脚本生成的字符串正确性（pyLit / 格式分支 / 精度注入 / 标记行）+ skill frontmatter 解析 | 否 |
+| 通道 + 脚本层 | `tests/e2e.mjs` | RPC 通道 + 脚本在真实 FreeCAD 里的端到端行为（建模 / 体检 / 导出 / FEM / 快照…） | 是 |
+| 工具注册层 | `install_bundle` → `applied` | 全部 20 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活 | 否（宿主校验） |
+
+## 跑法
+
+```powershell
+$env:ELECTRON_RUN_AS_NODE=1
+$exe = 'C:\Users\wy\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe'
+$base = '<本目录绝对路径>'
+
+# 纯函数单测（无需 FreeCAD，秒级）
+& $exe "$base\tests\unit.mjs"
+
+# 端到端联调（需 FreeCAD 启动 + addon RPC，约 2-4 分钟含 FEM 求解）
+& $exe "$base\tests\e2e.mjs"
+```
+
+两者任何断言失败都 `exit 1`——绿灯 = 全链路绿。
+
+## 工具 → addon 方法 → 覆盖
+
+| 工具 | 底层 addon 方法 | e2e 覆盖 | 备注 |
+|---|---|---|---|
+| `fc_health` | ping + get_rpc_status（+ femProbe / get_parts_list 探测） | 通道（ping） | 探测脚本由 unit 覆盖（femProbeScript） |
+| `fc_scene_info` | list_documents + get_objects | 间接 | get_objects 在对象步骤用到 |
+| `fc_rt_do` | execute_code | ✓ build | GUI 线程同步 |
+| `fc_rt_see` | get_active_screenshot | ✓ screenshot | 帧去重在工具层（注册 + 审查） |
+| `fc_audit` | execute_code（auditScript） | ✓ audit | |
+| `fc_export` | execute_code（exportScript） | ✓ stl / glb / step / 3mf | 精度参数由 unit 覆盖 |
+| `fc_rt_do_async` | execute_code_async | ✓ async_launch | |
+| `fc_rt_job` | get_async_status | ✓ async_job | |
+| `fc_obj_create` | create_object | ✓ obj_create | |
+| `fc_obj_edit` | edit_object | ✓ obj_edit | |
+| `fc_obj_delete` | delete_object | ✓ obj_delete | |
+| `fc_obj_get` | get_object | ✓ obj_get | |
+| `fc_selection` | get_current_selection_anchor | ✓ selection | 无选择时的失败路径也验证 |
+| `fc_task_status` | get_task_status | ✓ task_history | |
+| `fc_snapshot` | execute_code（snapshotScript） | ✓ snapshot | |
+| `fc_restore` | execute_code（restoreScript） | ✓ restore | |
+| `fc_fem_run` | run_fem_analysis | ✓ fem_run | 实测求解出结果 |
+| `fc_parts_list` | get_parts_list | ✓ parts_list | 本机未装库，验证空列表合法形态 |
+| `fc_part_insert` | insert_part_from_library | — | 库为空无法直接 e2e；注册 + 代码审查（路径越界由 addon 内建校验） |
+| `fc_reload_document` | reload_document | ✓ reload | 验证重开按文件名干命名 |
+
+## unit.mjs 覆盖（23 断言）
+
+- **auditScript**：FC_AUDIT_JSON 标记 / 遍历文档对象 / 无实体体积 None
+- **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记
+- **snapshotScript**：标记 + saveCopy + docname None
+- **restoreScript**：标记 + open(snap) + snapPath 透传
+- **femProbeScript**：标记 + ccx/gmsh/home 探测
+- **parseSkillFrontmatter**：name/description/body / 去引号 / 缩进续行 / 无 frontmatter / 真实 SKILL.md 合法
+
+## 已知边界（诚实标注）
+
+- **工具包装层**（execute 里的解析 / 格式化 / 去重 / 错误折算）由「注册通过 + 代码审查」保证——e2e 走的是 rpcCall + 脚本，不经过工具包装。
+- **fc_part_insert** 无直接 e2e（本机零件库为空）；装了零件库插件后可补一条插入冒烟。
+- **fc_rt_see 帧去重** / **fc_health 三项探测** 的工具层逻辑无自动化 e2e（依赖宿主 attachments 服务 / GUI 状态）。

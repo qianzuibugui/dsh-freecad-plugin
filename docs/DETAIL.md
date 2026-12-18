@@ -75,6 +75,26 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 - **fc_rt_see 返回空**：FreeCAD 没有可见 3D 视口（最小化/无显示会话）。恢复窗口再截。
 - **execute_code 超时**：任务可能仍在 GUI 线程跑——回执带 task_id，`fc_health` 看 quiescent，别堆积重试；重活改 `fc_rt_do_async`。
 
+## 测试
+
+两套互补测试（任何断言失败都 `exit 1`，绿灯 = 全链路绿）：
+
+- `tests/unit.mjs` —— **纯函数层**（无需 FreeCAD，秒级）：scripts.js 五个脚本生成器的字符串正确性
+  （pyLit / 格式分支 / 精度注入 / 标记行）+ skill.js frontmatter 解析，23 断言。
+- `tests/e2e.mjs` —— **通道 + 脚本层**（需 FreeCAD + addon RPC，约 2-4 分钟含 FEM 求解）：
+  建模 / 体检 / 四格式导出 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 的端到端行为。
+
+跑法（本机无 node on PATH，用 DSH 的 Electron 当 node）：
+
+```powershell
+$env:ELECTRON_RUN_AS_NODE=1
+$exe = 'C:\Users\wy\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe'
+& $exe tests\unit.mjs   # 纯函数单测
+& $exe tests\e2e.mjs    # 端到端联调
+```
+
+覆盖追溯见 `tests/BEHAVIOR_MATRIX.md`（工具 → addon 方法 → e2e/unit 覆盖 + 已知边界）。
+
 ## 路线图（v0.2+）
 
 - 事务模板：常用零件库（法兰/支架/外壳）一键起步。
