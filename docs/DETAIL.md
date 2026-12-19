@@ -1,6 +1,6 @@
 # dsh-freecad-plugin 详情（v0.15.0）
 
-DSH × FreeCAD 直连插件：让 AI agent 通过 32 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
+DSH × FreeCAD 直连插件：让 AI agent 通过 33 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
 
 ## 架构
 
@@ -69,6 +69,7 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 | `fc_mesh_repair` | 网格修复：去重去非法点 → removeNonManifolds → fixSelfIntersections → harmonizeNormals → fillupHoles → 新 Mesh::Feature（before/after 体检回执） | 写 |
 | `fc_sketch` | Sketcher 约束草图：create / add（geometry: line·rect·circle·arc·point·polyline + constraints）/ set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突·冗余索引 + closed + area（Wire→Part.Face）+ bbox + 清单 | 写 |
 | `fc_spreadsheet` | Spreadsheet 参数表：create / set（cells + alias + 公式）/ status / bind（对象属性 ← 表达式）/ unbind → 每格 contents/value/alias + used_range + state + errors + 表达式引用清单 | 写 |
+| `fc_partdesign` | PartDesign 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ status → valid / solids / volume / area / bbox / tip / group；失败事务回滚（openTransaction → abortTransaction，无残留） | 写 |
 
 ## 配置（cordis.patch.yml config 段，全部可选）
 

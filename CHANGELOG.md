@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-12-19
+
+### Added
+- `fc_partdesign` (write): PartDesign feature tree — `action` = `create_body` | `add_feature` | `status` (default).
+  - `create_body`: new `PartDesign::Body` (default `Body`).
+  - `add_feature`: `feature` = `pad` | `pocket` | `fillet` | `chamfer` | `pattern`.
+    - `pad`: `profile` (sketch) + `length` (mm) + `reversed`/`midplane`.
+    - `pocket`: `profile` + `type` (Length default | ThroughAll | UpToFace | UpToFirst) + `length` (when Length) + `reversed`/`midplane`.
+    - `fillet`: `radius` (mm) + `base` ([feature, [edges…]] or omit → UseAllEdges).
+    - `chamfer`: `size` (mm) + `angle` (deg, optional) + `base`.
+    - `pattern`: `originals` ([features…]) + `spacing` (mm) + `occurrences` (default 2) + `direction` (axis object, default Body X).
+  - `status`: recompute + valid / solids / volume / area / bbox / tip / group.
+  - **Transaction rollback**: every `add_feature` runs inside `openTransaction`; on failure (including
+    invalid feature State) it `abortTransaction()`s → no residue. Receipt on failure is readable.
+- `lib/scripts.js`: `partDesignScript`.
+- Tests: unit 67 → 76; e2e adds 9m: create_body → rect sketch → pad (6000) → pocket ThroughAll (≈5214.6)
+  → fillet UseAllEdges (smaller, still valid) → open-wire pad fails → rollback leaves no residue → cleanup.
+- Docs: README / DETAIL / SKILL / new `references/partdesign.md` / ROADMAP / PLAN / BEHAVIOR_MATRIX / locale.
+- `docs/PLAN.md`: P6 marked done.
+
+### Notes (FreeCAD 26.3)
+- `doc.addObject("PartDesign::Body", name)` → `body.addObject(sketch)` → `PartDesign::Pad` with `Profile` +
+  `Length`; `body.Tip` follows the last feature. `body.Group` lists the feature chain.
+- **Pocket direction**: a sketch on the XY (bottom) plane with material above needs `Reversed=True` to cut
+  into the material (ThroughAll otherwise cuts nothing / away from material).
+- **Fillet / Chamfer**: `Base = (feature, ["Edge1", …])` or `UseAllEdges = True` (omit base). Edge names are
+  on the *previous* feature's shape.
+- **LinearPattern**: `Originals = [features]`, `Direction = (axisObj, [""])`, `Length` = spacing, `Occurrences`.
+  Patterning a pocket whose copies fall outside the solid is a no-op (valid, unchanged volume) — expected.
+- **Empty Body** has no Shape yet (`Shape.isNull()`); receipt marks it 空 Body (normal) instead of erroring.
+- **Empty-shape BoundBox is ±Infinity** → folded to `null` in the receipt (JSON can't carry Infinity).
+- **Transaction rollback**: `doc.openTransaction()` → build feature → on error `doc.abortTransaction()` +
+  `doc.recompute()`; the failed feature object is removed, volume/tip unchanged. Pre-check failures (missing
+  profile / bad params) are raised before the transaction opens.
+- Host delivers `json`-typed array params (`originals`, `base`) as a **JSON string**, not a real array →
+  normalized to an array in `index.js` before passing to the script (else `json.loads` double-encodes).
+
 ## [0.15.0] - 2026-12-19
 
 ### Added

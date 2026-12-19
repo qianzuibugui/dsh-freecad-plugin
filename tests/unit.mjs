@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript } from '../lib/scripts.js';
 import { parseSkillFrontmatter } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute } from '../lib/sanitize.js';
 
@@ -345,6 +345,67 @@ t('spreadsheet: unbind → clearExpression', () => {
 t('spreadsheet: 回执字段（contents/value/alias/used_range/state/errors/expressions）', () => {
     const s = spreadsheetScript({});
     for (const k of ['getUsedCells()', 'getContents(cell)', 'sh.get(cell)', 'getAlias(cell)', 'getUsedRange()', 'sh.State', '"errors"', '"expressions"', 'ExpressionEngine'])
+        assert.ok(s.includes(k), k);
+});
+
+// ── scripts.js: partDesignScript（v0.16.0）──
+t('partdesign: FC_PARTDESIGN_JSON / ERR 标记 + 默认 action status', () => {
+    const s = partDesignScript({});
+    assert.ok(s.includes('FC_PARTDESIGN_JSON'));
+    assert.ok(s.includes('FC_PARTDESIGN_ERR'));
+    assert.ok(s.includes('action = "status"'));
+    assert.ok(s.includes('body_name = None'));
+    assert.ok(s.includes('PartDesign::Body'));
+});
+t('partdesign: create_body 的 body 名透传', () => {
+    const s = partDesignScript({ action: 'create_body', bodyName: 'Flange' });
+    assert.ok(s.includes('action = "create_body"'));
+    assert.ok(s.includes('body_name = "Flange"'));
+});
+t('partdesign: add_feature 的 feature / profile / length 透传', () => {
+    const s = partDesignScript({ action: 'add_feature', feature: 'pad', profile: 'Sketch', length: 10 });
+    assert.ok(s.includes('action = "add_feature"'));
+    assert.ok(s.includes('feature = "pad"'));
+    assert.ok(s.includes('profile_name = "Sketch"'));
+    assert.ok(s.includes('length = 10'));
+    assert.ok(s.includes('PartDesign::Pad'));
+});
+t('partdesign: pocket type / reversed / midplane 透传', () => {
+    const s = partDesignScript({ action: 'add_feature', feature: 'pocket', profile: 'Sketch', type: 'ThroughAll', reversed: true, midplane: true });
+    assert.ok(s.includes('feat_type = "ThroughAll"'));
+    assert.ok(s.includes('reversed = True'));
+    assert.ok(s.includes('midplane = True'));
+    assert.ok(s.includes('PartDesign::Pocket'));
+});
+t('partdesign: fillet radius / base 透传', () => {
+    const s = partDesignScript({ action: 'add_feature', feature: 'fillet', radius: 2, base: ['Pocket', ['Edge1']] });
+    assert.ok(s.includes('radius = 2'));
+    assert.ok(s.includes('base_spec = json.loads('));
+    assert.ok(s.includes('PartDesign::Fillet'));
+    assert.ok(s.includes('UseAllEdges'));
+});
+t('partdesign: chamfer size / angle 透传', () => {
+    const s = partDesignScript({ action: 'add_feature', feature: 'chamfer', size: 1.5, angle: 45 });
+    assert.ok(s.includes('size = 1.5'));
+    assert.ok(s.includes('angle = 45'));
+    assert.ok(s.includes('PartDesign::Chamfer'));
+});
+t('partdesign: pattern originals / spacing / occurrences / direction 透传', () => {
+    const s = partDesignScript({ action: 'add_feature', feature: 'pattern', originals: ['Pocket'], spacing: 10, occurrences: 3, direction: 'X_Axis' });
+    assert.ok(s.includes('originals_spec = json.loads('));
+    assert.ok(s.includes('spacing = 10'));
+    assert.ok(s.includes('occurrences = 3'));
+    assert.ok(s.includes('direction_name = "X_Axis"'));
+    assert.ok(s.includes('PartDesign::LinearPattern'));
+});
+t('partdesign: 事务回滚（openTransaction / abortTransaction）', () => {
+    const s = partDesignScript({ action: 'add_feature', feature: 'pad', profile: 'Sketch', length: 10 });
+    assert.ok(s.includes('doc.openTransaction('));
+    assert.ok(s.includes('doc.abortTransaction()'));
+});
+t('partdesign: 回执字段（valid / solids / volume / area / bbox / tip / group）', () => {
+    const s = partDesignScript({});
+    for (const k of ['"valid"', '"solids"', '"volume"', '"area"', '"bbox"', '"tip"', '"group"', 'sh.isValid()', 'sh.Volume', 'body.Tip'])
         assert.ok(s.includes(k), k);
 });
 

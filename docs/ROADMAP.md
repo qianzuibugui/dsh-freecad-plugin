@@ -52,11 +52,11 @@ Assembly → **v1.0 端到端交付包验收 + npm 发布**。
 **非目标**：不做 FreeCAD 全 API 的机械封装（按场景挑工具）；不做没有真实场景的 BIM / CAM 深水；
 不为「看起来全」堆工具。
 
-**当前状态**：v0.15.0 · 32 个工具 · 闭环已基本齐（3D：GLB / STEP / STL / 3MF；2D：带标题栏 + 尺寸标注的 PDF / SVG 工程图；DXF 导出；网格体检 + 修复）；工程加固（返回出口门 + daemon 看护 + 注册隔离）；TechDraw 导出 / reload 后自动切回 3D 视图；Sketcher 约束草图（画几何 + 加约束 + solve/DoF 全约束校验 + 改约束值）；Spreadsheet 参数表（cells + alias + 公式 → 对象属性绑定）。
+**当前状态**：v0.16.0 · 33 个工具 · 闭环已基本齐（3D：GLB / STEP / STL / 3MF；2D：带标题栏 + 尺寸标注的 PDF / SVG 工程图；DXF 导出；网格体检 + 修复）；工程加固（返回出口门 + daemon 看护 + 注册隔离）；TechDraw 导出 / reload 后自动切回 3D 视图；Sketcher 约束草图（画几何 + 加约束 + solve/DoF 全约束校验 + 改约束值）；Spreadsheet 参数表（cells + alias + 公式 → 对象属性绑定）；PartDesign 特征树（Pad / Pocket / Fillet / Chamfer / Pattern + 事务回滚）。
 
 ---
 
-## 二、已完成（v0.1.0 → v0.15.0）
+## 二、已完成（v0.1.0 → v0.16.0）
 
 逐版细节见 [`CHANGELOG.md`](../CHANGELOG.md)，这里只列能力里程碑：
 
@@ -78,6 +78,7 @@ Assembly → **v1.0 端到端交付包验收 + npm 发布**。
 | v0.13.0 | 网格体检 + 修复：`fc_audit_mesh`（solid / 非流形 / 自交 → PASS/FAIL）+ `fc_mesh_repair`（补洞 / 去重 / 法线 → 新 Mesh::Feature） | 30 |
 | v0.14.0 | Sketcher 约束草图：`fc_sketch`（create / add 几何·约束 / set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突·冗余索引 + 面积） | 31 |
 | v0.15.0 | Spreadsheet 参数表：`fc_spreadsheet`（create / set cells+alias+公式 / status / bind 对象属性←表达式 / unbind → 每格值 + state + errors + 引用清单） | 32 |
+| v0.16.0 | PartDesign 特征树：`fc_partdesign`（create_body / add_feature pad·pocket·fillet·chamfer·pattern / status → valid·solids·volume·area·bbox·tip·group；失败事务回滚无残留） | 33 |
 
 **通道架构**（贯穿各版本）：
 
@@ -89,10 +90,10 @@ DSH host（Node，index.js）
   → FreeCADMCP addon（FreeCAD 26.x 内，GUI 线程分发）
 ```
 
-**32 个工具**（按读 / 写）：
+**33 个工具**（按读 / 写）：
 
 - **只读（11）**：`fc_health` · `fc_scene_info` · `fc_rt_see` · `fc_audit` · `fc_audit_mesh` · `fc_obj_get` · `fc_selection` · `fc_task_status` · `fc_rt_job` · `fc_parts_list` · `fc_comment_list`
-- **写（21）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_techdraw_export` · `fc_techdraw_dimension` · `fc_export_dxf` · `fc_mesh_repair` · `fc_sketch` · `fc_spreadsheet`
+- **写（22）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_techdraw_export` · `fc_techdraw_dimension` · `fc_export_dxf` · `fc_mesh_repair` · `fc_sketch` · `fc_spreadsheet` · `fc_partdesign`
 
 ---
 
@@ -102,26 +103,26 @@ DSH host（Node，index.js）
 
 按「价值 / 可行性」排序，★★★ 最该先做。可行性依据是 FreeCAD 26.3 实装的工作台（`Assembly` `BIM` `CAM` `Sketcher` `Spreadsheet` `PartDesign` `Mesh` `MeshPart` `TechDraw` `FEM` …，见安装目录 `Mod\`）。
 
-> v0.11.0 已完成 **TechDraw 尺寸标注**（`fc_techdraw_dimension`）；v0.12.0 已完成 **DXF 导出**（`fc_export_dxf`，走 `Import.writeDXFShape`）；v0.13.0 已完成 **网格体检 + 修复**（`fc_audit_mesh` / `fc_mesh_repair`）；v0.14.0 已完成 **Sketcher 约束草图**（`fc_sketch`）；v0.15.0 已完成 **Spreadsheet 参数表**（`fc_spreadsheet`）。已从下面列表移入 §二。
+> v0.11.0 已完成 **TechDraw 尺寸标注**（`fc_techdraw_dimension`）；v0.12.0 已完成 **DXF 导出**（`fc_export_dxf`，走 `Import.writeDXFShape`）；v0.13.0 已完成 **网格体检 + 修复**（`fc_audit_mesh` / `fc_mesh_repair`）；v0.14.0 已完成 **Sketcher 约束草图**（`fc_sketch`）；v0.15.0 已完成 **Spreadsheet 参数表**（`fc_spreadsheet`）；v0.16.0 已完成 **PartDesign 特征树**（`fc_partdesign`）。已从下面列表移入 §二。
 
 ### ★★★ 交付闭环补强（已完成）
 
-- v0.11.0 尺寸标注 · v0.12.0 DXF · v0.13.0 网格体检 + 修复 · v0.14.0 Sketcher 约束草图 · v0.15.0 Spreadsheet 参数表 —— 五项均已完成，见 §二。
+- v0.11.0 尺寸标注 · v0.12.0 DXF · v0.13.0 网格体检 + 修复 · v0.14.0 Sketcher 约束草图 · v0.15.0 Spreadsheet 参数表 · v0.16.0 PartDesign 特征树 —— 六项均已完成，见 §二。
 
 ### ★★ 参数化建模入口（让 AI 建复杂模型，不只素几何）
 
-1. **PartDesign 特征树**——Pad / Pocket / Fillet / Chamfer / Pattern 等特征操作的结构化封装（带事务回滚）；依赖 P4 `fc_sketch`（已完成）。
+（v0.16.0 已完成 PartDesign 特征树 `fc_partdesign`——见 §二。参数化建模入口的三件套 Sketcher / Spreadsheet / PartDesign 已齐。）
 
 ### ★ 装配与制造 / 仿真扩展
 
-2. **Assembly 装配**——26.3 有 Assembly 工作台（关节 / 配合）；多零件装配是机械核心场景。
-3. **CAM / Path 加工**——G-code 生成（制造闭环），依赖后置处理器配置，受众较窄。
-4. **FEM 扩展**——现在只有 CalculiX **静态结构**（`fem_executor.py` 强制 `SolverCcxTools`）。热分析 / 模态 / 非线性要别的求解器路径，需改 addon，不是插件单方能补。
+1. **Assembly 装配**——26.3 有 Assembly 工作台（关节 / 配合）；多零件装配是机械核心场景。
+2. **CAM / Path 加工**——G-code 生成（制造闭环），依赖后置处理器配置，受众较窄。
+3. **FEM 扩展**——现在只有 CalculiX **静态结构**（`fem_executor.py` 强制 `SolverCcxTools`）。热分析 / 模态 / 非线性要别的求解器路径，需改 addon，不是插件单方能补。
 
 ### 工程效率（按需）
 
-5. **事务模板**——常用零件（法兰 / 支架 / 外壳）一键起步。
-6. **配置 schema 校验**——需 contract 层。
+4. **事务模板**——常用零件（法兰 / 支架 / 外壳）一键起步。
+5. **配置 schema 校验**——需 contract 层。
 
 > 路线是活的：做完一项就回来更新这里（把「接下来」挪进「已完成」），并同步 `CHANGELOG.md` 与 `docs/DETAIL.md` 的路线图段。
 
@@ -182,6 +183,20 @@ DSH host（Node，index.js）
 - 空草图：solve 0 / DoF 0 / FullyConstrained True（回执单独标「空草图」）。
 - `setDatum(index, value)` 接受索引或名字；float 线性尺寸按 mm、角度按 rad；也可传 `App.Units.Quantity("30 mm")` / `"45 deg"`。
 
+**PartDesign 特征树（v0.16.0，FreeCAD 26.3 实测）**
+
+- 建 Body：`doc.addObject("PartDesign::Body", name)` → `body.addObject(sketch)` → `PartDesign::Pad`（`Profile` + `Length`）；
+  `body.Tip` 跟随最后一个特征，`body.Group` 是特征链。空 Body 的 `Shape.isNull()` 为 True（回执标「空 Body」，不是错误）。
+- **Pocket 方向**：XY（底面）草图 + 材料在上方 → 要 `Reversed=True` 才切进材料（ThroughAll 否则切空气 / 切离材料，体积不变或切穿）。
+- **Fillet / Chamfer**：`Base = (feature, ["Edge1", …])` 或 `UseAllEdges = True`（不给 base）；边名在**上一个特征**的 Shape 上。
+- **LinearPattern**：`Originals = [features]`、`Direction = (axisObj, [""])`、`Length` = 间距、`Occurrences`。
+  阵列的副本落在实体外时是 no-op（valid、体积不变）——预期行为，不是 bug。
+- **事务回滚**：`doc.openTransaction()` → 建特征 → 失败 `doc.abortTransaction()` + `doc.recompute()`；
+  失败特征对象被移除、体积 / Tip 不变。前置检查失败（profile 不存在 / 参数缺）在开事务**之前**抛。
+- **空 Shape 的 BoundBox 是 ±Infinity** → JSON 不接受，回执折成 `null`。
+- **宿主把 `json` 型数组参数（`originals` / `base`）传成 JSON 字符串**（不是真数组）→ `index.js` 先折成数组再给脚本
+  （否则 `json.loads` 双重编码成字符串）。
+
 **命名与状态**
 
 - **`_EXEC_NAMESPACE` 持久**——所有 `fc_rt_do` / `fc_rt_do_async` 共享同一模块级命名空间，变量跨调用存活。别用短名字（`doc` / `shape`）覆盖别的任务的变量。
@@ -222,7 +237,7 @@ $base = "<本目录绝对路径>"
 & $node "$base\tests\e2e.mjs"    # 端到端联调（需 FreeCAD 启动）
 ```
 
-**加新工具的套路**（对齐现有 32 个）：
+**加新工具的套路**（对齐现有 33 个）：
 
 1. 脚本生成器进 `lib/scripts.js`（结果用 `FC_XXX_JSON` / `FC_XXX_ERR` 标记行回传）。
 2. 工具注册进 `index.js`（`defineTool` + `output.render` + 超时表 `T`）。
@@ -239,4 +254,4 @@ $base = "<本目录绝对路径>"
 
 ---
 
-*最后更新：2026-12-19 · v0.15.0 · 32 工具*
+*最后更新：2026-12-19 · v0.16.0 · 33 工具*

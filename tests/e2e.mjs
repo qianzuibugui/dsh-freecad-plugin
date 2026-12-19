@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rpcCall, findPython } from '../lib/rpc.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript } from '../lib/scripts.js';
 
 const NL = String.fromCharCode(10);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -769,6 +769,119 @@ expect('sheet.unbind', shUnbind !== null && shUnbind.unbound === true, JSON.stri
 // 清理 ParamBox（保留 Box203040 给快照 / 恢复）
 const pbClean = await rpcCall('execute_code', ['import FreeCAD\nd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')\nd.removeObject(' + JSON.stringify(pbName) + ')\nd.recompute()\nprint("PB_CLEANED", d.getObject(' + JSON.stringify(pbName) + ') is None)'], { timeoutMs: 20000 });
 say('param_box_cleanup', execTextOf(pbClean).slice(0, 120));
+
+// 9m) v0.16.0：PartDesign 特征树 —— create_body → 草图 → pad → pocket → fillet → solid-ok + 体积断言；失败回滚无残留。
+//     用独立的 PdBody（不碰 Box203040）。草图用 fc_rt_do 建（PartDesign 的 profile 必须是 Sketcher::SketchObject）。
+const pdBodyName = 'E2EPdBody';
+const parsePd = (txt) => {
+    const i = txt.indexOf('FC_PARTDESIGN_JSON');
+    if (i < 0) return null;
+    try { return JSON.parse(txt.slice(i + 'FC_PARTDESIGN_JSON'.length).split(NL)[0]); } catch { return null; }
+};
+const runPd = async (opts) => {
+    const r = await rpcCall('execute_code', [partDesignScript(opts), null, false], { timeoutMs: 60000 });
+    return execTextOf(r);
+};
+
+const pdBody = parsePd(await runPd({ action: 'create_body', docName, bodyName: pdBodyName }));
+say('pd_create_body', pdBody ? { body: pdBody.body, created: pdBody.created } : 'null');
+expect('pd.create_body.receipt', pdBody !== null, '没有 FC_PARTDESIGN_JSON');
+if (pdBody) {
+    expect('pd.create_body.name', pdBody.body === pdBodyName, 'body=' + String(pdBody.body));
+    expect('pd.create_body.empty', pdBody.empty === true, 'empty=' + String(pdBody.empty));
+}
+
+// 草图：20×30 矩形（全约束）+ 一个 Ø10 圆孔草图（pocket 用）
+const pdSketchPy = [
+    'import FreeCAD, Part, Sketcher',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'b = d.getObject(' + JSON.stringify(pdBodyName) + ')',
+    'sk = d.addObject("Sketcher::SketchObject", "PdRect")',
+    'b.addObject(sk)',
+    'for a, bb in [((0,0),(20,0)),((20,0),(20,30)),((20,30),(0,30)),((0,30),(0,0))]:',
+    '    sk.addGeometry(Part.LineSegment(FreeCAD.Vector(a[0],a[1],0), FreeCAD.Vector(bb[0],bb[1],0)), False)',
+    'for i in range(4):',
+    '    sk.addConstraint(Sketcher.Constraint("Coincident", i, 2, (i+1)%4, 1))',
+    'sk.addConstraint(Sketcher.Constraint("Coincident", 0, 1, -1, 1))',
+    'sk.addConstraint(Sketcher.Constraint("DistanceX", 0, 2, 20.0))',
+    'sk.addConstraint(Sketcher.Constraint("DistanceY", 1, 2, 30.0))',
+    'sk2 = d.addObject("Sketcher::SketchObject", "PdHole")',
+    'b.addObject(sk2)',
+    'sk2.addGeometry(Part.Circle(FreeCAD.Vector(10,15,0), FreeCAD.Vector(0,0,1), 5), False)',
+    'sk2.addConstraint(Sketcher.Constraint("Radius", 0, 5.0))',
+    'sk2.addConstraint(Sketcher.Constraint("DistanceX", 0, 3, 10.0))',
+    'sk2.addConstraint(Sketcher.Constraint("DistanceY", 0, 3, 15.0))',
+    'd.recompute()',
+    'print("PD_SKETCH_READY", sk.solve(), sk2.solve())',
+].join(NL);
+const pdSketchR = await rpcCall('execute_code', [pdSketchPy, null, false], { timeoutMs: 60000 });
+const pdSketchTxt = execTextOf(pdSketchR);
+say('pd_sketch_setup', pdSketchTxt.slice(0, 120));
+expect('pd.sketch_setup', /PD_SKETCH_READY 0 0/.test(pdSketchTxt), pdSketchTxt.slice(0, 200));
+
+// pad：20×30×10 = 6000
+const pdPad = parsePd(await runPd({ action: 'add_feature', docName, bodyName: pdBodyName, feature: 'pad', profile: 'PdRect', length: 10 }));
+say('pd_pad', pdPad ? { valid: pdPad.valid, solids: pdPad.solids, volume: pdPad.volume, feature: pdPad.feature } : 'null');
+expect('pd.pad.receipt', pdPad !== null, '没有 FC_PARTDESIGN_JSON');
+if (pdPad) {
+    expect('pd.pad.valid', pdPad.valid === true && pdPad.solids === 1, JSON.stringify({ valid: pdPad.valid, solids: pdPad.solids }));
+    expect('pd.pad.volume', Math.abs(Number(pdPad.volume) - 6000) < 0.01, 'volume=' + String(pdPad.volume));
+    expect('pd.pad.feature', pdPad.feature === 'Pad' && pdPad.feature_type === 'PartDesign::Pad', 'feature=' + String(pdPad.feature));
+}
+
+// pocket：ThroughAll + reversed（草图在底面，材料在上方）→ 6000 − π·25·10 ≈ 5214.6
+const pdPocket = parsePd(await runPd({ action: 'add_feature', docName, bodyName: pdBodyName, feature: 'pocket', profile: 'PdHole', type: 'ThroughAll', reversed: true }));
+say('pd_pocket', pdPocket ? { valid: pdPocket.valid, volume: pdPocket.volume, feature: pdPocket.feature } : 'null');
+expect('pd.pocket.receipt', pdPocket !== null, '没有 FC_PARTDESIGN_JSON');
+if (pdPocket) {
+    expect('pd.pocket.valid', pdPocket.valid === true && pdPocket.solids === 1, JSON.stringify({ valid: pdPocket.valid, solids: pdPocket.solids }));
+    expect('pd.pocket.volume', Math.abs(Number(pdPocket.volume) - (6000 - Math.PI * 25 * 10)) < 0.01, 'volume=' + String(pdPocket.volume));
+}
+
+// fillet：UseAllEdges（不给 base）半径 2 → 体积变小但仍 valid
+const pdFillet = parsePd(await runPd({ action: 'add_feature', docName, bodyName: pdBodyName, feature: 'fillet', radius: 2 }));
+say('pd_fillet', pdFillet ? { valid: pdFillet.valid, volume: pdFillet.volume, feature: pdFillet.feature } : 'null');
+expect('pd.fillet.receipt', pdFillet !== null, '没有 FC_PARTDESIGN_JSON');
+if (pdFillet) {
+    expect('pd.fillet.valid', pdFillet.valid === true && pdFillet.solids === 1, JSON.stringify({ valid: pdFillet.valid, solids: pdFillet.solids }));
+    expect('pd.fillet.volume', pdFillet.volume !== null && Number(pdFillet.volume) < Number(pdPocket.volume), 'fillet=' + String(pdFillet.volume) + ' pocket=' + String(pdPocket && pdPocket.volume));
+    expect('pd.fillet.feature', pdFillet.feature_type === 'PartDesign::Fillet', 'feature_type=' + String(pdFillet.feature_type));
+}
+
+// 失败回滚：open wire 草图 → pad 应失败（State Invalid）→ 事务回滚，无残留
+const pdBadSketchPy = [
+    'import FreeCAD, Part',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'b = d.getObject(' + JSON.stringify(pdBodyName) + ')',
+    'sk = d.addObject("Sketcher::SketchObject", "PdOpen")',
+    'b.addObject(sk)',
+    'sk.addGeometry(Part.LineSegment(FreeCAD.Vector(0,0,0), FreeCAD.Vector(10,0,0)), False)',
+    'sk.addGeometry(Part.LineSegment(FreeCAD.Vector(10,0,0), FreeCAD.Vector(10,10,0)), False)',
+    'd.recompute()',
+    'print("PD_BAD_READY", sk.Name)',
+].join(NL);
+const pdBadR = await rpcCall('execute_code', [pdBadSketchPy, null, false], { timeoutMs: 30000 });
+say('pd_bad_sketch', execTextOf(pdBadR).slice(0, 100));
+const pdBadTxt = await runPd({ action: 'add_feature', docName, bodyName: pdBodyName, feature: 'pad', profile: 'PdOpen', length: 5 });
+say('pd_bad_pad', pdBadTxt.slice(0, 160));
+expect('pd.rollback.err', pdBadTxt.includes('FC_PARTDESIGN_ERR') || pdBadTxt.includes('计算失败'), '没有错误回执: ' + pdBadTxt.slice(0, 160));
+// 回滚后：没有 Pad00x 残留，体积仍是 fillet 后的值
+const pdRollbackPy = [
+    'import FreeCAD',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'b = d.getObject(' + JSON.stringify(pdBodyName) + ')',
+    'leftover = [o.Name for o in d.Objects if o.TypeId.startswith("PartDesign::Pad") and o.Name not in ("Pad",)]',
+    'print("PD_ROLLBACK", b.Shape.Volume, leftover)',
+].join(NL);
+const pdRollR = await rpcCall('execute_code', [pdRollbackPy, null, false], { timeoutMs: 30000 });
+const pdRollTxt = execTextOf(pdRollR);
+say('pd_rollback', pdRollTxt.slice(0, 160));
+const pdRollM = pdRollTxt.match(/PD_ROLLBACK\s+([\d.]+)\s+\[(.*?)\]/);
+expect('pd.rollback.no_residue', pdRollM !== null && pdRollM[2].trim() === '', '残留特征: ' + (pdRollM ? pdRollM[2] : pdRollTxt.slice(0, 120)));
+
+// 清理 PdBody（保留 Box203040 给快照 / 恢复）
+const pdClean = await rpcCall('execute_code', ['import FreeCAD\nd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')\nb = d.getObject(' + JSON.stringify(pdBodyName) + ')\nif b: d.removeObject(b.Name)\nd.recompute()\nprint("PD_CLEANED", d.getObject(' + JSON.stringify(pdBodyName) + ') is None)'], { timeoutMs: 20000 });
+say('pd_cleanup', execTextOf(pdClean).slice(0, 120));
 
 // 10) 快照：saveAs 到 tests/out/snapshots → 回执可解析 + 文件落盘 bytes>0
 const snapDir = path.join(here, 'out', 'snapshots');

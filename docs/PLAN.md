@@ -121,6 +121,8 @@
 
 ### P6 · v0.16 · PartDesign 特征树
 
+**状态**：✅ 已完成（v0.16.0）
+
 **目标**：Pad / Pocket / Fillet / Chamfer / Pattern 结构化封装（事务回滚）。
 
 **依赖**：P4（Sketcher）。
@@ -187,7 +189,7 @@
 | P3 网格体检 + 修复 | ✅ 已完成（v0.13.0） |
 | P4 Sketcher | ✅ 已完成（v0.14.0） |
 | P5 Spreadsheet | ✅ 已完成（v0.15.0） |
-| P6 PartDesign | 待开始 |
+| P6 PartDesign | ✅ 已完成（v0.16.0） |
 | P7 Assembly（可选） | 待开始 |
 | P8 v1.0 | 待开始 |
 

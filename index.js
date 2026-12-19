@@ -1,7 +1,7 @@
 /**
  * dsh-freecad-plugin —— host 侧入口（v0.7.0）。
  *
- * 对齐 dsh-blender-plugin 的体验：32 个工具让 AI 直接驱动 FreeCAD——
+ * 对齐 dsh-blender-plugin 的体验：33 个工具让 AI 直接驱动 FreeCAD——
  *   fc_health / fc_scene_info / fc_rt_do / fc_rt_see / fc_audit / fc_export
  *   + fc_rt_do_async / fc_rt_job（重活走后台线程，接 addon execute_code_async）
  *   + fc_obj_create / fc_obj_edit / fc_obj_delete / fc_obj_get（结构化对象操作，object_factory）
@@ -33,6 +33,8 @@
  *   solve() 码 + DoF + FullyConstrained + 冲突/冗余索引 + 闭合面积（Wire → Part.Face）；全约束 = solve 0 且 DoF 0。
  * Spreadsheet 参数表（v0.15.0）：fc_spreadsheet——create / set（cells + alias + 公式）/ status / bind（对象属性 ←
  *   FreeCAD 表达式）/ unbind；回执含每格 contents/value/alias、used_range、state、errors、表达式引用清单。
+ * PartDesign 特征树（v0.16.0）：fc_partdesign——create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/
+ *   status；失败走事务回滚（openTransaction → abortTransaction，无残留）。
  * 通道升级（v0.4.0）：优先走持久 daemon（runtime/fc_rpc_daemon.py，行 JSON 协议），
  *   daemon 起不来时回退一次性 spawn（fc_rpc.py）——每调省 ~200-400ms 解释器启动。
  * 通道升级（v0.6.0）：daemon 每请求一线程并发（addon 是 ThreadingMixIn），非 GUI 方法
@@ -49,12 +51,12 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { rpcCall, findPython, channelStatus, pingDaemons } from './lib/rpc.js';
 import { registerBundledSkill } from './lib/skill.js';
 import { losslessSanitize, guardToolExecute } from './lib/sanitize.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript } from './lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript } from './lib/scripts.js';
 
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
 
-const VERSION = '0.15.0';
+const VERSION = '0.16.0';
 const NL = String.fromCharCode(10);
 const T = {
     health: 15000,
@@ -415,6 +417,31 @@ function formatSpreadsheetBind(info) {
         '  expressions: ' + JSON.stringify(info.expressions ?? []);
 }
 
+// ── v0.16.0：fc_partdesign 回执折算 ────────────────────────────────────────
+function formatPartDesignStatus(info) {
+    const lines = [];
+    const valid = info.valid === true;
+    const vol = info.volume === null || info.volume === undefined ? '-' : String(info.volume) + ' mm³';
+    lines.push(
+        (valid ? '✓ ' : '✗ ') + 'fc_partdesign ' + String(info.body ?? '?') +
+        ' · valid ' + String(valid) + ' · solids ' + String(info.solids ?? '?') + ' · volume ' + vol +
+        (info.feature ? ' · feature ' + String(info.feature) + ' (' + String(info.feature_type ?? '?') + ')' : '') +
+        (info.created ? ' · created' : ''),
+    );
+    lines.push('  faces ' + String(info.faces ?? '?') + ' · area ' + String(info.area ?? '?') + ' mm² · bbox ' +
+        (Array.isArray(info.bbox) ? info.bbox.map((v) => String(v)).join(' × ') + ' mm' : '-'));
+    lines.push('  tip ' + String(info.tip ?? '?') + ' · group ' + JSON.stringify(info.group ?? []));
+    if (info.error)
+        lines.push('  ⚠ ' + String(info.error));
+    if (info.empty)
+        lines.push('  → 空 Body（正常）：add_feature feature=pad profile=<草图> length=<mm> 加第一个特征。');
+    else if (valid && info.solids > 0)
+        lines.push('  → solid-ok。下一步：add_feature（pocket / fillet / chamfer / pattern）或 fc_audit 体检。');
+    else if (!valid)
+        lines.push('  → Shape 无效：看 group / tip 找失败特征；fc_partdesign 失败已自动回滚（无残留）。');
+    return lines.join(NL);
+}
+
 export function apply(ctx, config) {
     // 随包 skill 自动注册（可选能力；失败不影响工具面）。
     registerBundledSkill(ctx);
@@ -433,7 +460,7 @@ export function apply(ctx, config) {
 
     // fc_rt_see 帧去重：上一次截图的 hash（同画面不重复附附件；force=true 强制）
     let lastSeeHash = null;
-    // v0.10.0：统一注册助手——一处做三件事，32 个工具全受益：
+    // v0.10.0：统一注册助手——一处做三件事，33 个工具全受益：
     //   ① 出口门：execute 返回体一律过 losslessSanitize（宿主门拒收 undefined/NaN/Infinity/-0），
     //      消毒了就附注 + warn——"一个字段写错"不该让整条回执通道不可用；
     //   ② 兜底：execute 抛异常被接住、折成可读回执（指引先 fc_health），不上抛打断通道；
@@ -2216,6 +2243,138 @@ export function apply(ctx, config) {
             if (eIdx >= 0)
                 return { text: '✗ ' + fullText.slice(eIdx + 'FC_SPREADSHEET_ERR'.length).split(NL)[0] };
             return { text: '✗ fc_spreadsheet 没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600) };
+        },
+    });
+
+    // ─────────────────────────── 33) fc_partdesign ───────────────────────────
+    reg('fc-partdesign', {
+        name: 'fc_partdesign',
+        description:
+            '【PartDesign 特征树】结构化封装 Pad / Pocket / Fillet / Chamfer / Pattern（事务回滚）。' +
+            'action: create_body（建 PartDesign::Body，body=名字，默认 Body）| ' +
+            'add_feature（feature: pad | pocket | fillet | chamfer | pattern → 建特征 + 挂到 Body + recompute → 回执）| ' +
+            'status（recompute + 读 valid / solids / volume / area / bbox / tip / group）。' +
+            'pad: profile（草图名，必填）+ length（mm）+ reversed/midplane（可选）。' +
+            'pocket: profile + type（Length 默认 | ThroughAll | UpToFace | UpToFirst）+ length（type=Length 时必填）+ reversed/midplane。' +
+            'fillet: radius（mm）+ base（[特征名, [边名…]]，如 ["Pocket",["Edge1"]]；不给 base = UseAllEdges）。' +
+            'chamfer: size（mm）+ angle（度，可选）+ base（同 fillet）。' +
+            'pattern: originals（[特征名…]）+ spacing（mm）+ occurrences（默认 2）+ direction（方向轴对象名，如 X_Axis；不给 = Body 的 X 轴）。' +
+            '失败自动事务回滚（openTransaction → abortTransaction，无残留）。回执：valid / solids / volume / area / bbox / tip / group / feature。写操作。',
+        parameters: {
+            action: { type: 'string', description: 'create_body | add_feature | status（默认 status）' },
+            doc_name: { type: 'string', description: '文档名（默认活动文档）' },
+            body: { type: 'string', description: 'PartDesign::Body 名（create_body 时 = 新建名字，默认 Body；其余不给 = 文档里唯一的 Body）' },
+            feature: { type: 'string', description: 'add_feature：pad | pocket | fillet | chamfer | pattern' },
+            feature_name: { type: 'string', description: '特征对象名（默认自动：Pad / Pocket / Fillet001 …）' },
+            profile: { type: 'string', description: 'pad / pocket：草图对象名（必填）' },
+            length: { type: 'number', description: 'pad / pocket：拉伸 / 切除深度 mm（pocket type=Length 时必填）' },
+            type: { type: 'string', description: 'pocket：Length（默认）| ThroughAll | UpToFace | UpToFirst' },
+            reversed: { type: 'boolean', description: 'pad / pocket / pattern：方向反转' },
+            midplane: { type: 'boolean', description: 'pad / pocket：中面' },
+            base: { type: 'json', description: 'fillet / chamfer：[特征名, [边名…]]，如 ["Pocket",["Edge1","Edge3"]]；不给 = UseAllEdges' },
+            radius: { type: 'number', description: 'fillet：半径 mm' },
+            size: { type: 'number', description: 'chamfer：倒角尺寸 mm' },
+            angle: { type: 'number', description: 'chamfer：角度（度，可选）' },
+            originals: { type: 'json', description: 'pattern：要阵列的特征名数组，如 ["Pocket"]' },
+            direction: { type: 'string', description: 'pattern：方向轴对象名（如 X_Axis；不给 = Body 的 X 轴）' },
+            spacing: { type: 'number', description: 'pattern：间距 mm' },
+            occurrences: { type: 'number', description: 'pattern：个数（默认 2）' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => false,
+        timeoutMs: T.obj,
+        async execute(args) {
+            const action = String(args.action ?? 'status').toLowerCase();
+            const okActions = ['create_body', 'add_feature', 'status'];
+            if (!okActions.includes(action))
+                return { text: '✗ 不认识的 action: ' + action + '（create_body | add_feature | status）' };
+            if (action === 'add_feature') {
+                const feat = String(args.feature ?? '').toLowerCase();
+                const okFeatures = ['pad', 'pocket', 'fillet', 'chamfer', 'pattern'];
+                if (!okFeatures.includes(feat))
+                    return { text: '✗ add_feature 需要 feature: pad | pocket | fillet | chamfer | pattern' };
+                if ((feat === 'pad' || feat === 'pocket') && !args.profile)
+                    return { text: '✗ ' + feat + ' 需要 profile（草图对象名）。' };
+                if (feat === 'pad' && (args.length === undefined || args.length === null))
+                    return { text: '✗ pad 需要 length（拉伸深度 mm）。' };
+                if (feat === 'pocket' && String(args.type ?? 'Length') === 'Length' && (args.length === undefined || args.length === null))
+                    return { text: '✗ pocket type=Length 需要 length（切除深度 mm）。' };
+                if (feat === 'fillet' && (args.radius === undefined || args.radius === null))
+                    return { text: '✗ fillet 需要 radius（mm）。' };
+                if (feat === 'chamfer' && (args.size === undefined || args.size === null))
+                    return { text: '✗ chamfer 需要 size（mm）。' };
+                if (feat === 'pattern') {
+                    // originals 可能是数组或 JSON 字符串（宿主两种都传过）——统一折成数组再交给脚本校验。
+                    let orig = args.originals;
+                    if (typeof orig === 'string') {
+                        try {
+                            orig = JSON.parse(orig);
+                        }
+                        catch {
+                            return { text: '✗ originals 不是合法 JSON 数组（如 ["Pocket"]）。' };
+                        }
+                    }
+                    if (!Array.isArray(orig) || orig.length === 0)
+                        return { text: '✗ pattern 需要 originals（要阵列的特征名数组，如 ["Pocket"]）。' };
+                    if (args.spacing === undefined || args.spacing === null)
+                        return { text: '✗ pattern 需要 spacing（间距 mm）。' };
+                }
+            }
+            // originals / base 可能是数组或 JSON 字符串（宿主两种都传过）——统一折成数组/对象再交给脚本。
+            const normList = (v) => {
+                if (v === undefined || v === null)
+                    return null;
+                if (typeof v === 'string') {
+                    try {
+                        const p = JSON.parse(v);
+                        return Array.isArray(p) ? p : [p];
+                    }
+                    catch {
+                        return [v];
+                    }
+                }
+                return Array.isArray(v) ? v : [v];
+            };
+            const py = partDesignScript({
+                action,
+                docName: args.doc_name ? String(args.doc_name) : null,
+                bodyName: args.body ? String(args.body) : null,
+                feature: args.feature ? String(args.feature) : null,
+                featureName: args.feature_name ? String(args.feature_name) : null,
+                profile: args.profile ? String(args.profile) : null,
+                length: args.length ?? null,
+                type: args.type ? String(args.type) : null,
+                reversed: args.reversed === true,
+                midplane: args.midplane === true,
+                base: normList(args.base),
+                radius: args.radius ?? null,
+                size: args.size ?? null,
+                angle: args.angle ?? null,
+                originals: normList(args.originals),
+                direction: args.direction ? String(args.direction) : null,
+                spacing: args.spacing ?? null,
+                occurrences: args.occurrences ?? null,
+            });
+            const r = await rpc('execute_code', [py, null, false], T.obj);
+            if (!r.ok)
+                return { text: '✗ fc_partdesign 调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            const fullText = String(res.message ?? '') + NL + String(res.output ?? '') + NL + String(res.error ?? '');
+            const jIdx = fullText.indexOf('FC_PARTDESIGN_JSON');
+            if (jIdx >= 0) {
+                let info;
+                try {
+                    info = asRecord(JSON.parse(fullText.slice(jIdx + 'FC_PARTDESIGN_JSON'.length).split(NL)[0]));
+                }
+                catch {
+                    return { text: '✗ fc_partdesign 回执解析失败：' + String(res.error ?? fullText).slice(0, 500) };
+                }
+                return { text: formatPartDesignStatus(info) };
+            }
+            const eIdx = fullText.indexOf('FC_PARTDESIGN_ERR');
+            if (eIdx >= 0)
+                return { text: '✗ ' + fullText.slice(eIdx + 'FC_PARTDESIGN_ERR'.length).split(NL)[0] };
+            return { text: '✗ fc_partdesign 没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600) };
         },
     });
 }
