@@ -165,6 +165,12 @@ $base = "<本目录绝对路径>"
 3. e2e 加一段断言；`tests/BEHAVIOR_MATRIX.md` 加一行追溯。
 4. 同步 `README.md` / `docs/DETAIL.md` / `CHANGELOG.md` / `locale/zh+en.json` / `SKILL.md` 的工具数与清单。
 
+**工程纪律**（借鉴 [mattpocock/skills](https://github.com/mattpocock/skills)，在本插件实测有效）：
+
+- **TDD 接缝**（加新工具 / 修 bug）：先在工具接缝（e2e 的断言段）写一条**会红的** e2e → 再写 `lib/scripts.js` 脚本 → 变绿。一次一个垂直切片，别先写全测试再批量实现；期望值要来自独立真源（已知正确的字面量 / 规格），别让断言用和代码相同的方式重算（同义反复测试）。
+- **调试环**（遇到 FreeCAD 坑 / 回归）：先建一个**能变红的紧反馈环**（一条命令：一段 e2e、或一次 `fc_rt_do` 调用，断言到具体症状）——**环没红之前不提假设**。红了再最小化到最小复现；列 3–5 个可证伪假设并排序；一次只改一个变量；调试日志打 `[DEBUG-xxx]` 标签便于 grep 清理；修复前先用回归测试锁住。TechDraw 三坑就是这样挖出来的。
+- **双轴评审**（push / 发布前）：并行开两个子代理审 fixed point 以来的 diff——一轴 **Standards**（仓库规范 + Fowler 异味基线），一轴 **Spec**（是否忠实于 ROADMAP / issue 的意图）。两轴分开报，不混排（一轴过不代表另一轴过）。
+
 **前置条件**（e2e 需要）：FreeCAD 26.x 启动 + FreeCADMCP addon RPC 在 9875（`auto_start_rpc`）+ Python 3.10+。`fc_health` 一次定位是哪层断了。
 
 ---
