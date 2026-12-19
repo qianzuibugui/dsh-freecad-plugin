@@ -1,4 +1,4 @@
-# dsh-freecad-plugin 详情（v0.10.0）
+# dsh-freecad-plugin 详情（v0.10.1）
 
 DSH × FreeCAD 直连插件：让 AI agent 通过 26 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
 
@@ -78,7 +78,11 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 - **fc_health 报 connection refused**：FreeCAD 没开，或 addon 没起 RPC。启动 FreeCAD；
   检查 `freecad_mcp_settings.json` 的 `auto_start_rpc`。
 - **fc_health 报无法启动 Python**：设置 config.python 为绝对路径，或设环境变量 FC_PYTHON。
-- **fc_rt_see 返回空**：FreeCAD 没有可见 3D 视口（最小化/无显示会话）。恢复窗口再截。
+- **fc_rt_see 返回空**：先看活动子窗口——TechDraw 导出 / 重载后它可能停在图纸页
+  （`TechDrawGui::MDIViewPage`，无 `saveImage`），不是「没文档」。v0.10.1 起：TechDraw 导出 /
+  `fc_reload_document` 后自动切回 3D 视图；`fc_rt_see` 空回执时也会自动 heal
+  （`FreeCADGui.activateView("Gui::View3DInventor", False)`）重试一次。仍失败才考虑：
+  文档没打开 / FreeCAD 最小化无显示视口 / `doc_name` 不是当前活动文档。
 - **execute_code 超时**：任务可能仍在 GUI 线程跑——回执带 task_id，`fc_health` 看 quiescent，别堆积重试；重活改 `fc_rt_do_async`。
 
 ## 测试

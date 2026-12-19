@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rpcCall, findPython } from '../lib/rpc.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript, activate3DViewScript } from '../lib/scripts.js';
 
 const NL = String.fromCharCode(10);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -391,6 +391,40 @@ if (tdSvgInfo) {
     let svgTxt = '';
     try { svgTxt = fs.readFileSync(String(tdSvgInfo.path), 'utf8'); } catch { /* 断言会抓到 */ }
     expect('techdraw.svg.title', svgTxt.includes('E2EPart'), 'SVG 里没有回填的图名 E2EPart');
+}
+
+// 9h-2) v0.10.1：TechDraw 导出后活动子窗口应自动切回 3D 视图 → 截图恢复（不再 RPC 返回空）
+const shotAfterTd = await rpcCall('get_active_screenshot', ['Isometric', 480, 270, null, docName], { timeoutMs: 60000 });
+const b64AfterTd = shotAfterTd.ok && typeof shotAfterTd.result === 'string' ? shotAfterTd.result.length : 0;
+say('screenshot_after_techdraw', shotAfterTd.ok ? { b64len: b64AfterTd } : shotAfterTd);
+expect('techdraw.restores_3d_view', b64AfterTd > 100,
+    'b64len=' + String(b64AfterTd) + '（TechDraw 页仍占活动子窗口？）');
+
+// 9h-3) v0.10.1：活动子窗口是图纸页时截图空 → activate3DViewScript 切回 3D → 截图恢复
+const tdPage = tdSvgInfo ? String(tdSvgInfo.page) : (tdPdfInfo ? String(tdPdfInfo.page) : '');
+if (tdPage) {
+    const reopen = await rpcCall('execute_code', [
+        'import FreeCAD, FreeCADGui',
+        'vp = FreeCADGui.ActiveDocument.getObject(' + JSON.stringify(tdPage) + ')',
+        'vp.doubleClicked()',
+        'FreeCADGui.updateGui()',
+        'print("PAGE_ACTIVE", type(FreeCADGui.activeView()).__name__)',
+    ].join(NL), { timeoutMs: 30000 });
+    const reopenTxt = execTextOf(reopen);
+    say('page_active', reopenTxt.slice(0, 200));
+    expect('page_active.doubleclicked', /PAGE_ACTIVE\s+MDIViewPagePy/.test(reopenTxt), reopenTxt.slice(0, 200));
+    const shotEmpty = await rpcCall('get_active_screenshot', ['Isometric', 480, 270, null, docName], { timeoutMs: 60000 });
+    expect('page_active.screenshot_empty', shotEmpty.ok && !shotEmpty.result,
+        shotEmpty.ok ? 'b64len=' + String(shotEmpty.result ? shotEmpty.result.length : 0) : String(shotEmpty.error));
+    const healR = await rpcCall('execute_code', [activate3DViewScript(), null, false], { timeoutMs: 30000 });
+    const healTxt = execTextOf(healR);
+    say('activate3d', healTxt.slice(0, 200));
+    expect('activate3d.ok', healR.ok && healTxt.includes('FC_ACTIVATE3D_JSON') && healTxt.includes('"ok": true'),
+        healTxt.slice(0, 200));
+    const shotHealed = await rpcCall('get_active_screenshot', ['Isometric', 480, 270, null, docName], { timeoutMs: 60000 });
+    const b64Healed = shotHealed.ok && typeof shotHealed.result === 'string' ? shotHealed.result.length : 0;
+    say('screenshot_after_activate3d', shotHealed.ok ? { b64len: b64Healed } : shotHealed);
+    expect('activate3d.screenshot_restored', b64Healed > 100, 'b64len=' + String(b64Healed));
 }
 
 // 10) 快照：saveAs 到 tests/out/snapshots → 回执可解析 + 文件落盘 bytes>0

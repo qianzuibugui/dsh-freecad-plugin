@@ -30,11 +30,11 @@
 - **质量门**：导出前体检、e2e 全绿、行为矩阵追溯。
 - **打通制造**：2D 工程图、DXF、网格修复、FEM、CAM。
 
-**当前状态**：v0.10.0 · 26 个工具 · 闭环已基本齐（3D：GLB / STEP / STL / 3MF；2D：带标题栏的 PDF / SVG 工程图）；工程加固（返回出口门 + daemon 看护 + 注册隔离）。
+**当前状态**：v0.10.1 · 26 个工具 · 闭环已基本齐（3D：GLB / STEP / STL / 3MF；2D：带标题栏的 PDF / SVG 工程图）；工程加固（返回出口门 + daemon 看护 + 注册隔离）；TechDraw 导出 / reload 后自动切回 3D 视图。
 
 ---
 
-## 二、已完成（v0.1.0 → v0.10.0）
+## 二、已完成（v0.1.0 → v0.10.1）
 
 逐版细节见 [`CHANGELOG.md`](../CHANGELOG.md)，这里只列能力里程碑：
 
@@ -50,6 +50,7 @@
 | v0.8.0 | 空间注释 5 工具（`fc_comment_*`） | 25 |
 | v0.9.0 | TechDraw 工程图导出（`fc_techdraw_export`）+ ISO 模板 + 标题栏自动回填 | 26 |
 | v0.10.0 | 工程加固（返回出口门 + daemon 看护 + 注册隔离 + 测试接缝）+ skill 渐进披露 | 26 |
+| v0.10.1 | 修复 TechDraw 导出 / reload 后 `fc_rt_see` 空回执：自动切回 3D 视图 + heal 重试 + 明确文案 | 26 |
 
 **通道架构**（贯穿各版本）：
 
@@ -118,6 +119,9 @@ DSH host（Node，index.js）
 - 导出前必须在 GUI 里打开页（`ViewObject.doubleClicked()`）+ `Gui.updateGui()` 刷场景——否则 **PDF 报 `OSError Access violation`、SVG 的 `DrawingContent` 为空**。
 - 视图 `X` / `Y` 要在 `addView` **之后**设——否则所有视图叠在页面中心。
 - 标题栏 `EditableTexts` **读取**报 `UnicodeError UTF8 conversion failure`（这批 ISO 模板的坑），但**赋值可用**——直接赋 FC-Title / FC-Date / FC-SC，不读。
+- **导出后活动子窗口停在图纸页**（`TechDrawGui::MDIViewPage`，无 `saveImage`）→ `fc_rt_see` 空回执。
+  v0.10.1 已修：导出 / reload 后 `FreeCADGui.activateView("Gui::View3DInventor", False)` 切回 3D；
+  `fc_rt_see` 空回执时也会自动 heal 重试一次。reload 同样会恢复上次的活动页（同源问题）。
 
 **命名与状态**
 
@@ -176,4 +180,4 @@ $base = "<本目录绝对路径>"
 
 ---
 
-*最后更新：2026-12-19 · v0.10.0 · 26 工具*
+*最后更新：2026-12-19 · v0.10.1 · 26 工具*

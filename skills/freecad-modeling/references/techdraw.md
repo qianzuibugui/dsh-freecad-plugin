@@ -20,6 +20,7 @@ fc_techdraw_export: doc=flange, objects=Flange, views="front,top", format="pdf",
 ## 实测教训（FreeCAD 26.3，别重踩）
 
 - 导出前必须在 GUI 里打开页（`ViewObject.doubleClicked()`）+ `Gui.updateGui()` 刷场景——否则 PDF 报 `OSError Access violation`、SVG 的 DrawingContent 是空的。脚本已内置这套序列。
+- 导出完成后脚本自动 `FreeCADGui.activateView("Gui::View3DInventor", False)` 切回 3D 视图——否则活动子窗口停在图纸页（`MDIViewPage`，无 `saveImage`），随后的 `fc_rt_see` 会空回执（v0.10.1 修复）。
 - 视图 `X`/`Y` 要在 `addView` **之后**设，否则所有视图叠在页面中心。
 - 标题栏 `EditableTexts` **读取**报 `UnicodeError UTF8 conversion failure`（这批 ISO 模板的坑），但**赋值可用**——脚本直接赋 FC-Title / FC-Date / FC-SC，不读。
 - 导出前照例先 `fc_audit`（实体有效才出图）。

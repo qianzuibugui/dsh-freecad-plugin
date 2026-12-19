@@ -22,6 +22,7 @@
 - 持久 daemon **懒重建**：死了 / 挂了 → retire → 下次调用自动重建。
 - **主动看护（v0.10.0）**：每 30s 探活已存在的 daemon（`pingDaemons`），3s 无响应即视为挂起、退役待重建；addon 不可达但 daemon 活着**不算**挂起（ping 会快速返回 error，不误杀）。
 - daemon 随宿主进程退出（stdin EOF）+ `process.on('exit')` 兜底 kill，双保险。
+- **视口自愈（v0.10.1）**：TechDraw 导出 / reload 后自动切回 3D 视图（`FreeCADGui.activateView("Gui::View3DInventor", False)`）；`fc_rt_see` 空回执时自动 heal 重试一次，仍失败给明确原因（活动子窗口是图纸页 / 文档没打开 / `doc_name` 不是活动文档）。
 
 ## 4. 并发与超时契约
 
@@ -37,4 +38,4 @@
 
 ## 版本
 
-本契约自 **v0.10.0** 起成立（返回通道门 + 看护 + 注册隔离 + 测试接缝）。逐版变更见 [`CHANGELOG.md`](../CHANGELOG.md)。
+本契约自 **v0.10.0** 起成立（返回通道门 + 看护 + 注册隔离 + 测试接缝）；v0.10.1 增补视口自愈。逐版变更见 [`CHANGELOG.md`](../CHANGELOG.md)。

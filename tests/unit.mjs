@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript } from '../lib/scripts.js';
 import { parseSkillFrontmatter } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute } from '../lib/sanitize.js';
 
@@ -110,6 +110,24 @@ t('femProbe: 标记 + ccx/gmsh/home 探测', () => {
     assert.ok(s.includes('shutil.which'));
     assert.ok(s.includes('"ccx"'));
     assert.ok(s.includes('"gmsh"'));
+});
+
+// ── scripts.js: activate3DViewScript + techDrawScript 切回 3D ──
+t('activate3D: 标记 + activateView("Gui::View3DInventor") 调用', () => {
+    const s = activate3DViewScript();
+    assert.ok(s.includes('FC_ACTIVATE3D_JSON'));
+    assert.ok(s.includes('FC_ACTIVATE3D_ERR'));
+    assert.ok(s.includes('FreeCADGui.activateView("Gui::View3DInventor", False)'));
+});
+t('techdraw: 导出后切回 3D 视图（成功 + 失败两路）', () => {
+    const s = techDrawScript({});
+    assert.ok(s.includes('FreeCADGui.activateView("Gui::View3DInventor", False)'));
+    // 成功路径在 print FC_TECHDRAW_JSON 之前、失败路径在 print FC_TECHDRAW_ERR 之前各有一处
+    // （FC_TECHDRAW_ERR 在前面的 if err: 分支也出现过一次，取 lastIndexOf 才是末尾那处）
+    const jIdx = s.lastIndexOf('FC_TECHDRAW_JSON');
+    const eIdx = s.lastIndexOf('FC_TECHDRAW_ERR');
+    assert.ok(s.lastIndexOf('activateView', jIdx) > s.indexOf('exportPageAsSvg'));
+    assert.ok(s.lastIndexOf('activateView', eIdx) > jIdx);
 });
 
 // ── skill.js: parseSkillFrontmatter ──

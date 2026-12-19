@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1] - 2026-12-19
+
+### Fixed
+- **fc_rt_see empty receipt after TechDraw export / reload**: after `vp.doubleClicked()` (TechDraw) or
+  document reload, FreeCAD's active MDI subwindow can be a TechDraw page
+  (`TechDrawGui::MDIViewPage`), whose activeView has no `saveImage` → addon's
+  `get_displayed_3d_view()` returns None → `fc_rt_see` returned an empty receipt.
+  - `techDrawScript` now calls `FreeCADGui.activateView("Gui::View3DInventor", False)` after
+    export (both success and error paths) to restore the 3D view.
+  - `fc_reload_document` now switches back to the 3D view after a successful reload.
+  - `fc_rt_see`, when it gets an empty receipt, now auto-heals: runs `activate3DViewScript()`
+    (activateView + updateGui) and retries the screenshot once; the success text notes
+    "活动视图已自动切回 3D".
+  - The empty-receipt error text is now specific (active subwindow is a TechDraw page / Start page /
+    spreadsheet page; no open document; doc_name not the active document) with the exact fix
+    (`FreeCADGui.activateView("Gui::View3DInventor", False)` / `FreeCAD.setActiveDocument(...)`).
+- `lib/scripts.js`: new `activate3DViewScript()` (prints `FC_ACTIVATE3D_JSON` / `FC_ACTIVATE3D_ERR`).
+- `tests/unit.mjs`: +2 assertions (activate3D script + techDraw restore call ordering) — 36 total.
+- `tests/e2e.mjs`: after TechDraw export assert screenshot works; new 9h-3 block asserts the
+  empty→heal→screenshot path (page active → screenshot empty → activate3DViewScript → screenshot restored).
+
 ## [0.10.0] - 2026-12-19
 
 Engineering-hardening release (no new tools; count stays 26), borrowing patterns from

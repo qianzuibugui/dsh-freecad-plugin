@@ -18,6 +18,9 @@
  * TechDraw 工程图（v0.9.0）：fc_techdraw_export——3D 模型出 2D 工程图（PDF/SVG）。
  * 工程加固（v0.10.0）：返回出口门（losslessSanitize，lib/sanitize.js）+ daemon 看护（pingDaemons，每 30s）
  *   + 按工具注册隔离 + __internals 测试接缝；宿主集成契约见 docs/INTEGRATION.md。
+ * 视口修复（v0.10.1）：TechDraw 导出 / reload 后活动子窗口可能停在图纸页（MDIViewPage，无 saveImage）
+ *   → fc_rt_see 空回执。现导出 / reload 后自动切回 3D 视图（activateView）；fc_rt_see 空回执时
+ *   自动 heal 重试一次，仍失败给明确文案（不再误报"文档没打开"）。
  * 通道升级（v0.4.0）：优先走持久 daemon（runtime/fc_rpc_daemon.py，行 JSON 协议），
  *   daemon 起不来时回退一次性 spawn（fc_rpc.py）——每调省 ~200-400ms 解释器启动。
  * 通道升级（v0.6.0）：daemon 每请求一线程并发（addon 是 ThreadingMixIn），非 GUI 方法
@@ -34,12 +37,12 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { rpcCall, findPython, channelStatus, pingDaemons } from './lib/rpc.js';
 import { registerBundledSkill } from './lib/skill.js';
 import { losslessSanitize, guardToolExecute } from './lib/sanitize.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript } from './lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript } from './lib/scripts.js';
 
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
 
-const VERSION = '0.10.0';
+const VERSION = '0.10.1';
 const NL = String.fromCharCode(10);
 const T = {
     health: 15000,
@@ -489,9 +492,32 @@ export function apply(ctx, config) {
             const r = await rpc('get_active_screenshot', [view, w, h, focus, doc], T.see);
             if (!r.ok)
                 return { text: '✗ 截图失败：' + String(r.error) + NL + '修法: 确认 FreeCAD 有可见 3D 视口；' + downHint };
-            const b64 = r.result;
+            let b64 = r.result;
+            let restored = false;
+            if (typeof b64 !== 'string' || !b64) {
+                // v0.10.1：空回执最常见的原因不是"没文档"，而是活动子窗口不是 3D 视图——
+                // TechDraw 图纸页（TechDrawGui::MDIViewPage）或 Start 页没有 saveImage，
+                // addon 的 get_displayed_3d_view() 返回 None。先自动切回 3D 视图再重试一次。
+                const heal = await rpc('execute_code', [activate3DViewScript(), null, false], 20000);
+                if (heal.ok) {
+                    const r2 = await rpc('get_active_screenshot', [view, w, h, focus, doc], T.see);
+                    if (r2.ok && typeof r2.result === 'string' && r2.result) {
+                        b64 = r2.result;
+                        restored = true;
+                    }
+                }
+            }
             if (typeof b64 !== 'string' || !b64)
-                return { text: 'RPC 返回空：没有匹配的显示视图（文档没打开、或 3D 视口不可见）。先 fc_scene_info / fc_rt_do 确认文档状态。' };
+                return {
+                    text:
+                        'RPC 返回空：当前没有可截图的 3D 视图（已尝试自动切回 3D 视图，仍未取到图）。常见原因：' + NL +
+                        '  · 活动子窗口不是 3D 视图——TechDraw 图纸页 / Start 页 / 表格页。修法：fc_rt_do 里执行 ' +
+                        'FreeCADGui.activateView("Gui::View3DInventor", False)；' + NL +
+                        '  · 没有打开的文档 → fc_scene_info 看文档；' + NL +
+                        '  · 传了 doc_name 但该文档不是当前活动文档（addon 只在活动文档上截图）→ 去掉 doc_name 再试，' +
+                        '或 fc_rt_do 里 FreeCAD.setActiveDocument("文档名")。' + NL +
+                        '先 fc_scene_info / fc_rt_do 确认文档状态。',
+                };
             let data;
             try {
                 data = Buffer.from(b64, 'base64');
@@ -504,7 +530,8 @@ export function apply(ctx, config) {
                 (w !== null && h !== null ? ' ' + String(w) + '×' + String(h) : '') +
                 (focus ? ' focus=' + focus : '') +
                 (doc ? ' doc=' + doc : '') +
-                ' · ' + String(data.length) + ' bytes';
+                ' · ' + String(data.length) + ' bytes' +
+                (restored ? ' · 活动视图已自动切回 3D' : '');
             // 帧去重：画面与上次相同就不重复附附件（省视觉 token）；force=true 强制
             const hash = createHash('sha256').update(data).digest('hex');
             const force = args.force === true;
@@ -1208,11 +1235,21 @@ export function apply(ctx, config) {
             const res = asRecord(r.result);
             if (res.success === true) {
                 const newName = String(res.document_name ?? docName);
+                // v0.10.1：重开文档后 FreeCAD 会恢复上次的活动子窗口（可能是 TechDraw 图纸页），
+                // 图纸页没有 saveImage → 随后的 fc_rt_see 会空回执。这里主动切回 3D 视图。
+                const heal = await rpc('execute_code', [activate3DViewScript(), null, false], 20000);
+                let healLine = '';
+                if (heal.ok) {
+                    const hr = asRecord(heal.result);
+                    const ht = String(hr.message ?? '') + NL + String(hr.output ?? '') + NL + String(hr.error ?? '');
+                    if (ht.includes('FC_ACTIVATE3D_JSON') && ht.includes('"ok": true'))
+                        healLine = NL + '已切回 3D 视图（fc_rt_see 可直接截图）。';
+                }
                 return {
                     text:
                         '✓ 已重载 · 新文档名: ' + newName +
                         (newName !== docName ? '（与原名 "' + docName + '" 不同，按文件名干命名）' : '') + NL +
-                        '后续 fc_rt_do / fc_obj_* / fc_audit 都用 ' + newName + '。',
+                        '后续 fc_rt_do / fc_obj_* / fc_audit 都用 ' + newName + '。' + healLine,
                 };
             }
             return { text: '✗ 重载失败: ' + String(res.error ?? '?') + NL + 'mutation: ' + String(res.mutation_outcome ?? '?') };

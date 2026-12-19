@@ -124,7 +124,7 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 - **文档名净化**：`newDocument("My Doc")` 实际叫 `My_Doc`；重名自动加后缀。一切后续调用用返回体里的实际名。
 - **rollback 的边界**：`fc_rt_do rollback=true` 只恢复 undo 可记录的改动；Boolean / 删面这类拓扑改动回不去。risky 操作前先 `fc_rt_see` 截图存证 / `fc_snapshot`。
 - **STL 导出是网格化**：LinearDeflection=0.1mm 默认精度，打印够用；要更细在 fc_export 里说明（后续版本开放参数）。
-- **截图需要可见视口**：FreeCAD 最小化到无显示时 `fc_rt_see` 会返回空，这是 addon 行为不是 bug。
+- **截图需要可见视口**：FreeCAD 最小化到无显示时 `fc_rt_see` 会返回空。活动子窗口是 TechDraw 图纸页时也会空——v0.10.1 起 TechDraw 导出 / reload 后自动切回 3D 视图，`fc_rt_see` 空回执也会自动 heal 重试一次。
 
 ## 工具速查
 
