@@ -111,6 +111,8 @@
 
 ### P5 · v0.15 · Spreadsheet 参数表
 
+**状态**：✅ 已完成（v0.15.0）
+
 **目标**：cells + 公式 + alias，数据驱动参数化。
 
 **验收**
@@ -184,7 +186,7 @@
 | P2 DXF | ✅ 已完成（v0.12.0） |
 | P3 网格体检 + 修复 | ✅ 已完成（v0.13.0） |
 | P4 Sketcher | ✅ 已完成（v0.14.0） |
-| P5 Spreadsheet | 待开始 |
+| P5 Spreadsheet | ✅ 已完成（v0.15.0） |
 | P6 PartDesign | 待开始 |
 | P7 Assembly（可选） | 待开始 |
 | P8 v1.0 | 待开始 |

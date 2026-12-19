@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript } from '../lib/scripts.js';
 import { parseSkillFrontmatter } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute } from '../lib/sanitize.js';
 
@@ -296,6 +296,56 @@ t('sketch constraint: 缺 type / 不认识的写法 → 可读 Error', () => {
     assert.throws(() => sketchConstraintSpec({}), /type/);
     assert.throws(() => sketchConstraintSpec({ type: 'Frobnicate' }), /args/);
     assert.throws(() => sketchConstraintSpec(null), /对象/);
+});
+
+// ── scripts.js: spreadsheetScript（v0.15.0）──
+t('spreadsheet: FC_SPREADSHEET_JSON / ERR 标记 + 默认 action status', () => {
+    const s = spreadsheetScript({});
+    assert.ok(s.includes('FC_SPREADSHEET_JSON'));
+    assert.ok(s.includes('FC_SPREADSHEET_ERR'));
+    assert.ok(s.includes('action = "status"'));
+    assert.ok(s.includes('sheet_name = None'));
+});
+t('spreadsheet: create / sheet 名透传', () => {
+    const s = spreadsheetScript({ action: 'create', sheetName: 'Params' });
+    assert.ok(s.includes('action = "create"'));
+    assert.ok(s.includes('sheet_name = "Params"'));
+    assert.ok(s.includes('Spreadsheet::Sheet'));
+});
+t('spreadsheet: set cells JSON 透传（含 alias 和公式）', () => {
+    const s = spreadsheetScript({
+        action: 'set',
+        sheetName: 'Params',
+        cells: [{ cell: 'A1', value: '20', alias: 'width' }, { cell: 'B1', value: '=width*2' }],
+    });
+    assert.ok(s.includes('cells_spec = json.loads('));
+    assert.ok(s.includes('\\"cell\\":\\"A1\\"'));
+    assert.ok(s.includes('\\"alias\\":\\"width\\"'));
+    assert.ok(s.includes('=width*2'));
+    assert.ok(s.includes('sh.set('));
+    assert.ok(s.includes('sh.setAlias('));
+});
+t('spreadsheet: bind object / property / expression 透传 + alias 回退', () => {
+    const s = spreadsheetScript({ action: 'bind', sheetName: 'Params', object: 'Box', property: 'Length', expression: 'Params.width' });
+    assert.ok(s.includes('action = "bind"'));
+    assert.ok(s.includes('obj_name = "Box"'));
+    assert.ok(s.includes('prop_name = "Length"'));
+    assert.ok(s.includes('expression = "Params.width"'));
+    assert.ok(s.includes('o.setExpression(prop_name, str(ex))'));
+    const s2 = spreadsheetScript({ action: 'bind', sheetName: 'Params', object: 'Box', property: 'Length', alias: 'width' });
+    assert.ok(s2.includes('expression = None'));
+    assert.ok(s2.includes('alias_name = "width"'));
+    assert.ok(s2.includes('ex = sh.Name + "." + alias_name'));
+});
+t('spreadsheet: unbind → clearExpression', () => {
+    const s = spreadsheetScript({ action: 'unbind', object: 'Box', property: 'Length' });
+    assert.ok(s.includes('action = "unbind"'));
+    assert.ok(s.includes('o.clearExpression(prop_name)'));
+});
+t('spreadsheet: 回执字段（contents/value/alias/used_range/state/errors/expressions）', () => {
+    const s = spreadsheetScript({});
+    for (const k of ['getUsedCells()', 'getContents(cell)', 'sh.get(cell)', 'getAlias(cell)', 'getUsedRange()', 'sh.State', '"errors"', '"expressions"', 'ExpressionEngine'])
+        assert.ok(s.includes(k), k);
 });
 
 // ── skill.js: parseSkillFrontmatter ──

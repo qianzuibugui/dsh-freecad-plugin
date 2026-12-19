@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0] - 2026-12-19
+
+### Added
+- `fc_spreadsheet` (write): Spreadsheet parameter table — `action` = `create` | `set` | `status` | `bind` | `unbind`
+  (default `status`).
+  - `cells`: `[{cell:'A1', value:'20', alias:'width'}, {cell:'B1', value:'=width*depth'}]` — `value` starting with
+    `=` is a formula; `alias` optional (→ `setAlias`).
+  - `bind`: object + property + expression (e.g. `Box.Length ← "Params.width"`), or `alias` only → auto
+    `"<sheet>.<alias>"`. `unbind`: clearExpression.
+  - Receipt: per-cell `contents` (formula text) / `value` (evaluated) / `alias`, `used_range`, `state`
+    (Invalid = expression/formula error), `errors` (ERR: cells), `expressions` (which object properties reference
+    this sheet).
+- `lib/scripts.js`: `spreadsheetScript`.
+- Tests: unit 61 → 67; e2e adds 9l: create Params → set 3 cells + aliases → bind ParamBox Length/Width/Height
+  (alias fallback + explicit expression) → status (3 expressions) → change width 20→50 → recompute → volume
+  60000 → unbind → cleanup.
+- Docs: README / DETAIL / SKILL / ROADMAP / PLAN / BEHAVIOR_MATRIX / locale.
+- `docs/PLAN.md`: P5 marked done.
+
+### Notes (FreeCAD 26.3)
+- `sheet.set(cell, value)` / `sheet.get(cell)` (evaluated) / `sheet.getContents(cell)` (formula text) /
+  `sheet.setAlias(cell, name)` / `sheet.getAlias(cell)`.
+- `obj.setExpression(prop, "Sheet.alias")` binds; `obj.clearExpression(prop)` unbinds. `float(Quantity)` works.
+- A bad expression leaves the object `State = ['Touched','Invalid']` and keeps the old value; clearing the bad
+  cell restores `Up-to-date`. `doc.recompute()` returns 1 (recomputed something) vs 0 (nothing) — not an error flag.
+- Cell formulas referencing a missing alias return `"ERR: Property 'x' not found in 'Sheet'"` via `sheet.get()`.
+- `getUsedCells()` lists all non-empty cells; `getUsedRange()` gives the bounding range.
+
 ## [0.14.0] - 2026-12-19
 
 ### Added

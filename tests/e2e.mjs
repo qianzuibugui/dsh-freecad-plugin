@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rpcCall, findPython } from '../lib/rpc.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript } from '../lib/scripts.js';
 
 const NL = String.fromCharCode(10);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -678,6 +678,97 @@ if (skOver) {
 const skRecover = parseSketch(await runSketch({ action: 'delete_constraint', docName, sketchName: skName, index: 11 }));
 say('sketch_recover', skRecover ? { solve: skRecover.solve, dof: skRecover.dof, area: skRecover.area } : 'null');
 expect('sketch.recover', skRecover !== null && skRecover.solve === 0 && skRecover.dof === 0 && skRecover.fully_constrained === true, JSON.stringify(skRecover && { solve: skRecover.solve, dof: skRecover.dof }).slice(0, 200));
+
+// 9l) v0.15.0：Spreadsheet 参数表 —— create → set(cells + alias + 公式) → bind 对象属性 → 改单元格 → recompute → 体积断言
+//     用独立的 ParamBox（不碰 Box203040，否则 10/10b 的 24000 体积断言会破）。
+const pbName = 'E2EParamBox';
+const parseSheet = (txt) => {
+    const i = txt.indexOf('FC_SPREADSHEET_JSON');
+    if (i < 0) return null;
+    try { return JSON.parse(txt.slice(i + 'FC_SPREADSHEET_JSON'.length).split(NL)[0]); } catch { return null; }
+};
+const runSheet = async (opts) => {
+    const r = await rpcCall('execute_code', [spreadsheetScript(opts), null, false], { timeoutMs: 60000 });
+    return execTextOf(r);
+};
+
+// 建一个尺寸全由表驱动的 Box：Length ← Params.width，Width ← Params.depth，Height ← Params.height
+const pbSetup = [
+    'import FreeCAD',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'b = d.addObject("Part::Box", ' + JSON.stringify(pbName) + ')',
+    'b.Length = 10; b.Width = 10; b.Height = 10',
+    'd.recompute()',
+    'print("PB_READY", b.Name, b.Shape.Volume)',
+].join(NL);
+const pbR = await rpcCall('execute_code', [pbSetup, null, false], { timeoutMs: 60000 });
+const pbTxt = execTextOf(pbR);
+const pbSetupM = pbTxt.match(/PB_READY E2EParamBox\s+([\d.]+)/);
+say('param_box_setup', pbSetupM ? pbSetupM[1] : pbTxt.slice(0, 120));
+expect('sheet.pb_setup', pbSetupM !== null && Math.abs(Number(pbSetupM[1]) - 1000) < 0.01, 'volume=' + (pbSetupM ? pbSetupM[1] : 'null'));
+
+const shCreate = parseSheet(await runSheet({ action: 'create', docName, sheetName: 'Params' }));
+say('sheet_create', shCreate ? { sheet: shCreate.sheet, cells: shCreate.cell_count } : 'null');
+expect('sheet.create.receipt', shCreate !== null, '没有 FC_SPREADSHEET_JSON');
+if (shCreate) {
+    expect('sheet.create.name', shCreate.sheet === 'Params', 'sheet=' + String(shCreate.sheet));
+    expect('sheet.create.empty', shCreate.cell_count === 0, 'cells=' + String(shCreate.cell_count));
+}
+
+const shSet = parseSheet(await runSheet({
+    action: 'set', docName, sheetName: 'Params',
+    cells: [
+        { cell: 'A1', value: '20', alias: 'width' },
+        { cell: 'B1', value: '30', alias: 'depth' },
+        { cell: 'C1', value: '40', alias: 'height' },
+    ],
+}));
+say('sheet_set', shSet ? { cells: shSet.cell_count, range: shSet.used_range, state: shSet.state } : 'null');
+expect('sheet.set.receipt', shSet !== null, '没有 FC_SPREADSHEET_JSON');
+if (shSet) {
+    expect('sheet.set.count', shSet.cell_count === 3, 'cells=' + String(shSet.cell_count));
+    expect('sheet.set.alias', shSet.cells && shSet.cells.some((c) => c.cell === 'A1' && c.alias === 'width'), JSON.stringify(shSet.cells).slice(0, 200));
+    const a1 = shSet.cells && shSet.cells.find((c) => c.cell === 'A1');
+    expect('sheet.set.value', a1 && Number(a1.value) === 20, 'A1=' + String(a1 && a1.value));
+}
+
+// bind 三个尺寸（用 alias 回退：expression 不给 → "<sheet>.<alias>"）
+const shBindL = parseSheet(await runSheet({ action: 'bind', docName, sheetName: 'Params', object: pbName, property: 'Length', alias: 'width' }));
+say('sheet_bind', shBindL ? { object: shBindL.object, property: shBindL.property, expression: shBindL.expression, value: shBindL.value } : 'null');
+expect('sheet.bind.receipt', shBindL !== null, '没有 FC_SPREADSHEET_JSON');
+if (shBindL) {
+    expect('sheet.bind.expression', shBindL.expression === 'Params.width', 'expr=' + String(shBindL.expression));
+    expect('sheet.bind.value', Number(shBindL.value) === 20, 'value=' + String(shBindL.value));
+}
+const shBindW = parseSheet(await runSheet({ action: 'bind', docName, sheetName: 'Params', object: pbName, property: 'Width', expression: 'Params.depth' }));
+const shBindH = parseSheet(await runSheet({ action: 'bind', docName, sheetName: 'Params', object: pbName, property: 'Height', expression: 'Params.height' }));
+say('sheet_bind_wh', shBindW ? { w: shBindW.value } : 'null', shBindH ? { h: shBindH.value } : 'null');
+expect('sheet.bind.w', shBindW !== null && Number(shBindW.value) === 30, 'w=' + String(shBindW && shBindW.value));
+expect('sheet.bind.h', shBindH !== null && Number(shBindH.value) === 40, 'h=' + String(shBindH && shBindH.value));
+
+// status：expressions 引用清单应含 3 条
+const shStatus = parseSheet(await runSheet({ action: 'status', docName, sheetName: 'Params' }));
+say('sheet_status', shStatus ? { expressions: (shStatus.expressions || []).length } : 'null');
+expect('sheet.status.expressions', shStatus !== null && Array.isArray(shStatus.expressions) && shStatus.expressions.length === 3, JSON.stringify(shStatus && shStatus.expressions).slice(0, 200));
+
+// 改 width 20 → 50 → recompute → ParamBox 体积 = 50×30×40 = 60000
+const shChange = parseSheet(await runSheet({ action: 'set', docName, sheetName: 'Params', cells: [{ cell: 'A1', value: '50' }] }));
+say('sheet_change', shChange ? { state: shChange.state, errors: shChange.errors } : 'null');
+const pbVol = await rpcCall('execute_code', ['import FreeCAD\nprint("PB_VOL", FreeCAD.getDocument(' + JSON.stringify(docName) + ').getObject(' + JSON.stringify(pbName) + ').Shape.Volume)'], { timeoutMs: 20000 });
+const pbVolTxt = execTextOf(pbVol);
+const pbVolM = pbVolTxt.match(/PB_VOL\s+([\d.]+)/);
+say('param_box_volume', pbVolM ? pbVolM[1] : pbVolTxt.slice(0, 120));
+expect('sheet.change.receipt', shChange !== null, '没有 FC_SPREADSHEET_JSON');
+expect('sheet.change.volume', pbVolM !== null && Math.abs(Number(pbVolM[1]) - 60000) < 0.01, 'volume=' + (pbVolM ? pbVolM[1] : 'null'));
+
+// unbind Length → clearExpression → 表达式引用从 3 → 2
+const shUnbind = parseSheet(await runSheet({ action: 'unbind', docName, sheetName: 'Params', object: pbName, property: 'Length' }));
+say('sheet_unbind', shUnbind ? { unbound: shUnbind.unbound, expressions: (shUnbind.expressions || []).length } : 'null');
+expect('sheet.unbind', shUnbind !== null && shUnbind.unbound === true, JSON.stringify(shUnbind).slice(0, 150));
+
+// 清理 ParamBox（保留 Box203040 给快照 / 恢复）
+const pbClean = await rpcCall('execute_code', ['import FreeCAD\nd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')\nd.removeObject(' + JSON.stringify(pbName) + ')\nd.recompute()\nprint("PB_CLEANED", d.getObject(' + JSON.stringify(pbName) + ') is None)'], { timeoutMs: 20000 });
+say('param_box_cleanup', execTextOf(pbClean).slice(0, 120));
 
 // 10) 快照：saveAs 到 tests/out/snapshots → 回执可解析 + 文件落盘 bytes>0
 const snapDir = path.join(here, 'out', 'snapshots');

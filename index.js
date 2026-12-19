@@ -1,7 +1,7 @@
 /**
  * dsh-freecad-plugin —— host 侧入口（v0.7.0）。
  *
- * 对齐 dsh-blender-plugin 的体验：31 个工具让 AI 直接驱动 FreeCAD——
+ * 对齐 dsh-blender-plugin 的体验：32 个工具让 AI 直接驱动 FreeCAD——
  *   fc_health / fc_scene_info / fc_rt_do / fc_rt_see / fc_audit / fc_export
  *   + fc_rt_do_async / fc_rt_job（重活走后台线程，接 addon execute_code_async）
  *   + fc_obj_create / fc_obj_edit / fc_obj_delete / fc_obj_get（结构化对象操作，object_factory）
@@ -31,6 +31,8 @@
  *   fc_mesh_repair（去重 → removeNonManifolds → fixSelfIntersections → harmonizeNormals → fillupHoles → 新 Mesh::Feature）。
  * Sketcher 约束草图（v0.14.0）：fc_sketch——create / add（几何 + 约束）/ set_datum / delete_constraint / status；
  *   solve() 码 + DoF + FullyConstrained + 冲突/冗余索引 + 闭合面积（Wire → Part.Face）；全约束 = solve 0 且 DoF 0。
+ * Spreadsheet 参数表（v0.15.0）：fc_spreadsheet——create / set（cells + alias + 公式）/ status / bind（对象属性 ←
+ *   FreeCAD 表达式）/ unbind；回执含每格 contents/value/alias、used_range、state、errors、表达式引用清单。
  * 通道升级（v0.4.0）：优先走持久 daemon（runtime/fc_rpc_daemon.py，行 JSON 协议），
  *   daemon 起不来时回退一次性 spawn（fc_rpc.py）——每调省 ~200-400ms 解释器启动。
  * 通道升级（v0.6.0）：daemon 每请求一线程并发（addon 是 ThreadingMixIn），非 GUI 方法
@@ -47,12 +49,12 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { rpcCall, findPython, channelStatus, pingDaemons } from './lib/rpc.js';
 import { registerBundledSkill } from './lib/skill.js';
 import { losslessSanitize, guardToolExecute } from './lib/sanitize.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec } from './lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript } from './lib/scripts.js';
 
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
 
-const VERSION = '0.14.0';
+const VERSION = '0.15.0';
 const NL = String.fromCharCode(10);
 const T = {
     health: 15000,
@@ -363,6 +365,56 @@ function formatSketchStatus(info) {
     return lines.join(NL);
 }
 
+// ── v0.15.0：fc_spreadsheet 回执折算 ───────────────────────────────────────
+function fmtSheetCell(c) {
+    const cc = asRecord(c);
+    const cell = String(cc.cell ?? '?');
+    const contents = cc.contents === undefined ? '' : String(cc.contents);
+    const v = cc.value;
+    const vs = v === undefined ? '?' : (typeof v === 'string' ? v : JSON.stringify(v));
+    const isErr = typeof v === 'string' && v.startsWith('ERR:');
+    let s = (isErr ? '⚠ ' : '') + cell + '  ' + contents;
+    if (isErr || contents !== vs)
+        s += '  → ' + vs;
+    if (cc.alias)
+        s += '  [alias ' + String(cc.alias) + ']';
+    return s;
+}
+function formatSpreadsheetStatus(info) {
+    const cells = Array.isArray(info.cells) ? info.cells : [];
+    const errs = Array.isArray(info.errors) ? info.errors : [];
+    const state = Array.isArray(info.state) ? info.state.join(',') : String(info.state ?? '?');
+    const range = Array.isArray(info.used_range)
+        ? String(info.used_range[0]) + '..' + String(info.used_range[1]) : '-';
+    const lines = [
+        (errs.length ? '⚠ ' : '✓ ') + 'fc_spreadsheet ' + String(info.sheet ?? '?') +
+        ' · cells ' + String(info.cell_count ?? cells.length) + ' · range ' + range + ' · state ' + state +
+        (info.created ? ' · created' : ''),
+    ];
+    for (const c of cells)
+        lines.push('  ' + fmtSheetCell(c));
+    if (errs.length)
+        lines.push('  ⚠ 错误单元格: ' + errs.join(', ') + ' —— 看 → 后的 ERR: 文案（公式引用的 alias 是否存在？）。');
+    if (Array.isArray(info.expressions) && info.expressions.length) {
+        lines.push('  expressions:');
+        for (const e of info.expressions)
+            lines.push('    ' + String(e.object) + '.' + String(e.property) + ' = ' + String(e.expression));
+    }
+    if (Array.isArray(info.set_cells) && info.set_cells.length)
+        lines.push('  set_cells: ' + JSON.stringify(info.set_cells));
+    if (info.created)
+        lines.push('  → 用 fc_spreadsheet action=set cells=[...] 填值/alias；bind 把对象属性绑到 alias。');
+    return lines.join(NL);
+}
+function formatSpreadsheetBind(info) {
+    if (info.unbound)
+        return '✓ fc_spreadsheet unbind ' + String(info.object) + '.' + String(info.property) +
+            (info.value !== undefined ? ' · value ' + String(info.value) : '');
+    return '✓ fc_spreadsheet bind ' + String(info.object) + '.' + String(info.property) + ' ← ' + String(info.expression) +
+        ' = ' + String(info.value ?? '?') + ' · state ' + (Array.isArray(info.state) ? info.state.join(',') : '?') + NL +
+        '  expressions: ' + JSON.stringify(info.expressions ?? []);
+}
+
 export function apply(ctx, config) {
     // 随包 skill 自动注册（可选能力；失败不影响工具面）。
     registerBundledSkill(ctx);
@@ -381,7 +433,7 @@ export function apply(ctx, config) {
 
     // fc_rt_see 帧去重：上一次截图的 hash（同画面不重复附附件；force=true 强制）
     let lastSeeHash = null;
-    // v0.10.0：统一注册助手——一处做三件事，31 个工具全受益：
+    // v0.10.0：统一注册助手——一处做三件事，32 个工具全受益：
     //   ① 出口门：execute 返回体一律过 losslessSanitize（宿主门拒收 undefined/NaN/Infinity/-0），
     //      消毒了就附注 + warn——"一个字段写错"不该让整条回执通道不可用；
     //   ② 兜底：execute 抛异常被接住、折成可读回执（指引先 fc_health），不上抛打断通道；
@@ -2077,6 +2129,93 @@ export function apply(ctx, config) {
             if (eIdx >= 0)
                 return { text: '✗ ' + fullText.slice(eIdx + 'FC_SKETCH_ERR'.length).split(NL)[0] };
             return { text: '✗ fc_sketch 没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600) };
+        },
+    });
+
+    // ─────────────────────────── 32) fc_spreadsheet ───────────────────────────
+    reg('fc-spreadsheet', {
+        name: 'fc_spreadsheet',
+        description:
+            '【Spreadsheet 参数表】cells + 公式 + alias → 数据驱动参数化。' +
+            'action: create（建 Spreadsheet::Sheet，sheet=名字，默认 Spreadsheet）| ' +
+            'set（写 cells：{cell, value, alias?}；value 以 = 开头是公式，如 "=width*depth"）| ' +
+            'status（读回：每格 contents / value / alias、used_range、state、errors、表达式引用清单）| ' +
+            'bind（把对象属性绑到表达式：object + property + expression，如 object=Box property=Length expression="Params.width"；或只给 alias="width" → 自动 "Params.width"）| ' +
+            'unbind（object + property → clearExpression）。' +
+            '典型：create → set A1=20 alias width → bind Box.Length ← Params.width → 改 A1=25 → set 回执里 recompute 后 value 变 25。' +
+            '回执：cells[].contents（公式原文）/ value（求值）/ alias、state（含 Invalid 即表达式或公式出错）、errors（ERR: 单元格）、expressions（哪些对象属性引用本表）。写操作。',
+        parameters: {
+            action: { type: 'string', description: 'create | set | status | bind | unbind（默认 status）' },
+            doc_name: { type: 'string', description: '文档名（默认活动文档）' },
+            sheet: { type: 'string', description: 'Spreadsheet::Sheet 名（create 时 = 新建名字，默认 Spreadsheet；其余不给 = 文档里唯一的表）' },
+            cells: { type: 'json', description: 'set 用：数组 [{"cell":"A1","value":"20","alias":"width"},{"cell":"B1","value":"=width*depth"}]' },
+            object: { type: 'string', description: 'bind / unbind：对象名（如 Box）' },
+            property: { type: 'string', description: 'bind / unbind：属性名（如 Length）' },
+            expression: { type: 'string', description: 'bind：FreeCAD 表达式（如 "Params.width" 或 "Params.width * 2"）' },
+            alias: { type: 'string', description: 'bind：只给 alias → 自动 "<sheet>.<alias>"' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => false,
+        timeoutMs: T.obj,
+        async execute(args) {
+            const action = String(args.action ?? 'status').toLowerCase();
+            const okActions = ['create', 'set', 'status', 'bind', 'unbind'];
+            if (!okActions.includes(action))
+                return { text: '✗ 不认识的 action: ' + action + '（create | set | status | bind | unbind）' };
+            const cells = parseJsonList(args.cells, 'cells');
+            if (cells.err)
+                return { text: cells.err };
+            if (action === 'set') {
+                if (cells.value.length === 0)
+                    return { text: '✗ set 需要 cells（如 [{"cell":"A1","value":"20","alias":"width"}]）。' };
+                for (let i = 0; i < cells.value.length; i++) {
+                    const c = cells.value[i];
+                    if (c === null || typeof c !== 'object' || Array.isArray(c) || !c.cell)
+                        return { text: '✗ cells[' + i + '] 需要对象且带 cell（如 A1）。' };
+                    if (c.value === undefined)
+                        return { text: '✗ cells[' + i + '] (' + String(c.cell) + ') 缺 value。' };
+                }
+            }
+            if (action === 'bind' || action === 'unbind') {
+                if (!args.object)
+                    return { text: '✗ ' + action + ' 需要 object（对象名）。' };
+                if (!args.property)
+                    return { text: '✗ ' + action + ' 需要 property（属性名，如 Length）。' };
+                if (action === 'bind' && !args.expression && !args.alias)
+                    return { text: '✗ bind 需要 expression（如 "Params.width"）或 alias（如 "width"）。' };
+            }
+            const py = spreadsheetScript({
+                action,
+                docName: args.doc_name ? String(args.doc_name) : null,
+                sheetName: args.sheet ? String(args.sheet) : null,
+                cells: cells.value,
+                object: args.object ? String(args.object) : null,
+                property: args.property ? String(args.property) : null,
+                expression: args.expression ?? null,
+                alias: args.alias ? String(args.alias) : null,
+            });
+            const r = await rpc('execute_code', [py, null, false], T.obj);
+            if (!r.ok)
+                return { text: '✗ fc_spreadsheet 调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            const fullText = String(res.message ?? '') + NL + String(res.output ?? '') + NL + String(res.error ?? '');
+            const jIdx = fullText.indexOf('FC_SPREADSHEET_JSON');
+            if (jIdx >= 0) {
+                let info;
+                try {
+                    info = asRecord(JSON.parse(fullText.slice(jIdx + 'FC_SPREADSHEET_JSON'.length).split(NL)[0]));
+                }
+                catch {
+                    return { text: '✗ fc_spreadsheet 回执解析失败：' + String(res.error ?? fullText).slice(0, 500) };
+                }
+                if (action === 'bind' || action === 'unbind')
+                    return { text: formatSpreadsheetBind(info) };
+                return { text: formatSpreadsheetStatus(info) };
+            }
+            const eIdx = fullText.indexOf('FC_SPREADSHEET_ERR');
+            if (eIdx >= 0)
+                return { text: '✗ ' + fullText.slice(eIdx + 'FC_SPREADSHEET_ERR'.length).split(NL)[0] };
+            return { text: '✗ fc_spreadsheet 没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600) };
         },
     });
 }
