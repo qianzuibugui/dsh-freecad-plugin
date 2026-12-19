@@ -5,7 +5,7 @@ description: FreeCAD 参数化建模与交付流水线（dsh-freecad-plugin）�
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-用 20 个 `fc_*` 工具直接驱动本机 FreeCAD。铁律先说：
+用 25 个 `fc_*` 工具直接驱动本机 FreeCAD。铁律先说：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（Part.makeBox 等）一律毫米，别被文档里的单位显示设置骗了；用户说 cm 就 ×10。
@@ -145,6 +145,34 @@ fc_fem_run: doc=..., analysis=Analysis
 - 求解占 GUI 线程；长求解显式给 timeout（秒）。
 - Face 编号（Face1..Face6）不保证固定语义；上约束前用 fc_rt_see 或 print BoundBox 确认哪面是哪面。
 
+## 空间注释（fc_comment_*）：3D 标记与解决方案流
+
+在模型里留注释：FreeCAD 视口渲染成编号标记（open=橙、resolution_proposed=绿），随文档 sidecar 持久化（sidecar 路径在回执里）。
+
+**锚点四种给法**（fc_comment_create 的 anchor）：
+
+- 不传 → 用 FreeCAD GUI 当前选择（先让用户选中对象/面/边/点）。
+- `{"object_name":"Box"}` → 对象级（位置自动取包围盒中心）。
+- `{"object_name":"Box","subelement":"Face1"}` → 子元素级（Face/Edge/Vertex + 编号）。
+- `{"type":"point","position":{"x":0,"y":0,"z":0}}` → 自由点。
+
+**生命周期**：`open → resolution_proposed → resolved`
+
+- 建注释一律从 `open` 开始。
+- `fc_comment_update` 只能把 status 设成 `open` 或 `resolution_proposed`（提出解决方案，方案写进 resolution_note）——**不能直接设 resolved**。
+- `fc_comment_confirm` 才最终标记 resolved，且要求注释已是 resolution_proposed。
+- ⚠ addon 的设计意图是「解决方案由用户在 FreeCAD UI 里确认」——AI 通常只应 propose，confirm 留给用户明确授权时代为执行，别擅自把用户的注释标成已解决。
+
+```
+fc_comment_create:  doc=flange, text="这个孔位和轴干涉了", anchor={"object_name":"Shaft","subelement":"Face3"}
+fc_comment_list:    doc=flange                       # 默认不含已解决；include_resolved=true 可含
+fc_comment_update:  doc=flange, comment_id="…", status="resolution_proposed", resolution_note="把孔径放大 2mm"
+fc_comment_confirm: doc=flange, comment_id="…"       # 用户授权后
+fc_comment_delete:  doc=flange, comment_id="…"
+```
+
+**注意**：这 5 个方法都在 addon 的 BLOCKED_METHODS 里——受限模式下会被拒，回执会提示关闭受限模式后重试。
+
 ## 人机协同与任务环
 
 - **fc_selection**：用户在 FreeCAD 窗口里选中对象/面/边/点，AI 读选择锚点
@@ -231,3 +259,8 @@ SOP：启动 → `fc_rt_job` 轮询（running 就稍后再 poll，**别重复提
 | `fc_parts_list` | 零件库 .FCStd 列表（未装库返回空） | 读 |
 | `fc_part_insert` | 从零件库插入零件（mergeProject） | 写 |
 | `fc_reload_document` | 重开文档拾取外部改动 | 写 |
+| `fc_comment_create` | 建空间注释（3D 标记 + sidecar；anchor 不传 = 用 GUI 选择） | 写 |
+| `fc_comment_list` | 列空间注释（默认不含已解决，可过滤） | 读 |
+| `fc_comment_update` | 改注释（status 只能 open/resolution_proposed） | 写 |
+| `fc_comment_delete` | 删注释（标记 + sidecar 一并移除） | 写 |
+| `fc_comment_confirm` | 确认解决（须先 resolution_proposed；本意用户确认） | 写 |

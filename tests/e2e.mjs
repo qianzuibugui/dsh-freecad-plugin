@@ -293,6 +293,68 @@ expect('reload.name', rl.ok && typeof rlRes.document_name === 'string' && rlRes.
 // 清理：关 fc_reload_probe（重载后文档名按文件干命名，前缀匹配关闭）
 await rpcCall('execute_code', ['import FreeCAD\nfor n in list(FreeCAD.listDocuments()):\n    if n.startswith("fc_reload_probe"): FreeCAD.closeDocument(n)'], { timeoutMs: 15000 });
 
+// 9g) 空间注释生命周期：create → list → update(propose) → 拒直设 resolved → confirm → 点注释 → delete
+//     锚在 Box203040（对象级）；sidecar 对未存盘文档落在 appdata/freecad_mcp_comments/{uid}。
+const cmCreate = await rpcCall('create_spatial_comment', [docName, {
+    text: 'E2E 注释：孔位与轴干涉',
+    anchor: { object_name: 'Box203040' },
+    kind: 'edit_request',
+}], { timeoutMs: 20000 });
+const cmCreateRes = resOf(cmCreate);
+say('comment_create', cmCreate.ok ? { id: cmCreateRes.comment ? cmCreateRes.comment.id : '?', sidecar: cmCreateRes.sidecar_path } : cmCreate);
+expect('comment.create', cmCreate.ok && cmCreateRes.success === true && cmCreateRes.comment && typeof cmCreateRes.comment.id === 'string',
+    cmCreate.ok ? String(cmCreateRes.error ?? '无 id') : String(cmCreate.error));
+const cmId = cmCreateRes.comment ? String(cmCreateRes.comment.id) : '';
+
+// 默认列表（不含已解决）应包含它
+const cmList1 = await rpcCall('list_spatial_comments', [docName, {}], { timeoutMs: 15000 });
+const cmList1Res = resOf(cmList1);
+const inList1 = Array.isArray(cmList1Res.comments) && cmList1Res.comments.some((c) => c.id === cmId);
+say('comment_list', cmList1.ok ? { count: Array.isArray(cmList1Res.comments) ? cmList1Res.comments.length : '?' } : cmList1);
+expect('comment.list', cmList1.ok && cmList1Res.success === true && inList1, '新建注释没出现在默认列表里');
+
+// update：propose 解决方案（status=resolution_proposed + resolution_note）
+const cmUpdate = await rpcCall('update_spatial_comment', [docName, cmId, {
+    status: 'resolution_proposed',
+    resolution_note: '把孔径放大 2mm',
+}], { timeoutMs: 20000 });
+const cmUpdateRes = resOf(cmUpdate);
+expect('comment.update', cmUpdate.ok && cmUpdateRes.success === true && cmUpdateRes.comment && cmUpdateRes.comment.status === 'resolution_proposed',
+    cmUpdate.ok ? String(cmUpdateRes.error ?? 'status!=' + String(cmUpdateRes.comment ? cmUpdateRes.comment.status : '?')) : String(cmUpdate.error));
+
+// 直接设 resolved 应被 addon 拒（最终解决必须走 confirm）
+const cmBadStatus = await rpcCall('update_spatial_comment', [docName, cmId, { status: 'resolved' }], { timeoutMs: 15000 });
+expect('comment.update_reject_resolved', cmBadStatus.ok && resOf(cmBadStatus).success === false,
+    'update 直接设 resolved 竟然成功了（应被 addon 拒）');
+
+// confirm：最终标记 resolved
+const cmConfirm = await rpcCall('confirm_spatial_comment_resolution', [docName, cmId, '已放大孔径'], { timeoutMs: 20000 });
+const cmConfirmRes = resOf(cmConfirm);
+expect('comment.confirm', cmConfirm.ok && cmConfirmRes.success === true && cmConfirmRes.comment && cmConfirmRes.comment.status === 'resolved',
+    cmConfirm.ok ? String(cmConfirmRes.error ?? 'status!=' + String(cmConfirmRes.comment ? cmConfirmRes.comment.status : '?')) : String(cmConfirm.error));
+
+// 默认列表应排除已解决；include_resolved 应包含
+const cmList2 = await rpcCall('list_spatial_comments', [docName, {}], { timeoutMs: 15000 });
+const cmList3 = await rpcCall('list_spatial_comments', [docName, { include_resolved: true }], { timeoutMs: 15000 });
+const inList2 = Array.isArray(resOf(cmList2).comments) && resOf(cmList2).comments.some((c) => c.id === cmId);
+const inList3 = Array.isArray(resOf(cmList3).comments) && resOf(cmList3).comments.some((c) => c.id === cmId);
+expect('comment.list_excludes_resolved', cmList2.ok && !inList2, '已解决注释仍出现在默认列表里');
+expect('comment.list_includes_resolved', cmList3.ok && inList3, 'include_resolved 列表里没有已解决注释');
+
+// 再建一条自由点注释并删除
+const cmPoint = await rpcCall('create_spatial_comment', [docName, {
+    text: 'E2E 自由点注释',
+    anchor: { type: 'point', position: { x: 1, y: 2, z: 3 } },
+}], { timeoutMs: 20000 });
+const cmPointId = resOf(cmPoint).comment ? String(resOf(cmPoint).comment.id) : '';
+expect('comment.point_create', cmPoint.ok && resOf(cmPoint).success === true && cmPointId !== '', '自由点注释创建失败');
+const cmDelete = await rpcCall('delete_spatial_comment', [docName, cmPointId], { timeoutMs: 15000 });
+expect('comment.delete', cmDelete.ok && resOf(cmDelete).success === true,
+    cmDelete.ok ? String(resOf(cmDelete).error ?? '') : String(cmDelete.error));
+const cmList4 = await rpcCall('list_spatial_comments', [docName, { include_resolved: true }], { timeoutMs: 15000 });
+const stillThere = Array.isArray(resOf(cmList4).comments) && resOf(cmList4).comments.some((c) => c.id === cmPointId);
+expect('comment.delete_removes', cmList4.ok && !stillThere, '删除后注释仍在列表里');
+
 // 10) 快照：saveAs 到 tests/out/snapshots → 回执可解析 + 文件落盘 bytes>0
 const snapDir = path.join(here, 'out', 'snapshots');
 const snapR = await rpcCall('execute_code',

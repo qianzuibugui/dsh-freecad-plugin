@@ -1,6 +1,6 @@
-# dsh-freecad-plugin 详情（v0.7.0）
+# dsh-freecad-plugin 详情（v0.8.0）
 
-DSH × FreeCAD 直连插件：让 AI agent 通过 20 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
+DSH × FreeCAD 直连插件：让 AI agent 通过 25 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
 
 ## 架构
 
@@ -57,6 +57,11 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 | `fc_parts_list` | 零件库 .FCStd 列表（相对路径；未装库返回空） | 读 |
 | `fc_part_insert` | 从零件库插入零件（mergeProject；路径越界拒绝） | 写 |
 | `fc_reload_document` | 重开文档拾取外部改动（重开按文件名干命名） | 写 |
+| `fc_comment_create` | 建空间注释（3D 标记 + sidecar 持久化；anchor 不传 = 用 GUI 当前选择） | 写 |
+| `fc_comment_list` | 列空间注释（默认不含已解决；可按 status/object_name/thread_id 过滤） | 读 |
+| `fc_comment_update` | 改注释正文/类别/状态/解决备注（status 只能 open/resolution_proposed） | 写 |
+| `fc_comment_delete` | 删注释（视口标记 + sidecar 记录一并移除） | 写 |
+| `fc_comment_confirm` | 确认解决（标记 resolved；须先 resolution_proposed；addon 本意是用户确认） | 写 |
 
 ## 配置（cordis.patch.yml config 段，全部可选）
 
@@ -98,7 +103,6 @@ $exe = 'C:\Users\wy\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe
 ## 路线图（v0.2+）
 
 - 事务模板：常用零件库（法兰/支架/外壳）一键起步。
-- 空间注释（5 方法）——按需评估必要性。
 - 配置 schema 校验（需 contract 层，按需）。
 
 ## 与旧桥接插件的关系

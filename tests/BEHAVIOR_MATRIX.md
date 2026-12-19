@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 纯函数层 | `tests/unit.mjs` | 脚本生成的字符串正确性（pyLit / 格式分支 / 精度注入 / 标记行）+ skill frontmatter 解析 | 否 |
 | 通道 + 脚本层 | `tests/e2e.mjs` | RPC 通道 + 脚本在真实 FreeCAD 里的端到端行为（建模 / 体检 / 导出 / FEM / 快照…） | 是 |
-| 工具注册层 | `install_bundle` → `applied` | 全部 20 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活 | 否（宿主校验） |
+| 工具注册层 | `install_bundle` → `applied` | 全部 25 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活 | 否（宿主校验） |
 
 ## 跑法
 
@@ -48,6 +48,11 @@ $base = '<本目录绝对路径>'
 | `fc_parts_list` | get_parts_list | ✓ parts_list | 本机未装库，验证空列表合法形态 |
 | `fc_part_insert` | insert_part_from_library | — | 库为空无法直接 e2e；注册 + 代码审查（路径越界由 addon 内建校验） |
 | `fc_reload_document` | reload_document | ✓ reload | 验证重开按文件名干命名 |
+| `fc_comment_create` | create_spatial_comment | ✓ comment_create | 对象级锚 + 自由点锚两条 |
+| `fc_comment_list` | list_spatial_comments | ✓ comment_list | 默认排除已解决 / include_resolved 含 |
+| `fc_comment_update` | update_spatial_comment | ✓ comment_update | propose；直设 resolved 被 addon 拒 |
+| `fc_comment_delete` | delete_spatial_comment | ✓ comment_delete | 删除后列表不再出现 |
+| `fc_comment_confirm` | confirm_spatial_comment_resolution | ✓ comment_confirm | 须先 resolution_proposed |
 
 ## unit.mjs 覆盖（23 断言）
 

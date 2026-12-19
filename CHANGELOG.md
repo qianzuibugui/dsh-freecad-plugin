@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-19
+
+### Added
+- Spatial-comment tools: `fc_comment_create` / `fc_comment_list` / `fc_comment_update` /
+  `fc_comment_delete` / `fc_comment_confirm` — wrap the five FreeCADMCP `spatial_comment`
+  RPC methods the plugin previously left unwrapped. Comments render as numbered 3D markers
+  in the viewport and persist in a per-document sidecar. Lifecycle is
+  `open → resolution_proposed → resolved`: `fc_comment_update` can only *propose* a
+  resolution; final resolution goes through `fc_comment_confirm` (the addon intends that
+  step for user confirmation — the tool description carries the caveat). All five methods
+  are in the addon's `BLOCKED_METHODS`, so restricted-mode denials fold into friendly
+  receipts. Tool count 20 → 25.
+
+## [0.7.0] - 2026-12-18
+
+### Added
+- Parts-library tools: `fc_parts_list` / `fc_part_insert` (browse + mergeProject insert;
+  path-escape rejected).
+- `fc_reload_document`: reopen a document to pick up external (freecadcmd) file changes.
+- `fc_export`: added the `3mf` format and tunable STL mesh precision
+  (`linear_deflection` / `angular_deflection`).
+
 ## [0.6.0] - 2026-12-18
 
 ### Added

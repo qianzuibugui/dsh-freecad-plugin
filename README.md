@@ -1,6 +1,6 @@
 # dsh-freecad-plugin
 
-DSH × FreeCAD 直连插件：让 AI agent 通过 **17 个 `fc_*` 工具**直接驱动本机 FreeCAD，
+DSH × FreeCAD 直连插件：让 AI agent 通过 **25 个 `fc_*` 工具**直接驱动本机 FreeCAD，
 完成参数化建模、结构仿真（FEM）与交付导出。体验对齐 `dsh-blender-plugin`。
 
 ```
@@ -27,12 +27,12 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 
 （pnpm link 进 profile；改文件后 `remove_bundle` + `install_bundle` 重载。）
 
-## 工具（17 个）
+## 工具（25 个）
 
 | 类别 | 工具 |
 |---|---|
-| 诊断 / 只读 | `fc_health` · `fc_scene_info` · `fc_rt_see` · `fc_audit` · `fc_obj_get` · `fc_selection` · `fc_task_status` · `fc_rt_job` |
-| 执行 / 写入 | `fc_rt_do`（GUI 线程）· `fc_rt_do_async`（后台线程）· `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` |
+| 诊断 / 只读 | `fc_health` · `fc_scene_info` · `fc_rt_see` · `fc_audit` · `fc_obj_get` · `fc_selection` · `fc_task_status` · `fc_rt_job` · `fc_parts_list` · `fc_comment_list` |
+| 执行 / 写入 | `fc_rt_do`（GUI 线程）· `fc_rt_do_async`（后台线程）· `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` |
 
 随包 **`freecad-modeling`** skill：健康检查 → 任务卡 → mm 单位 → 建模 → 视口核对 →
 几何体检 → FEM → 导出 的完整流水线 SOP（含 FreeCAD 特有坑与实测经验）。
