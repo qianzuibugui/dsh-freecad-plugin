@@ -5,6 +5,7 @@
 相关文档分工：
 
 - 用户向使用说明 → [`README.md`](../README.md)、[`docs/DETAIL.md`](DETAIL.md)
+- 分阶段开发计划（v0.11 → v1.0） → [`docs/PLAN.md`](PLAN.md)
 - 建模 / 交付 SOP → [`skills/freecad-modeling/SKILL.md`](../skills/freecad-modeling/SKILL.md)
 - 逐版变更 → [`CHANGELOG.md`](../CHANGELOG.md)
 - 测试覆盖追溯 → [`tests/BEHAVIOR_MATRIX.md`](../tests/BEHAVIOR_MATRIX.md)
@@ -91,6 +92,8 @@ DSH host（Node，index.js）
 ---
 
 ## 三、路线图（接下来做什么）
+
+> 分阶段执行计划（交付物 / 验收判据 / 规模 / 依赖）见 [`PLAN.md`](PLAN.md)。
 
 按「价值 / 可行性」排序，★★★ 最该先做。可行性依据是 FreeCAD 26.3 实装的工作台（`Assembly` `BIM` `CAM` `Sketcher` `Spreadsheet` `PartDesign` `Mesh` `MeshPart` `TechDraw` `FEM` …，见安装目录 `Mod\`）。
 

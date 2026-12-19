@@ -1,0 +1,186 @@
+# dsh-freecad-plugin · 开发计划（v0.11 → v1.0）
+
+依据 [`ROADMAP.md`](ROADMAP.md) 的「长远目标（North Star）」与 §三 路线图。
+把「接下来做什么」变成可执行的分阶段计划：每阶段有目标、交付物、**机器可验的验收判据**、规模、依赖。
+
+---
+
+## 0. 总目标
+
+**让 AI 从一句需求出发，独立交付一个可制造、可复算的机械零件工程包。**（v1.0 验收场景：法兰盘）
+
+判据（ROADMAP §一，5 条）：
+
+1. 参数化建模——Sketcher 约束草图 + PartDesign 特征或 Spreadsheet 参数表驱动；改一个参数重算，体积 / bbox 断言一致
+2. 质量门——`fc_audit` solid-ok + 网格体检 PASS
+3. 工程图——带尺寸标注 + 标题栏的 PDF
+4. 制造文件——STEP + DXF + STL 三件套（path / bytes / md5 回执）
+5. 一条 e2e 覆盖整个场景，全绿；`BEHAVIOR_MATRIX` 无未覆盖工具
+
+---
+
+## 1. 阶段总览
+
+| 阶段 | 版本 | 主题 | 路线图 | 规模 | 依赖 |
+|---|---|---|---|---|---|
+| P1 | v0.11 | TechDraw 尺寸标注 | ★★★ | M | — |
+| P2 | v0.12 | DXF 导出（先 spike） | ★★★ | M | — |
+| P3 | v0.13 | 网格体检 + 修复 | ★★★ | M | — |
+| P4 | v0.14 | Sketcher 约束草图 | ★★ | L | — |
+| P5 | v0.15 | Spreadsheet 参数表 | ★★ | S | — |
+| P6 | v0.16 | PartDesign 特征树 | ★★ | L | P4 |
+| P7 | v0.17 | Assembly 装配（可选） | ★ | L | — |
+| P8 | v1.0 | 端到端交付包验收 + npm 发布 | — | M | P1–P6 |
+
+规模：**S** = 一个会话内；**M** = 1–2 个会话；**L** = 2–3 个会话（参考：v0.9.0 的 TechDraw 导出 + 标题栏 ≈ 一个会话）。
+
+> 每完成一个阶段：把 ROADMAP §三 的对应项挪进「已完成」，更新 CHANGELOG，发一个 minor 版本（v0.x.0），commit + push。
+
+不在 v1.0 计划内（★ / 按需，见 ROADMAP §三）：CAM / Path、FEM 扩展（要改 addon）、事务模板、配置 schema 校验。
+
+---
+
+## 2. 阶段详情
+
+### P1 · v0.11 · TechDraw 尺寸标注
+
+**目标**：工程图从「能看」到「能用」——给投影视图加尺寸标注（距离 / 半径 / 直径 / 角度）。
+
+**交付物**
+- 新工具（暂定 `fc_techdraw_dimension`）：给页面的某个投影视图加 `DrawViewDimension`（类型 / 引用边 / 文字位置）。
+- `lib/scripts.js` 尺寸标注脚本生成器。
+- unit + e2e 断言；文档同步。
+
+**任务**
+1. **spike**：用 `fc_rt_do` 探 FreeCAD 26.3 的 `DrawViewDimension`：`Type`（Distance / DistanceX / DistanceY / Radius / Diameter / Angle）、`References2D` 的形态（视图 + 边名）、测量值怎么读。
+2. 写 e2e（红）：20×30×40 长方体 → front 视图加 Distance 尺寸 → 断言尺寸对象存在且测量值 = 30（±0.01）。
+3. 实现工具 + 脚本（规则件为主；复杂件 best-effort + 可读失败回执）。
+4. 文档：SKILL（techdraw 参考）、README / DETAIL 工具表、CHANGELOG、BEHAVIOR_MATRIX。
+
+**验收**
+- e2e：`DrawViewDimension` 对象存在；测量值与真实几何一致（误差 < 0.01 mm）。
+- 导出 PDF 含该尺寸（文本层断言，或 SVG 里出现尺寸文字）。
+- 失败路径：不支持的引用 → 可读错误，不静默。
+- unit + e2e 全绿。
+
+**风险**：`References2D` 的边编号（Edge1…）对复杂件不稳定 → 规则件为准；先在 e2e 固化。
+
+### P2 · v0.12 · DXF 导出（先 spike）
+
+**目标**：制造 / CAM 要的 DXF。
+
+**任务**
+1. **spike 先行**：探 FreeCAD 26.3 的 DXF 路径（TechDraw 的 DXF 接口 / Draft.importDXF / 投影后自写 DXF）。
+2. 结论写进 ROADMAP（可行 / 不可行 + 依据）。
+3. 可行 → 新工具（暂定 `fc_export_dxf`）；不可行 → 记录结论并跳过。
+
+**验收**
+- 导出的 DXF bytes > 0、可被解析（文本结构断言：ENTITIES / LINE 等）。
+- 或：spike 结论有据（探针输出），已写进 ROADMAP。
+
+### P3 · v0.13 · 网格体检 + 修复
+
+**目标**：3D 打印交付前补一道网格质量门（自交 / 非流形 / 薄壁）+ 修复。
+
+**交付物**
+- `fc_audit_mesh`（读）：对 Shape 网格化 / 已导出的 STL 做体检 → verdict。
+- `fc_mesh_repair`（写，可选）：Mesh 工作台修复（补洞 / 去重 / 法线）。
+
+**验收**
+- 正常件：`fc_audit_mesh` → PASS（watertight、无自交、无非流形）。
+- 造一个坏网格（删一面）→ 检出（non-manifold / open edges > 0）。
+- 修复后 → PASS。
+- e2e 断言可复现。
+
+### P4 · v0.14 · Sketcher 约束草图
+
+**目标**：`fc_sketch`——画几何 + 加约束 + 全约束校验。
+
+**验收**
+- 矩形草图（4 线 + 约束）→ `solve()` → 0 DoF（全约束）。
+- 改一个约束值 → 重算 → 面积断言（如 20×30 = 600 mm²）。
+- 欠约束 / 过约束 → 可读回执。
+
+### P5 · v0.15 · Spreadsheet 参数表
+
+**目标**：cells + 公式 + alias，数据驱动参数化。
+
+**验收**
+- 建表 + alias（如 width=20）→ 模型引用 alias → 改单元格 → recompute → 体积变化断言。
+- e2e 可复现。
+
+### P6 · v0.16 · PartDesign 特征树
+
+**目标**：Pad / Pocket / Fillet / Chamfer / Pattern 结构化封装（事务回滚）。
+
+**依赖**：P4（Sketcher）。
+
+**验收**
+- 草图 → Pad → Pocket → Fillet → solid-ok + 体积断言。
+- 失败回滚（事务）。
+
+### P7 · v0.17 · Assembly 装配（可选）
+
+**目标**：多零件装配（关节 / 配合）。
+
+**验收**：两个零件 + 一个配合 → 重算 → 位置断言。
+（★ 优先级；v1.0 非必需。）
+
+### P8 · v1.0 · 端到端交付包验收 + npm 发布
+
+**验收**（= ROADMAP §一 的 5 条）：
+- 法兰盘任务卡 → 参数化建模 → 改参数重算断言 → `fc_audit` solid-ok + 网格体检 PASS → 带尺寸标注 + 标题栏的 PDF → STEP + DXF + STL → 一条 e2e 全绿、BEHAVIOR_MATRIX 无未覆盖。
+- 文档：README / DETAIL / SKILL / ROADMAP / CHANGELOG 同步，version = 1.0.0。
+- npm 发布（需用户确认）。
+
+---
+
+## 3. 每个阶段的 Definition of Done（通用）
+
+- [ ] 先写会红的 e2e 断言 → 实现 → 变绿（TDD 接缝）
+- [ ] unit 全绿（新纯函数有断言）
+- [ ] e2e 全绿
+- [ ] `tests/BEHAVIOR_MATRIX.md` 加行（工具 → addon 方法 → 覆盖）
+- [ ] README / DETAIL / SKILL / CHANGELOG / ROADMAP 同步（工具数、版本、坑）
+- [ ] remove_bundle → install_bundle 重载 → `fc_health` 验证
+- [ ] commit + push（不擅自 npm 发布，除 v1.0 经用户确认）
+
+---
+
+## 4. 工作方式（沿用已定的工程纪律）
+
+- 一次一个阶段（垂直切片）；做完把 ROADMAP §三 的该项挪进「已完成」。
+- 不确定的 API 先用 `fc_rt_do` 探针（spike），结论写进 ROADMAP，再投入。
+- 不新增依赖（保持零依赖；Python 侧只用 FreeCAD 自带 + stdlib）。
+- 每个新工具走「加新工具四步套路」（ROADMAP §五）。
+
+---
+
+## 5. 风险与依赖
+
+| 风险 | 影响 | 缓解 |
+|---|---|---|
+| `References2D` 边编号对复杂件不稳 | 尺寸标注 best-effort | 规则件为准；可读失败回执；e2e 固化 |
+| DXF 无官方导出接口 | 可能做不了 | 先 spike；结论落 ROADMAP |
+| Sketcher / PartDesign 脚本 API 复杂 | 工期 | 先探针验证最小配方；分阶段 |
+| addon 是上游快照（0.1.34，不在本仓库） | 需改 addon 的项难做 | 优先插件侧实现；FEM 扩展（要改 addon）保持 ★ 低优先级 |
+| 每个新工具要同步 6 处文档 / 清单 | 遗漏 | 走四步套路 + Definition of Done 清单 |
+
+---
+
+## 6. 状态跟踪
+
+| 阶段 | 状态 |
+|---|---|
+| P1 TechDraw 尺寸标注 | 待开始 |
+| P2 DXF | 待开始 |
+| P3 网格体检 + 修复 | 待开始 |
+| P4 Sketcher | 待开始 |
+| P5 Spreadsheet | 待开始 |
+| P6 PartDesign | 待开始 |
+| P7 Assembly（可选） | 待开始 |
+| P8 v1.0 | 待开始 |
+
+---
+
+*最后更新：2026-12-19 · 依据 ROADMAP e74e0fd*
