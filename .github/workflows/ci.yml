@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit-and-contract:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # unit / host / docs 都不需要 FreeCAD：unit 含生成脚本的 python -m py_compile 语法门。
+      - name: Unit + host + docs tests (no FreeCAD)
+        run: npm test
