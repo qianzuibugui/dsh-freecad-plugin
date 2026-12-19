@@ -375,7 +375,7 @@ if (tdPdfInfo) {
     try { onDisk = fs.statSync(String(tdPdfInfo.path)).size > 0; } catch { /* 断言会抓到 */ }
     expect('techdraw.pdf.file', onDisk, '文件不在盘上或为空: ' + String(tdPdfInfo.path));
 }
-const tdSvgPy = techDrawScript({ docName, objNames: ['Box203040'], views: ['front', 'top'], scale: null, fmt: 'svg', outPath: path.join(outDir, 'fc_td_e2e.svg'), baseDir: '', templateName: null });
+const tdSvgPy = techDrawScript({ docName, objNames: ['Box203040'], views: ['front', 'top'], scale: null, fmt: 'svg', outPath: path.join(outDir, 'fc_td_e2e.svg'), baseDir: '', templateName: null, title: 'E2EPart' });
 const tdSvg = await rpcCall('execute_code', [tdSvgPy, null, false], { timeoutMs: 90000 });
 const tdSvgTxt = execTextOf(tdSvg);
 const tdSvgInfo = tdParse(tdSvgTxt);
@@ -387,6 +387,10 @@ if (tdSvgInfo) {
     let onDisk = false;
     try { onDisk = fs.statSync(String(tdSvgInfo.path)).size > 0; } catch { /* 断言会抓到 */ }
     expect('techdraw.svg.file', onDisk, '文件不在盘上或为空: ' + String(tdSvgInfo.path));
+    // 标题栏回填：图名 E2EPart 应出现在 SVG 里（ISO 模板 + EditableTexts 赋值）
+    let svgTxt = '';
+    try { svgTxt = fs.readFileSync(String(tdSvgInfo.path), 'utf8'); } catch { /* 断言会抓到 */ }
+    expect('techdraw.svg.title', svgTxt.includes('E2EPart'), 'SVG 里没有回填的图名 E2EPart');
 }
 
 // 10) 快照：saveAs 到 tests/out/snapshots → 回执可解析 + 文件落盘 bytes>0

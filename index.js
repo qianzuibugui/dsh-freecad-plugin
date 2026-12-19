@@ -1420,9 +1420,9 @@ export function apply(ctx, config) {
         name: 'fc_techdraw_export',
         description:
             '【TechDraw 工程图导出】把 3D 模型出一张 2D 工程图并导出 PDF/SVG，补上工程交付闭环' +
-            '（step 给 CAM、PDF 给人看/签审）。建一页（默认 A4 横版模板）+ 投影视图，导出。' +
-            'views 给视图方向（逗号分隔）：front/back/top/bottom/left/right/iso，默认 front；多视图横向铺开。' +
-            'scale 不给 = 自动；objects 不给 = 全部带 Shape 对象。' +
+            '（step 给 CAM、PDF 给人看/签审）。建一页（默认 ISO A4 横版模板，带图框 + 标题栏）+ 投影视图，导出。' +
+            '自动回填标题栏：图名（title 参数或对象/文档名）、日期、比例。views 给视图方向（逗号分隔）：' +
+            'front/back/top/bottom/left/right/iso，默认 front；多视图横向铺开。scale 不给 = 自动；objects 不给 = 全部带 Shape 对象。' +
             '注意：会在文档里新增 Page/Template/View 对象（TechDraw 图纸本就存在于文档中）；本版 TechDrawGui 无 DXF。' +
             '导出前建议先 fc_audit。',
         parameters: {
@@ -1430,6 +1430,8 @@ export function apply(ctx, config) {
             objects: { type: 'string', description: '逗号分隔的对象名（默认全部带 Shape 的对象）' },
             views: { type: 'string', description: '逗号分隔的视图方向：front/back/top/bottom/left/right/iso（默认 front）' },
             scale: { type: 'number', description: '视图比例（不给 = 自动）' },
+            title: { type: 'string', description: '标题栏图名（不给 = 第一个对象名 / 文档名）；自动回填 FC-Title / FC-Date / FC-SC' },
+            template: { type: 'string', description: 'TechDraw 模板（相对 Templates 目录或绝对路径；默认 ISO/A4_Landscape_TD.svg）' },
             format: { type: 'string', description: 'pdf | svg（默认 pdf）' },
             path: { type: 'string', description: '输出文件绝对路径（默认自动命名到导出目录）' },
             timeout: { type: 'number', description: 'GUI 线程超时（秒），复杂零件建议给大些' },
@@ -1473,7 +1475,8 @@ export function apply(ctx, config) {
                 fmt: fmtRaw,
                 outPath: args.path ? String(args.path) : null,
                 baseDir: exportsDirCfg || '',
-                templateName: null,
+                templateName: args.template ? String(args.template) : null,
+                title: args.title ? String(args.title) : null,
             });
             const r = await rpc('execute_code', [py, timeoutArg, false], rpcTimeoutMs);
             if (!r.ok)

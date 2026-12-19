@@ -9,21 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `fc_techdraw_export`: produce a 2D engineering drawing from a 3D model via TechDraw —
-  creates a drawing page (default A4-landscape template) with projection view(s) and exports
-  to PDF or SVG, closing the engineering-delivery loop (STEP for CAM, PDF for review /
-  sign-off). `views` picks directions (front/back/top/bottom/left/right/iso; multiple spread
-  horizontally); `scale` auto or custom. Tool count 25 → 26.
+  creates a drawing page (default ISO A4-landscape template `ISO/A4_Landscape_TD.svg`, with
+  drawing border + title block) with projection view(s) and exports to PDF or SVG, closing the
+  engineering-delivery loop (STEP for CAM, PDF for review / sign-off). Auto-fills the title
+  block (title / date / scale). `views` picks directions (front/back/top/bottom/left/right/iso;
+  multiple spread horizontally); `scale` auto or custom; `title` and `template` selectable.
+  Tool count 25 → 26.
 - `lib/scripts.js`: `techDrawScript` — the TechDraw page/view/export recipe. Hard-won lessons
   (FreeCAD 26.3): the page must be opened in the GUI (`ViewObject.doubleClicked`) and the
   scene flushed (`Gui.updateGui`) before export, else PDF raises `OSError Access violation`
-  and SVG's `DrawingContent` comes out empty; and view `X`/`Y` must be set *after* `addView`,
-  or every view stacks at the page centre.
+  and SVG's `DrawingContent` comes out empty; view `X`/`Y` must be set *after* `addView`, or
+  every view stacks at the page centre; and the title block's `EditableTexts` fails to *read*
+  (`UnicodeError UTF8 conversion failure`) but assigns fine — so the script writes FC-Title /
+  FC-Date / FC-SC directly without reading.
 - SKILL: TechDraw section (delivery-loop positioning, the GUI-open / updateGui lesson, no DXF).
 
 ### Notes
 - TechDrawGui in FreeCAD 26.3 exposes only `exportPageAsPdf` / `exportPageAsSvg` — no DXF.
 - The tool adds Page/Template/View objects to the document (TechDraw drawings live in the
-  document). Dimensioning is not automated in this release (manual / future).
+  document). The title block is auto-filled (title / date / scale); dimensioning is not
+  automated in this release (manual / future).
 
 ## [0.8.0] - 2026-12-19
 
