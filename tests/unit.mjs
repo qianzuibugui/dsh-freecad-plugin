@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript } from '../lib/scripts.js';
 import { parseSkillFrontmatter } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute } from '../lib/sanitize.js';
 
@@ -159,6 +159,28 @@ t('techdraw: pageName → 已有页面模式（getObject(page_name)）', () => {
     assert.ok(s.includes('if page_name:'));
     assert.ok(s.includes('doc.getObject(page_name)'));
     assert.ok(s.includes('made = [o.Name for o in page.Views'));
+});
+
+// ── scripts.js: dxfExportScript ──
+t('dxf: 标记 + writeDXFShape + 版本 14', () => {
+    const s = dxfExportScript({});
+    assert.ok(s.includes('FC_DXF_JSON'));
+    assert.ok(s.includes('FC_DXF_ERR'));
+    assert.ok(s.includes('Import.writeDXFShape(shapes, out, 14, use_poly)'));
+});
+t('dxf: objects 透传 + usePolyline 默认 false / true', () => {
+    const s = dxfExportScript({ objNames: ['A', 'B'] });
+    assert.ok(s.includes('names = ["A","B"]'));
+    assert.ok(s.includes('use_poly = False'));
+    assert.ok(dxfExportScript({ usePolyline: true }).includes('use_poly = True'));
+});
+t('dxf: viewName 透传（2D 可见边分支）', () => {
+    const s = dxfExportScript({ viewName: 'View_front' });
+    assert.ok(s.includes('view_name = "View_front"'));
+    assert.ok(s.includes('getVisibleEdges()'));
+});
+t('dxf: outPath 透传', () => {
+    assert.ok(dxfExportScript({ outPath: '/tmp/x.dxf' }).includes('out = "/tmp/x.dxf"'));
 });
 
 // ── skill.js: parseSkillFrontmatter ──

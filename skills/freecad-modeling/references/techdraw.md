@@ -16,7 +16,7 @@ fc_techdraw_export: doc=flange, objects=Flange, views="front,top", format="pdf",
 - **title**：标题栏图名（不给 = 第一个对象名 / 文档名）。**template**：换模板（相对 Templates 目录或绝对路径）。
 - 默认 **ISO A4 横版模板**（`ISO/A4_Landscape_TD.svg`，带图框 + 标题栏），**自动回填标题栏**：图名 / 日期 / 比例。会在文档里新增 Page/Template/View 对象（图纸本就存在于文档中）。
 - **page**：给定时复导出该已有页面（不再新建 page/view；忽略 objects/views/scale/title/template）。
-- **本版无 DXF**（FreeCAD 26.3 的 TechDrawGui 只有 exportPageAsPdf / exportPageAsSvg）。
+- **DXF**：`fc_export_dxf`（见下节）——TechDrawGui 本身没有 DXF 导出。
 
 ## 尺寸标注（fc_techdraw_dimension，v0.11.0）
 
@@ -33,6 +33,19 @@ fc_techdraw_export:    doc=flange, page=Page_…, format="pdf"     # 复导出�
 - 回执：`name` / `type` / `value`（mm）/ `text` / `page` / `view` / `x` / `y`。
 - 怎么知道该引哪条边：先 `fc_rt_do` 探 `view.getVisibleEdges()` / `getVisibleVertexes()`（视图局部坐标，按索引 → `Edge0` / `Vertex0`）。
 - 尺寸文字在导出的 SVG 里是 `<text>` 节点（如 `20`、`R5`、`⌀10`）——可用来断言。
+
+## DXF 导出（fc_export_dxf，v0.12.0）
+
+```
+fc_export_dxf: doc=flange, objects=Flange, path="…/flange.dxf"          # 3D：对象 Shape 的边
+fc_export_dxf: doc=flange, view=View_front_…, path="…/flange_2d.dxf"   # 2D：TechDraw 视图的可见边
+```
+
+- 走 `Import.writeDXFShape(shapes, path, 14, usePolyline)` → AC1014 DXF。
+- `objects` 不给 = 全部带 Shape 对象；`view` 给了 = 该 DrawViewPart 的 2D 可见边（忽略 objects；页面未打开时会先 doubleClicked）。
+- `use_polyline=true` → 连续边写 LWPOLYLINE（默认 LINE）。
+- 回执：path / bytes / md5 / doc / objects / view / lines（LINE 数）/ has_entities。
+- spike 结论：`TechDrawGui` 无 DXF；`Import.export(objs, ".dxf")` 报 FileNotFoundError；`writeDXFShape` 的关键字参数不被接受，用位置参数。
 
 ## 实测教训（FreeCAD 26.3，别重踩）
 

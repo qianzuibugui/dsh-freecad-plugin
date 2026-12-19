@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-19
+
+### Added
+- `fc_export_dxf`: export a document object's Shape edges (3D) or a TechDraw view's 2D visible
+  edges to DXF (AC1014) via `Import.writeDXFShape(shapes, path, 14, usePolyline)` — for CAM /
+  laser cutting. `objects` (default all Shape objects), `view` (DrawViewPart → 2D visible edges),
+  `path` (default auto-named to exportsDir), `use_polyline` (LWPOLYLINE instead of LINE).
+  Receipt: path / bytes / md5 / doc / objects / view / lines / has_entities. Tool count 27 → 28.
+- `lib/scripts.js`: `dxfExportScript`.
+- Tests: unit 40 → 44; e2e adds 9i (`dxf`: Shape → 9364 B / LINE 24; `dxf_2d`: view → 5676 B / LINE 4).
+- Docs: README/DETAIL/SKILL/techdraw reference/ROADMAP/PLAN/BEHAVIOR_MATRIX/locale updated.
+
+### Spike conclusion (FreeCAD 26.3)
+- `TechDrawGui` has no DXF export (only `exportPageAsPdf` / `exportPageAsSvg`).
+- `Import.export(objs, "x.dxf")` raises `FileNotFoundError` (external converter path, unusable).
+- `Import.writeDXFShape(shapes, path, 14, usePolyline)` works; keyword args are rejected
+  (`TypeError: takes no keyword arguments`) → positional only. `Import.writeDXFObject` also works.
+
 ## [0.11.0] - 2026-12-19
 
 ### Added

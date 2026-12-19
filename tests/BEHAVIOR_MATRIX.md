@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 纯函数层 | `tests/unit.mjs` | 脚本生成的字符串正确性（pyLit / 格式分支 / 精度注入 / 标记行）+ skill frontmatter 解析 | 否 |
 | 通道 + 脚本层 | `tests/e2e.mjs` | RPC 通道 + 脚本在真实 FreeCAD 里的端到端行为（建模 / 体检 / 导出 / FEM / 快照…） | 是 |
-| 工具注册层 | `install_bundle` → `applied` | 全部 27 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活 | 否（宿主校验） |
+| 工具注册层 | `install_bundle` → `applied` | 全部 28 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活 | 否（宿主校验） |
 
 ## 跑法
 
@@ -55,8 +55,9 @@ $base = '<本目录绝对路径>'
 | `fc_comment_confirm` | confirm_spatial_comment_resolution | ✓ comment_confirm | 须先 resolution_proposed |
 | `fc_techdraw_export` | execute_code（techDrawScript） | ✓ techdraw_pdf / techdraw_svg | PDF+SVG；多视图横向定位 |
 | `fc_techdraw_dimension` | execute_code（techDrawDimensionScript） | ✓ dimension / techdraw_reexport | DistanceX Vertex0→Vertex2 = 20；SVG 文本含 20；page 复导出 |
+| `fc_export_dxf` | execute_code（dxfExportScript） | ✓ dxf / dxf_2d | Shape → DXF（LINE 24）；TechDraw 视图 2D → DXF（LINE 4） |
 
-## unit.mjs 覆盖（40 断言）
+## unit.mjs 覆盖（44 断言）
 
 - **auditScript**：FC_AUDIT_JSON 标记 / 遍历文档对象 / 无实体体积 None
 - **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记
@@ -67,6 +68,7 @@ $base = '<本目录绝对路径>'
 - **sanitize.js**：losslessSanitize（NaN / undefined / -0 / ±Infinity / bigint / 循环引用）+ guardToolExecute（良构透传 / 消毒附注 / 异常兜底）
 - **activate3DViewScript**：标记 + activateView；techDrawScript 成功 / 失败两路切回 3D
 - **techDrawDimensionScript**：dtype / refs / x / y / fmt / measureType / label 透传；techDrawScript pageName 模式
+- **dxfExportScript**：writeDXFShape 位置参数 14 / usePolyline True·False / viewName / outPath 透传
 
 ## 已知边界（诚实标注）
 

@@ -1,7 +1,7 @@
 /**
  * dsh-freecad-plugin —— host 侧入口（v0.7.0）。
  *
- * 对齐 dsh-blender-plugin 的体验：27 个工具让 AI 直接驱动 FreeCAD——
+ * 对齐 dsh-blender-plugin 的体验：28 个工具让 AI 直接驱动 FreeCAD——
  *   fc_health / fc_scene_info / fc_rt_do / fc_rt_see / fc_audit / fc_export
  *   + fc_rt_do_async / fc_rt_job（重活走后台线程，接 addon execute_code_async）
  *   + fc_obj_create / fc_obj_edit / fc_obj_delete / fc_obj_get（结构化对象操作，object_factory）
@@ -24,6 +24,8 @@
  *   自动 heal 重试一次，仍失败给明确文案（不再误报"文档没打开"）。
  * 尺寸标注（v0.11.0）：fc_techdraw_dimension——Distance/DistanceX/DistanceY/Radius/Diameter/Angle/Angle3Pt；
  *   refs 0 基子元素名（Edge0/Vertex0）；x/y 不给则自动定位；fc_techdraw_export 加 page 参数复导出已有页面。
+ * DXF 导出（v0.12.0）：fc_export_dxf——Import.writeDXFShape（AC1014）；3D Shape 边 或 TechDraw 视图 2D 可见边；
+ *   use_polyline；TechDrawGui 无 DXF（spike 结论）。
  * 通道升级（v0.4.0）：优先走持久 daemon（runtime/fc_rpc_daemon.py，行 JSON 协议），
  *   daemon 起不来时回退一次性 spawn（fc_rpc.py）——每调省 ~200-400ms 解释器启动。
  * 通道升级（v0.6.0）：daemon 每请求一线程并发（addon 是 ThreadingMixIn），非 GUI 方法
@@ -40,12 +42,12 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { rpcCall, findPython, channelStatus, pingDaemons } from './lib/rpc.js';
 import { registerBundledSkill } from './lib/skill.js';
 import { losslessSanitize, guardToolExecute } from './lib/sanitize.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript } from './lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript } from './lib/scripts.js';
 
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
 
-const VERSION = '0.11.0';
+const VERSION = '0.12.0';
 const NL = String.fromCharCode(10);
 const T = {
     health: 15000,
@@ -263,7 +265,7 @@ export function apply(ctx, config) {
 
     // fc_rt_see 帧去重：上一次截图的 hash（同画面不重复附附件；force=true 强制）
     let lastSeeHash = null;
-    // v0.10.0：统一注册助手——一处做三件事，27 个工具全受益：
+    // v0.10.0：统一注册助手——一处做三件事，28 个工具全受益：
     //   ① 出口门：execute 返回体一律过 losslessSanitize（宿主门拒收 undefined/NaN/Infinity/-0），
     //      消毒了就附注 + warn——"一个字段写错"不该让整条回执通道不可用；
     //   ② 兜底：execute 抛异常被接住、折成可读回执（指引先 fc_health），不上抛打断通道；
@@ -1653,6 +1655,75 @@ export function apply(ctx, config) {
             if (eIdx >= 0)
                 return { text: '✗ ' + fullText.slice(eIdx + 'FC_DIM_ERR'.length).split(NL)[0] };
             return { text: '✗ 尺寸标注没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600) };
+        },
+    });
+
+    // ─────────────────────────── 28) fc_export_dxf ───────────────────────────
+    reg('fc-export-dxf', {
+        name: 'fc_export_dxf',
+        description:
+            '【DXF 导出】把文档对象（或 TechDraw 投影视图的 2D 可见边）导出为 DXF（AC1014），给制造 / CAM / 激光切割。' +
+            'objects 不给 = 全部带 Shape 对象（导它们的 Shape 边）；view 给了 = 导出该 DrawViewPart 的 2D 可见边（忽略 objects）。' +
+            'path 不给 = 自动命名到导出目录；use_polyline=true 时连续边写成 LWPOLYLINE（默认 LINE）。' +
+            '注意：FreeCAD 26.3 的 TechDrawGui 无 DXF 导出，本工具走 Import.writeDXFShape。导出前建议先 fc_audit。',
+        parameters: {
+            doc_name: { type: 'string', description: '文档名（默认活动文档）' },
+            objects: { type: 'string', description: '逗号分隔的对象名（默认全部带 Shape 的对象）' },
+            view: { type: 'string', description: 'TechDraw 投影视图名（DrawViewPart）：给定时导出该视图的 2D 可见边' },
+            path: { type: 'string', description: '输出文件绝对路径（.dxf；默认自动命名）' },
+            use_polyline: { type: 'boolean', description: 'true = 连续边写成 LWPOLYLINE（默认 false = LINE）' },
+            timeout: { type: 'number', description: 'GUI 线程超时（秒）' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => false,
+        timeoutMs: T.export,
+        async execute(args) {
+            if (args.path && !String(args.path).toLowerCase().endsWith('.dxf'))
+                return { text: '✗ path 需要 .dxf 后缀: ' + String(args.path) };
+            const objNames = args.objects
+                ? String(args.objects).split(',').map((s) => s.trim()).filter(Boolean)
+                : [];
+            const timeoutArg = args.timeout === undefined || args.timeout === null ? null : Number(args.timeout);
+            const rpcTimeoutMs =
+                timeoutArg !== null && Number.isFinite(timeoutArg)
+                    ? Math.min(600000, Math.max(20000, (timeoutArg + 15) * 1000))
+                    : T.export;
+            const py = dxfExportScript({
+                docName: args.doc_name ? String(args.doc_name) : null,
+                objNames,
+                viewName: args.view ? String(args.view) : null,
+                outPath: args.path ? String(args.path) : null,
+                baseDir: exportsDirCfg || '',
+                usePolyline: args.use_polyline === true,
+            });
+            const r = await rpc('execute_code', [py, timeoutArg, false], rpcTimeoutMs);
+            if (!r.ok)
+                return { text: '✗ DXF 导出调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            const fullText = String(res.message ?? '') + NL + String(res.output ?? '') + NL + String(res.error ?? '');
+            const jIdx = fullText.indexOf('FC_DXF_JSON');
+            if (jIdx >= 0) {
+                let info;
+                try {
+                    info = asRecord(JSON.parse(fullText.slice(jIdx + 'FC_DXF_JSON'.length).split(NL)[0]));
+                }
+                catch {
+                    return { text: '✗ DXF 回执解析失败：' + String(res.error ?? fullText).slice(0, 500) };
+                }
+                return {
+                    text:
+                        '✓ DXF 导出完成' + NL +
+                        'path: ' + String(info.path) + NL +
+                        'bytes: ' + String(info.bytes) + ' · md5: ' + String(info.md5) + NL +
+                        'doc: ' + String(info.doc) + ' · objects: ' + JSON.stringify(info.objects ?? []) +
+                        (info.view ? ' · view: ' + String(info.view) : '') + NL +
+                        'entities: LINE ' + String(info.lines ?? '?') + ' · ENTITIES ' + String(info.has_entities),
+                };
+            }
+            const eIdx = fullText.indexOf('FC_DXF_ERR');
+            if (eIdx >= 0)
+                return { text: '✗ ' + fullText.slice(eIdx + 'FC_DXF_ERR'.length).split(NL)[0] };
+            return { text: '✗ DXF 导出没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600) };
         },
     });
 }

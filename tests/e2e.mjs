@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rpcCall, findPython } from '../lib/rpc.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript, activate3DViewScript, techDrawDimensionScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript } from '../lib/scripts.js';
 
 const NL = String.fromCharCode(10);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -474,6 +474,44 @@ if (tdSvgInfo && Array.isArray(tdSvgInfo.views) && tdSvgInfo.views.length > 0) {
         const texts = [...dimSvgTxt.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
         say('dim_svg_texts', texts);
         expect('dim.reexport.svg_text', texts.includes('20'), 'texts=' + JSON.stringify(texts));
+    }
+}
+
+// 9i) v0.12.0：DXF 导出（spike 结论：TechDrawGui 无 DXF；Import.writeDXFShape 可用）——
+//      3D：导出 Box203040 的 Shape；2D：导出 tdSvg front 视图的可见边。
+const dxfPath = path.join(outDir, 'fc_dxf_e2e.dxf');
+const dxfR = await rpcCall('execute_code', [dxfExportScript({ docName, objNames: ['Box203040'], outPath: dxfPath }), null, false], { timeoutMs: 60000 });
+const dxfTxt = execTextOf(dxfR);
+const dxfJ = dxfTxt.indexOf('FC_DXF_JSON');
+let dxfInfo = null;
+if (dxfJ >= 0) {
+    try { dxfInfo = JSON.parse(dxfTxt.slice(dxfJ + 'FC_DXF_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
+}
+say('dxf', dxfInfo ? { path: dxfInfo.path, bytes: dxfInfo.bytes, lines: dxfInfo.lines } : dxfTxt.slice(0, 200));
+expect('dxf.receipt', dxfInfo !== null, '没有 FC_DXF_JSON: ' + dxfTxt.slice(0, 200));
+if (dxfInfo) {
+    expect('dxf.bytes', Number(dxfInfo.bytes) > 0, 'bytes=' + String(dxfInfo.bytes));
+    expect('dxf.entities', dxfInfo.has_entities === true, 'has_entities=' + String(dxfInfo.has_entities));
+    expect('dxf.lines', Number(dxfInfo.lines) > 0, 'lines=' + String(dxfInfo.lines));
+    let dxfTxtOnDisk = '';
+    try { dxfTxtOnDisk = fs.readFileSync(dxfPath, 'utf8'); } catch { /* 断言会抓到 */ }
+    expect('dxf.file', dxfTxtOnDisk.includes('ENTITIES') && dxfTxtOnDisk.includes('LINE'), 'DXF 文件不在盘上或缺 ENTITIES/LINE');
+}
+// 2D：TechDraw 视图的可见边 → DXF
+if (tdSvgInfo && Array.isArray(tdSvgInfo.views) && tdSvgInfo.views.length > 0) {
+    const dxf2Path = path.join(outDir, 'fc_dxf_e2e_2d.dxf');
+    const dxf2R = await rpcCall('execute_code', [dxfExportScript({ docName, viewName: String(tdSvgInfo.views[0]), outPath: dxf2Path }), null, false], { timeoutMs: 60000 });
+    const dxf2Txt = execTextOf(dxf2R);
+    const dxf2J = dxf2Txt.indexOf('FC_DXF_JSON');
+    let dxf2Info = null;
+    if (dxf2J >= 0) {
+        try { dxf2Info = JSON.parse(dxf2Txt.slice(dxf2J + 'FC_DXF_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
+    }
+    say('dxf_2d', dxf2Info ? { bytes: dxf2Info.bytes, lines: dxf2Info.lines, view: dxf2Info.view } : dxf2Txt.slice(0, 200));
+    expect('dxf.view.receipt', dxf2Info !== null, '没有 FC_DXF_JSON: ' + dxf2Txt.slice(0, 200));
+    if (dxf2Info) {
+        expect('dxf.view.bytes', Number(dxf2Info.bytes) > 0, 'bytes=' + String(dxf2Info.bytes));
+        expect('dxf.view.lines', Number(dxf2Info.lines) > 0, 'lines=' + String(dxf2Info.lines));
     }
 }
 
