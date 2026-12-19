@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 纯函数层 | `tests/unit.mjs` | 脚本生成的字符串正确性（pyLit / 格式分支 / 精度注入 / 标记行）+ skill frontmatter 解析 | 否 |
 | 通道 + 脚本层 | `tests/e2e.mjs` | RPC 通道 + 脚本在真实 FreeCAD 里的端到端行为（建模 / 体检 / 导出 / FEM / 快照…） | 是 |
-| 工具注册层 | `install_bundle` → `applied` | 全部 25 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活 | 否（宿主校验） |
+| 工具注册层 | `install_bundle` → `applied` | 全部 26 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活 | 否（宿主校验） |
 
 ## 跑法
 
@@ -53,6 +53,7 @@ $base = '<本目录绝对路径>'
 | `fc_comment_update` | update_spatial_comment | ✓ comment_update | propose；直设 resolved 被 addon 拒 |
 | `fc_comment_delete` | delete_spatial_comment | ✓ comment_delete | 删除后列表不再出现 |
 | `fc_comment_confirm` | confirm_spatial_comment_resolution | ✓ comment_confirm | 须先 resolution_proposed |
+| `fc_techdraw_export` | execute_code（techDrawScript） | ✓ techdraw_pdf / techdraw_svg | PDF+SVG；多视图横向定位 |
 
 ## unit.mjs 覆盖（23 断言）
 

@@ -1,7 +1,7 @@
 /**
  * dsh-freecad-plugin —— host 侧入口（v0.7.0）。
  *
- * 对齐 dsh-blender-plugin 的体验：25 个工具让 AI 直接驱动 FreeCAD——
+ * 对齐 dsh-blender-plugin 的体验：26 个工具让 AI 直接驱动 FreeCAD——
  *   fc_health / fc_scene_info / fc_rt_do / fc_rt_see / fc_audit / fc_export
  *   + fc_rt_do_async / fc_rt_job（重活走后台线程，接 addon execute_code_async）
  *   + fc_obj_create / fc_obj_edit / fc_obj_delete / fc_obj_get（结构化对象操作，object_factory）
@@ -12,8 +12,10 @@
  *   + fc_reload_document（重开文档，拾取外部进程的文件改动）
  *   + fc_comment_create / fc_comment_list / fc_comment_update / fc_comment_delete / fc_comment_confirm
  *     （空间注释：3D 标记 + sidecar 持久化；生命周期 open → resolution_proposed → resolved）
+ *   + fc_techdraw_export（TechDraw 工程图：建页 + 投影视图 → 导出 PDF/SVG，补工程交付闭环）
  * fc_export（v0.7.0）：加 3mf 格式 + STL 网格精度参数（linear/angular deflection）。
  * 空间注释（v0.8.0）：补上 addon 已有但插件没包装的 5 个 spatial-comment RPC 方法。
+ * TechDraw 工程图（v0.9.0）：fc_techdraw_export——3D 模型出 2D 工程图（PDF/SVG）。
  * 通道升级（v0.4.0）：优先走持久 daemon（runtime/fc_rpc_daemon.py，行 JSON 协议），
  *   daemon 起不来时回退一次性 spawn（fc_rpc.py）——每调省 ~200-400ms 解释器启动。
  * 通道升级（v0.6.0）：daemon 每请求一线程并发（addon 是 ThreadingMixIn），非 GUI 方法
@@ -29,12 +31,12 @@ import { createHash } from 'node:crypto';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { rpcCall, findPython, channelStatus } from './lib/rpc.js';
 import { registerBundledSkill } from './lib/skill.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript } from './lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript } from './lib/scripts.js';
 
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
 
-const VERSION = '0.8.0';
+const VERSION = '0.9.0';
 const NL = String.fromCharCode(10);
 const T = {
     health: 15000,
@@ -55,6 +57,7 @@ const T = {
     insert: 60000,
     reload: 60000,
     comment: 30000,
+    techdraw: 180000,
 };
 
 // —— 图像附件（对齐 dsh-blender-plugin lib/utils/image.js：失败不静默，返回 why 由调用方写进文本）——
@@ -1409,6 +1412,98 @@ export function apply(ctx, config) {
             if (res.success === true)
                 return { text: '✓ 注释已标记为 resolved · ' + formatComment(res.comment) };
             return { text: commentErrorText(r, res) };
+        },
+    });
+
+    // ─────────────────────────── 26) fc_techdraw_export ───────────────────────────
+    reg('fc-techdraw-export', {
+        name: 'fc_techdraw_export',
+        description:
+            '【TechDraw 工程图导出】把 3D 模型出一张 2D 工程图并导出 PDF/SVG，补上工程交付闭环' +
+            '（step 给 CAM、PDF 给人看/签审）。建一页（默认 A4 横版模板）+ 投影视图，导出。' +
+            'views 给视图方向（逗号分隔）：front/back/top/bottom/left/right/iso，默认 front；多视图横向铺开。' +
+            'scale 不给 = 自动；objects 不给 = 全部带 Shape 对象。' +
+            '注意：会在文档里新增 Page/Template/View 对象（TechDraw 图纸本就存在于文档中）；本版 TechDrawGui 无 DXF。' +
+            '导出前建议先 fc_audit。',
+        parameters: {
+            doc_name: { type: 'string', description: '文档名（默认活动文档）' },
+            objects: { type: 'string', description: '逗号分隔的对象名（默认全部带 Shape 的对象）' },
+            views: { type: 'string', description: '逗号分隔的视图方向：front/back/top/bottom/left/right/iso（默认 front）' },
+            scale: { type: 'number', description: '视图比例（不给 = 自动）' },
+            format: { type: 'string', description: 'pdf | svg（默认 pdf）' },
+            path: { type: 'string', description: '输出文件绝对路径（默认自动命名到导出目录）' },
+            timeout: { type: 'number', description: 'GUI 线程超时（秒），复杂零件建议给大些' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => false,
+        timeoutMs: T.techdraw,
+        async execute(args) {
+            const fmtRaw = String(args.format ?? 'pdf').toLowerCase();
+            if (!['pdf', 'svg'].includes(fmtRaw))
+                return { text: '✗ format 只支持 pdf / svg（收到 ' + fmtRaw + '）' };
+            // path 后缀一致性：format=pdf 却给 .svg 会把 PDF 写进 .svg——提前拦下。
+            if (args.path) {
+                const low = String(args.path).toLowerCase();
+                const wantExt = '.' + fmtRaw;
+                if (!low.endsWith(wantExt))
+                    return {
+                        text: '✗ path 后缀与 format=' + fmtRaw + ' 不一致: ' + String(args.path) + NL +
+                            '应使用 ' + wantExt + ' 后缀（或不传 path，让它自动命名）。',
+                    };
+            }
+            const docName = args.doc_name ? String(args.doc_name) : null;
+            const objNames = args.objects
+                ? String(args.objects).split(',').map((s) => s.trim()).filter(Boolean)
+                : [];
+            const views = args.views
+                ? String(args.views).split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
+                : [];
+            const rawScale = args.scale === undefined || args.scale === null ? null : Number(args.scale);
+            const scale = rawScale !== null && Number.isFinite(rawScale) && rawScale > 0 ? rawScale : null;
+            const timeoutArg = args.timeout === undefined || args.timeout === null ? null : Number(args.timeout);
+            const rpcTimeoutMs =
+                timeoutArg !== null && Number.isFinite(timeoutArg)
+                    ? Math.min(600000, Math.max(20000, (timeoutArg + 15) * 1000))
+                    : T.techdraw;
+            const py = techDrawScript({
+                docName,
+                objNames,
+                views,
+                scale,
+                fmt: fmtRaw,
+                outPath: args.path ? String(args.path) : null,
+                baseDir: exportsDirCfg || '',
+                templateName: null,
+            });
+            const r = await rpc('execute_code', [py, timeoutArg, false], rpcTimeoutMs);
+            if (!r.ok)
+                return { text: '✗ techdraw 调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            const fullText = String(res.message ?? '') + NL + String(res.output ?? '') + NL + String(res.error ?? '');
+            const jIdx = fullText.indexOf('FC_TECHDRAW_JSON');
+            const eIdx = fullText.indexOf('FC_TECHDRAW_ERR');
+            if (jIdx >= 0) {
+                let info;
+                try {
+                    info = asRecord(JSON.parse(fullText.slice(jIdx + 'FC_TECHDRAW_JSON'.length).split(NL)[0]));
+                }
+                catch {
+                    return { text: '✗ techdraw 回执解析失败：' + String(res.error ?? fullText).slice(0, 500) };
+                }
+                return {
+                    text:
+                        '✓ 工程图导出完成 [' + String(info.format) + ']' + NL +
+                        'path: ' + String(info.path) + NL +
+                        'bytes: ' + String(info.bytes) + ' · md5: ' + String(info.md5) + NL +
+                        'doc: ' + String(info.doc) + ' · page: ' + String(info.page) + NL +
+                        'views: ' + JSON.stringify(info.views ?? []) + ' · objects: ' + JSON.stringify(info.objects ?? []),
+                };
+            }
+            if (eIdx >= 0)
+                return { text: '✗ ' + fullText.slice(eIdx + 'FC_TECHDRAW_ERR'.length).split(NL)[0] };
+            return {
+                text: '✗ techdraw 没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600),
+            };
         },
     });
 }

@@ -1,6 +1,6 @@
-# dsh-freecad-plugin 详情（v0.8.0）
+# dsh-freecad-plugin 详情（v0.9.0）
 
-DSH × FreeCAD 直连插件：让 AI agent 通过 25 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
+DSH × FreeCAD 直连插件：让 AI agent 通过 26 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
 
 ## 架构
 
@@ -62,6 +62,7 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 | `fc_comment_update` | 改注释正文/类别/状态/解决备注（status 只能 open/resolution_proposed） | 写 |
 | `fc_comment_delete` | 删注释（视口标记 + sidecar 记录一并移除） | 写 |
 | `fc_comment_confirm` | 确认解决（标记 resolved；须先 resolution_proposed；addon 本意是用户确认） | 写 |
+| `fc_techdraw_export` | TechDraw 工程图导出（建页 + 投影视图 → PDF/SVG；补工程交付闭环） | 写 |
 
 ## 配置（cordis.patch.yml config 段，全部可选）
 

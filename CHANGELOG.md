@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-19
+
+### Added
+- `fc_techdraw_export`: produce a 2D engineering drawing from a 3D model via TechDraw —
+  creates a drawing page (default A4-landscape template) with projection view(s) and exports
+  to PDF or SVG, closing the engineering-delivery loop (STEP for CAM, PDF for review /
+  sign-off). `views` picks directions (front/back/top/bottom/left/right/iso; multiple spread
+  horizontally); `scale` auto or custom. Tool count 25 → 26.
+- `lib/scripts.js`: `techDrawScript` — the TechDraw page/view/export recipe. Hard-won lessons
+  (FreeCAD 26.3): the page must be opened in the GUI (`ViewObject.doubleClicked`) and the
+  scene flushed (`Gui.updateGui`) before export, else PDF raises `OSError Access violation`
+  and SVG's `DrawingContent` comes out empty; and view `X`/`Y` must be set *after* `addView`,
+  or every view stacks at the page centre.
+- SKILL: TechDraw section (delivery-loop positioning, the GUI-open / updateGui lesson, no DXF).
+
+### Notes
+- TechDrawGui in FreeCAD 26.3 exposes only `exportPageAsPdf` / `exportPageAsSvg` — no DXF.
+- The tool adds Page/Template/View objects to the document (TechDraw drawings live in the
+  document). Dimensioning is not automated in this release (manual / future).
+
 ## [0.8.0] - 2026-12-19
 
 ### Added

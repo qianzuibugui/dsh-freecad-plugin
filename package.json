@@ -1,13 +1,13 @@
 {
   "name": "dsh-freecad-plugin",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": false,
   "license": "BSD-3-Clause",
   "author": "wine <wine@live.cn>",
   "repository": { "type": "git", "url": "https://github.com/qianzuibugui/dsh-freecad-plugin.git" },
   "homepage": "https://github.com/qianzuibugui/dsh-freecad-plugin#readme",
   "engines": { "node": ">=24.9.0", "dsh": "^0.3.0-rc.3" },
-  "description": "DSH × FreeCAD 直连插件（v0.8.0）：25 个工具让 AI 直接驱动 FreeCAD——健康检查、场景信息、GUI 线程 Python 执行、视口截图、几何体检、GLB/STEP/STL/3mf 导出（STL 精度可调）、后台异步执行与任务轮询、结构化对象操作（建/改/查/删）、选择读取、同步任务状态、文档快照与回滚、CalculiX FEM 求解、零件库浏览/插入、文档重载、空间注释（建/列/改/删/确认解决）。通道：Node → 持久 Python daemon（xmlrpc.client stdlib，失败回退一次性 spawn）→ FreeCADMCP addon XML-RPC（127.0.0.1:9875）。需要 FreeCAD 已启动且 FreeCADMCP addon 已配置 auto_start_rpc。随包 freecad-modeling skill。",
+  "description": "DSH × FreeCAD 直连插件（v0.9.0）：26 个工具让 AI 直接驱动 FreeCAD——健康检查、场景信息、GUI 线程 Python 执行、视口截图、几何体检、GLB/STEP/STL/3mf 导出（STL 精度可调）、后台异步执行与任务轮询、结构化对象操作（建/改/查/删）、选择读取、同步任务状态、文档快照与回滚、CalculiX FEM 求解、零件库浏览/插入、文档重载、空间注释（建/列/改/删/确认解决）、TechDraw 工程图导出（PDF/SVG）。通道：Node → 持久 Python daemon（xmlrpc.client stdlib，失败回退一次性 spawn）→ FreeCADMCP addon XML-RPC（127.0.0.1:9875）。需要 FreeCAD 已启动且 FreeCADMCP addon 已配置 auto_start_rpc。随包 freecad-modeling skill。",
   "type": "module",
   "main": "./index.js",
   "exports": {

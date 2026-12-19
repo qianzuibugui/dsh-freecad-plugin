@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rpcCall, findPython } from '../lib/rpc.js';
-import { auditScript, exportScript, snapshotScript, restoreScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript } from '../lib/scripts.js';
 
 const NL = String.fromCharCode(10);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -354,6 +354,40 @@ expect('comment.delete', cmDelete.ok && resOf(cmDelete).success === true,
 const cmList4 = await rpcCall('list_spatial_comments', [docName, { include_resolved: true }], { timeoutMs: 15000 });
 const stillThere = Array.isArray(resOf(cmList4).comments) && resOf(cmList4).comments.some((c) => c.id === cmPointId);
 expect('comment.delete_removes', cmList4.ok && !stillThere, '删除后注释仍在列表里');
+
+// 9h) TechDraw 工程图导出：单前视图 PDF + 双视图 SVG → 回执可解析 + 文件落盘 bytes>0
+//     会在 fc_plugin_test 里新增 Page/Template/View 对象（TechDraw 图纸本就存在于文档中）。
+const tdParse = (txt) => {
+    const i = txt.indexOf('FC_TECHDRAW_JSON');
+    if (i < 0) return null;
+    try { return JSON.parse(txt.slice(i + 'FC_TECHDRAW_JSON'.length).split(NL)[0]); } catch { return null; }
+};
+const tdPdfPy = techDrawScript({ docName, objNames: ['Box203040'], views: ['front'], scale: null, fmt: 'pdf', outPath: path.join(outDir, 'fc_td_e2e.pdf'), baseDir: '', templateName: null });
+const tdPdf = await rpcCall('execute_code', [tdPdfPy, null, false], { timeoutMs: 90000 });
+const tdPdfTxt = execTextOf(tdPdf);
+const tdPdfInfo = tdParse(tdPdfTxt);
+say('techdraw_pdf', tdPdfInfo ? { bytes: tdPdfInfo.bytes, page: tdPdfInfo.page } : tdPdfTxt.slice(0, 200));
+expect('techdraw.pdf.exec', tdPdf.ok && resOf(tdPdf).success === true, tdPdf.ok ? '' : String(tdPdf.error));
+expect('techdraw.pdf.receipt', tdPdfInfo !== null, '没有 FC_TECHDRAW_JSON: ' + tdPdfTxt.slice(0, 200));
+if (tdPdfInfo) {
+    expect('techdraw.pdf.bytes', Number(tdPdfInfo.bytes) > 0, 'bytes=' + String(tdPdfInfo.bytes));
+    let onDisk = false;
+    try { onDisk = fs.statSync(String(tdPdfInfo.path)).size > 0; } catch { /* 断言会抓到 */ }
+    expect('techdraw.pdf.file', onDisk, '文件不在盘上或为空: ' + String(tdPdfInfo.path));
+}
+const tdSvgPy = techDrawScript({ docName, objNames: ['Box203040'], views: ['front', 'top'], scale: null, fmt: 'svg', outPath: path.join(outDir, 'fc_td_e2e.svg'), baseDir: '', templateName: null });
+const tdSvg = await rpcCall('execute_code', [tdSvgPy, null, false], { timeoutMs: 90000 });
+const tdSvgTxt = execTextOf(tdSvg);
+const tdSvgInfo = tdParse(tdSvgTxt);
+say('techdraw_svg', tdSvgInfo ? { bytes: tdSvgInfo.bytes, views: Array.isArray(tdSvgInfo.views) ? tdSvgInfo.views.length : '?' } : tdSvgTxt.slice(0, 200));
+expect('techdraw.svg.receipt', tdSvgInfo !== null, '没有 FC_TECHDRAW_JSON: ' + tdSvgTxt.slice(0, 200));
+if (tdSvgInfo) {
+    expect('techdraw.svg.bytes', Number(tdSvgInfo.bytes) > 0, 'bytes=' + String(tdSvgInfo.bytes));
+    expect('techdraw.svg.views', Array.isArray(tdSvgInfo.views) && tdSvgInfo.views.length === 2, 'views=' + JSON.stringify(tdSvgInfo.views));
+    let onDisk = false;
+    try { onDisk = fs.statSync(String(tdSvgInfo.path)).size > 0; } catch { /* 断言会抓到 */ }
+    expect('techdraw.svg.file', onDisk, '文件不在盘上或为空: ' + String(tdSvgInfo.path));
+}
 
 // 10) 快照：saveAs 到 tests/out/snapshots → 回执可解析 + 文件落盘 bytes>0
 const snapDir = path.join(here, 'out', 'snapshots');

@@ -5,7 +5,7 @@ description: FreeCAD 参数化建模与交付流水线（dsh-freecad-plugin）�
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-用 25 个 `fc_*` 工具直接驱动本机 FreeCAD。铁律先说：
+用 26 个 `fc_*` 工具直接驱动本机 FreeCAD。铁律先说：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（Part.makeBox 等）一律毫米，别被文档里的单位显示设置骗了；用户说 cm 就 ×10。
@@ -173,6 +173,26 @@ fc_comment_delete:  doc=flange, comment_id="…"
 
 **注意**：这 5 个方法都在 addon 的 BLOCKED_METHODS 里——受限模式下会被拒，回执会提示关闭受限模式后重试。
 
+## TechDraw 工程图（fc_techdraw_export）：3D 出 2D，补交付闭环
+
+工程交付闭环：step 给 CAM、**PDF 工程图给人看/签审**。fc_techdraw_export 把 3D 模型出一张 2D 工程图（建页 + 投影视图）导出 PDF/SVG。
+
+```
+fc_techdraw_export: doc=flange, objects=Flange, views="front,top", format="pdf"
+```
+
+- **views**：逗号分隔的视图方向 front/back/top/bottom/left/right/iso，默认 front；多视图横向铺开。
+- **scale**：不给 = 自动；要统一比例就给定值。
+- **objects**：不给 = 全部带 Shape 对象。
+- 默认 A4 横版模板；会在文档里新增 Page/Template/View 对象（图纸本就存在于文档中）。
+- **本版无 DXF**（FreeCAD 26.3 的 TechDrawGui 只有 exportPageAsPdf / exportPageAsSvg）。
+- **尺寸标注没自动化**（程序化标注要引用视图边/顶点，较脆）——需要标注时引导用户在 GUI 里加，或后续版本再补。
+
+**实测教训（FreeCAD 26.3，别重踩）**：
+- 导出前必须在 GUI 里打开页（`ViewObject.doubleClicked()`）+ `Gui.updateGui()` 刷场景——否则 PDF 报 `OSError Access violation`、SVG 的 DrawingContent 是空的。脚本已内置这套序列。
+- 视图 `X`/`Y` 要在 `addView` **之后**设，否则所有视图叠在页面中心。
+- 导出前照例先 `fc_audit`（实体有效才出图）。
+
 ## 人机协同与任务环
 
 - **fc_selection**：用户在 FreeCAD 窗口里选中对象/面/边/点，AI 读选择锚点
@@ -264,3 +284,4 @@ SOP：启动 → `fc_rt_job` 轮询（running 就稍后再 poll，**别重复提
 | `fc_comment_update` | 改注释（status 只能 open/resolution_proposed） | 写 |
 | `fc_comment_delete` | 删注释（标记 + sidecar 一并移除） | 写 |
 | `fc_comment_confirm` | 确认解决（须先 resolution_proposed；本意用户确认） | 写 |
+| `fc_techdraw_export` | TechDraw 工程图导出（建页 + 投影视图 → PDF/SVG） | 写 |
