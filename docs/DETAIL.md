@@ -101,10 +101,9 @@ $exe = 'C:\Users\wy\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe
 
 覆盖追溯见 `tests/BEHAVIOR_MATRIX.md`（工具 → addon 方法 → e2e/unit 覆盖 + 已知边界）。
 
-## 路线图（v0.2+）
+## 路线图
 
-- 事务模板：常用零件库（法兰/支架/外壳）一键起步。
-- 配置 schema 校验（需 contract 层，按需）。
+见 [`ROADMAP.md`](ROADMAP.md)——大方向、已做什么、接下来做什么（按优先级）、开发注意事项、开发测试流程都整合在那里。
 
 ## 与旧桥接插件的关系
 

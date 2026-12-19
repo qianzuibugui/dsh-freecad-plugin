@@ -1,0 +1,172 @@
+# dsh-freecad-plugin · 开发指南与路线图
+
+面向**继续开发本插件的人**（包括 AI agent）。回答五个问题：大方向是什么、已经做了什么、接下来做什么、做的时候要注意什么、怎么开发测试。
+
+相关文档分工：
+
+- 用户向使用说明 → [`README.md`](../README.md)、[`docs/DETAIL.md`](DETAIL.md)
+- 建模 / 交付 SOP → [`skills/freecad-modeling/SKILL.md`](../skills/freecad-modeling/SKILL.md)
+- 逐版变更 → [`CHANGELOG.md`](../CHANGELOG.md)
+- 测试覆盖追溯 → [`tests/BEHAVIOR_MATRIX.md`](../tests/BEHAVIOR_MATRIX.md)
+
+---
+
+## 一、项目定位与大方向
+
+**一句话**：让 AI agent 直接驱动本机 FreeCAD，走通「参数化建模 → 核对 → 几何体检 → 仿真 → 3D/2D 工程交付」的完整闭环；体验对齐 `dsh-blender-plugin`。
+
+**为什么是 FreeCAD**（差异化价值，也是路线图的依据）：
+
+- 参数化 + 特征树（Part / PartDesign / Sketcher / Spreadsheet）——可复算。
+- **FEM 仿真**（CalculiX，FreeCAD 自带 `ccx` / `gmsh`）——多数轻量 CAD 桥没有。
+- **TechDraw 工程图**（PDF / SVG）——工程交付的 2D 一环。
+- 零件库、Mesh 修复、CAM、Assembly、BIM——制造链路全。
+- 开源免费、Python 脚本驱动、XML-RPC 可直连。
+
+**长期目标**：让 AI 能**可靠地、可复算地**完成工程交付——
+
+- **结构化**：操作带事务回滚 / 有效性校验 / 受限模式策略，而不是裸脚本。
+- **安全**：受限模式 + IP 过滤；写操作可追溯（快照 / 回滚 / 空间注释）。
+- **质量门**：导出前体检、e2e 全绿、行为矩阵追溯。
+- **打通制造**：2D 工程图、DXF、网格修复、FEM、CAM。
+
+**当前状态**：v0.9.0 · 26 个工具 · 闭环已基本齐（3D：GLB / STEP / STL / 3MF；2D：带标题栏的 PDF / SVG 工程图）。
+
+---
+
+## 二、已完成（v0.1.0 → v0.9.0）
+
+逐版细节见 [`CHANGELOG.md`](../CHANGELOG.md)，这里只列能力里程碑：
+
+| 版本 | 里程碑 | 工具数 |
+|---|---|---|
+| v0.1.x | 6 个基础工具（健康 / 场景 / 执行 / 截图 / 体检 / 导出）+ 通道 + freecad-modeling skill | 6 |
+| v0.2.0 | 后台异步执行（`fc_rt_do_async` / `fc_rt_job`）+ `commit(fn)` 线程安全写 | 8 |
+| v0.3.0 | 结构化对象 CRUD（`fc_obj_*`）+ 选择读取 + 同步任务轮询 | 14 |
+| v0.4.0 | 持久 daemon 通道 + 文档快照 / 回滚（`fc_snapshot` / `fc_restore`） | 16 |
+| v0.5.0 | CalculiX FEM 求解（`fc_fem_run`） | 17 |
+| v0.6.0 | daemon 并发 + `fc_health` 增强 + 截图帧去重 | 17 |
+| v0.7.0 | 零件库（`fc_parts_list` / `fc_part_insert`）+ 文档重载 + 导出 3mf / STL 精度 | 20 |
+| v0.8.0 | 空间注释 5 工具（`fc_comment_*`） | 25 |
+| v0.9.0 | TechDraw 工程图导出（`fc_techdraw_export`）+ ISO 模板 + 标题栏自动回填 | 26 |
+
+**通道架构**（贯穿各版本）：
+
+```
+DSH host（Node，index.js）
+  → lib/rpc.js（持久 daemon 优先，一次性 spawn 回退）
+  → runtime/fc_rpc_daemon.py（行 JSON 协议，纯 stdlib xmlrpc）
+  → XML-RPC 127.0.0.1:9875
+  → FreeCADMCP addon（FreeCAD 26.x 内，GUI 线程分发）
+```
+
+**26 个工具**（按读 / 写）：
+
+- **只读（10）**：`fc_health` · `fc_scene_info` · `fc_rt_see` · `fc_audit` · `fc_obj_get` · `fc_selection` · `fc_task_status` · `fc_rt_job` · `fc_parts_list` · `fc_comment_list`
+- **写（16）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_techdraw_export`
+
+---
+
+## 三、路线图（接下来做什么）
+
+按「价值 / 可行性」排序，★★★ 最该先做。可行性依据是 FreeCAD 26.3 实装的工作台（`Assembly` `BIM` `CAM` `Sketcher` `Spreadsheet` `PartDesign` `Mesh` `MeshPart` `TechDraw` `FEM` …，见安装目录 `Mod\`）。
+
+### ★★★ 交付闭环补强
+
+1. **TechDraw 尺寸标注**——现在工程图只有视图 + 标题栏，**没尺寸**。程序化标注（`DrawViewDimension` + `References2D`）对**规则件**（长方体 / 圆柱 / 带孔板）可行；复杂件边编号不稳，需 best-effort + 用户核对。这是工程图从「能看」到「能用」的关键。
+2. **DXF 导出**——制造 / CAM 要 DXF，但 FreeCAD 26.3 的 `TechDrawGui` 只有 `exportPageAsPdf` / `exportPageAsSvg`。需绕开（TechDraw 的 DXF 接口、或投影 / 网格化后自行生成）。**先调研可行性再投入。**
+3. **网格修复体检**——`fc_audit` 只查 BRep（实体 / 体积 / isValid）。3D 打印交付前该有一道**网格**体检（自交 / 薄壁 / 非流形）+ 修复（Mesh / MeshPart），补在 STL 导出前，避免「实体有效但网格废」。
+
+### ★★ 参数化建模入口（让 AI 建复杂模型，不只素几何）
+
+4. **Sketcher 约束草图**——参数驱动建模的入口。现在 SKILL 明说「脚本造草图复杂，不推荐硬写」。一个 `fc_sketch`（画几何 + 加约束 + 全约束校验）能把「AI 造草图」从劝退变可用。
+5. **Spreadsheet 参数表**——cells + 公式 = 数据驱动参数化（改一张表驱动整个模型），是参数化的「数据层」。
+6. **PartDesign 特征树**——Pad / Pocket / Fillet / Chamfer / Pattern 等特征操作的结构化封装（带事务回滚）。
+
+### ★ 装配与制造 / 仿真扩展
+
+7. **Assembly 装配**——26.3 有 Assembly 工作台（关节 / 配合）；多零件装配是机械核心场景。
+8. **CAM / Path 加工**——G-code 生成（制造闭环），依赖后置处理器配置，受众较窄。
+9. **FEM 扩展**——现在只有 CalculiX **静态结构**（`fem_executor.py` 强制 `SolverCcxTools`）。热分析 / 模态 / 非线性要别的求解器路径，需改 addon，不是插件单方能补。
+
+### 工程效率（按需）
+
+10. **事务模板**——常用零件（法兰 / 支架 / 外壳）一键起步。
+11. **配置 schema 校验**——需 contract 层。
+
+> 路线是活的：做完一项就回来更新这里（把「接下来」挪进「已完成」），并同步 `CHANGELOG.md` 与 `docs/DETAIL.md` 的路线图段。
+
+---
+
+## 四、开发注意事项（踩过的坑，别重踩）
+
+实测攒出来的，改代码 / 加功能前必读。详细 SOP 见 [`SKILL.md`](../skills/freecad-modeling/SKILL.md)。
+
+**单位与线程**
+
+- **FreeCAD 内部单位永远是 mm**——API（`Part.makeBox` 等）一律毫米，别被文档单位显示骗了；用户说 cm 就 ×10。
+- **`execute_code` 同步占 GUI 线程**——会卡 FreeCAD 界面，是正常现象。重活（大布尔 / 放样 / 大装配）拆小步、显式给 `timeout`，或走 `fc_rt_do_async`（后台线程）。
+- **超时别盲目重试**——`fc_rt_do` 超时回执带 `task_id` + `mutation=still_running`（任务其实还在跑）。先 `fc_health` 看 `quiescent`，别重发堆积任务卡死 GUI。
+
+**异步写的唯一正确姿势**
+
+- 后台线程**不得直接碰文档 / 视图**——赋 `obj.Shape`、`doc.recompute()`、`addObject`、`save`、`ViewObject` 都会与 GUI 线程竞争。写文档唯一正确方式是注入的 `commit(fn)`（`fn` 跑在 GUI 线程）。违反会卡死 FreeCAD、RPC 随之失联。
+
+**TechDraw 三坑**（v0.9.0 实测）
+
+- 导出前必须在 GUI 里打开页（`ViewObject.doubleClicked()`）+ `Gui.updateGui()` 刷场景——否则 **PDF 报 `OSError Access violation`、SVG 的 `DrawingContent` 为空**。
+- 视图 `X` / `Y` 要在 `addView` **之后**设——否则所有视图叠在页面中心。
+- 标题栏 `EditableTexts` **读取**报 `UnicodeError UTF8 conversion failure`（这批 ISO 模板的坑），但**赋值可用**——直接赋 FC-Title / FC-Date / FC-SC，不读。
+
+**命名与状态**
+
+- **`_EXEC_NAMESPACE` 持久**——所有 `fc_rt_do` / `fc_rt_do_async` 共享同一模块级命名空间，变量跨调用存活。别用短名字（`doc` / `shape`）覆盖别的任务的变量。
+- **文档名净化**——`newDocument("My Doc")` 实际叫 `My_Doc`；重名自动加后缀。一切后续调用用回执里的**实际名**。
+- **`rollback` 的边界**——`fc_rt_do rollback=true` 只恢复 undo 可记录的改动；Boolean / 删面这类**拓扑改动回不去**。risky 操作前先 `fc_rt_see` 截图存证 / `fc_snapshot`。
+
+**环境与打包**
+
+- **addon 装在版本化配置目录** `%APPDATA%\FreeCAD\v26-3\Mod\FreeCADMCP`——根目录 `FreeCAD\Mod` 不会被扫描（踩过的坑）。
+- **`fc_rt_see` 需可见视口**——FreeCAD 最小化 / 无显示时截图返回空，这是 addon 行为不是 bug。
+- **npm `files[]` 存在时不读 `.gitignore`**——打包白名单要显式写（`!**/*.pyc` + `!**/__pycache__/**`），别指望 `.gitignore`。
+- **FEM `ConstraintForce` 三件套缺一不可**——`Force`（带单位）+ `References`（施力面）+ `Direction`（方向参考）。缺 References 前置检查报 "has empty references"。
+
+---
+
+## 五、开发与测试流程
+
+**改代码后必须重载**（bundle 是 `link:` 源，宿主进程不会自动热加载）：
+
+```
+plugin_manager action=remove_bundle  target=dsh-freecad-plugin
+plugin_manager action=install_bundle target=<本目录绝对路径>
+```
+
+`application: applied` = 生效，无需重启 DSH。
+
+**两套互补测试**（任何断言失败 `exit 1`，绿灯 = 全链路绿）：
+
+- `tests/unit.mjs`——**纯函数层**（无需 FreeCAD，秒级）：`lib/scripts.js` 各脚本生成器的字符串正确性 + skill frontmatter 解析。
+- `tests/e2e.mjs`——**通道 + 脚本层**（需 FreeCAD + addon RPC，约 2–4 分钟含 FEM 求解）：建模 / 体检 / 四格式导出 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 / 注释 / TechDraw 的端到端行为。
+
+**跑法**（本机无 node on PATH，用 DSH 捆绑 node）：
+
+```powershell
+$node = "C:\Users\wy\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe"
+$base = "<本目录绝对路径>"
+& $node "$base\tests\unit.mjs"   # 纯函数单测
+& $node "$base\tests\e2e.mjs"    # 端到端联调（需 FreeCAD 启动）
+```
+
+**加新工具的套路**（对齐现有 26 个）：
+
+1. 脚本生成器进 `lib/scripts.js`（结果用 `FC_XXX_JSON` / `FC_XXX_ERR` 标记行回传）。
+2. 工具注册进 `index.js`（`defineTool` + `output.render` + 超时表 `T`）。
+3. e2e 加一段断言；`tests/BEHAVIOR_MATRIX.md` 加一行追溯。
+4. 同步 `README.md` / `docs/DETAIL.md` / `CHANGELOG.md` / `locale/zh+en.json` / `SKILL.md` 的工具数与清单。
+
+**前置条件**（e2e 需要）：FreeCAD 26.x 启动 + FreeCADMCP addon RPC 在 9875（`auto_start_rpc`）+ Python 3.10+。`fc_health` 一次定位是哪层断了。
+
+---
+
+*最后更新：2026-12-19 · v0.9.0 · 26 工具*

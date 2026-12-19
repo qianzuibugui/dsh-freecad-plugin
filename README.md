@@ -48,7 +48,8 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 
 ## 文档
 
-- [`docs/DETAIL.md`](docs/DETAIL.md)：架构、前置条件、故障排查、路线图。
+- [`docs/ROADMAP.md`](docs/ROADMAP.md)：**开发指南与路线图**——大方向、已做什么、接下来做什么、注意事项、开发测试流程。
+- [`docs/DETAIL.md`](docs/DETAIL.md)：架构、前置条件、故障排查、工具与配置。
 - [`CHANGELOG.md`](CHANGELOG.md)：版本历史。
 - `skills/freecad-modeling/SKILL.md`：建模 / FEM / 交付 SOP。
 
