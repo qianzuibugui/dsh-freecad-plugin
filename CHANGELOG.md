@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-19
+
+**v1.0 —— 端到端交付包验收通过。** ROADMAP §一 的 5 条 North Star 判据全部由一条 e2e（`tests/e2e.mjs` 段 12）跑通：
+法兰盘任务卡 → Spreadsheet 驱动 PartDesign 参数化建模 → 改参数重算体积断言 → `fc_audit` solid-ok + 网格体检 PASS →
+TechDraw PDF（front+top + DistanceX/DistanceY 尺寸标注 + 标题栏）→ STEP + DXF + STL 三件套（path / bytes / md5）。
+
+### Validation (no new tools — this is the acceptance milestone)
+- `tests/e2e.mjs` 段 12「端到端交付包验收（法兰盘）」：
+  - ① 参数化建模：`Spreadsheet::Sheet`（outer_d / thickness / bore_d / pcd / bolt_d + alias）驱动
+    `PartDesign::Body`（外圆 Pad + 内孔 Pocket + 螺栓孔 Pocket + `PolarPattern` ×4）；草图约束用
+    `setExpression` 绑到 alias（`FlangeParams.outer_d / 2` 等）。体积 = π·(40²−10²−4·3²)·10 = 45992.9164（解析值，<0.01）。
+  - ② 改参数：outer_d 80→100 → 重算 → 体积 = π·(50²−10²−4·3²)·10 = 74267.2503（<0.01）→ 改回 80。
+  - ③ 质量门：`fc_audit` Flange solid-ok（valid / 1 solid）；`fc_audit_mesh` PASS（solid / 无自交 / 无非流形）。
+  - ④ 工程图：`fc_techdraw_export` PDF（front+top，标题栏「Flange Ø80×10」）→ `fc_techdraw_dimension`
+    DistanceX（外径 80）+ DistanceY（厚 10）→ `page` 复导出（bytes 增大 = 尺寸已画上）。
+  - ⑤ 制造文件：`fc_export` STEP + STL、`fc_export_dxf` DXF（LINE 12）——三件套回执均含 path / bytes / md5(32)。
+- `tests/BEHAVIOR_MATRIX.md`：无未覆盖工具（33 个 `fc_*` 全部有 e2e 或 unit 覆盖）。
+
+### Notes
+- v1.0 不新增工具——P1–P6（v0.11 → v0.16）已把参数化建模 / 质量门 / 工程图 / 制造文件 / 测试覆盖补齐，
+  这一版只是把整条链路固化成一条 e2e 并升版本号。P7 Assembly（★ 可选）不在 v1.0 范围。
+- npm 发布需用户确认（README / docs 已同步到 1.0.0）。
+
 ## [0.16.0] - 2026-12-19
 
 ### Added

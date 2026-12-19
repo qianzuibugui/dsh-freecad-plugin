@@ -56,7 +56,7 @@ import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScrip
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
 
-const VERSION = '0.16.0';
+const VERSION = '1.0.0';
 const NL = String.fromCharCode(10);
 const T = {
     health: 15000,

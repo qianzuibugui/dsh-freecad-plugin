@@ -52,11 +52,11 @@ Assembly → **v1.0 端到端交付包验收 + npm 发布**。
 **非目标**：不做 FreeCAD 全 API 的机械封装（按场景挑工具）；不做没有真实场景的 BIM / CAM 深水；
 不为「看起来全」堆工具。
 
-**当前状态**：v0.16.0 · 33 个工具 · 闭环已基本齐（3D：GLB / STEP / STL / 3MF；2D：带标题栏 + 尺寸标注的 PDF / SVG 工程图；DXF 导出；网格体检 + 修复）；工程加固（返回出口门 + daemon 看护 + 注册隔离）；TechDraw 导出 / reload 后自动切回 3D 视图；Sketcher 约束草图（画几何 + 加约束 + solve/DoF 全约束校验 + 改约束值）；Spreadsheet 参数表（cells + alias + 公式 → 对象属性绑定）；PartDesign 特征树（Pad / Pocket / Fillet / Chamfer / Pattern + 事务回滚）。
+**当前状态**：**v1.0.0** · 33 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通 5 条判据：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 工程图（TechDraw PDF + 尺寸标注 + 标题栏）→ 制造文件（STEP + DXF + STL 三件套）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。闭环：3D（GLB / STEP / STL / 3MF）；2D（带标题栏 + 尺寸标注的 PDF / SVG 工程图；DXF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）。
 
 ---
 
-## 二、已完成（v0.1.0 → v0.16.0）
+## 二、已完成（v0.1.0 → v1.0.0）
 
 逐版细节见 [`CHANGELOG.md`](../CHANGELOG.md)，这里只列能力里程碑：
 
@@ -79,6 +79,7 @@ Assembly → **v1.0 端到端交付包验收 + npm 发布**。
 | v0.14.0 | Sketcher 约束草图：`fc_sketch`（create / add 几何·约束 / set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突·冗余索引 + 面积） | 31 |
 | v0.15.0 | Spreadsheet 参数表：`fc_spreadsheet`（create / set cells+alias+公式 / status / bind 对象属性←表达式 / unbind → 每格值 + state + errors + 引用清单） | 32 |
 | v0.16.0 | PartDesign 特征树：`fc_partdesign`（create_body / add_feature pad·pocket·fillet·chamfer·pattern / status → valid·solids·volume·area·bbox·tip·group；失败事务回滚无残留） | 33 |
+| v1.0.0 | **端到端交付包验收**：法兰盘任务卡 → Spreadsheet 驱动 PartDesign 参数化建模 → 改参数重算体积断言 → fc_audit solid-ok + 网格体检 PASS → TechDraw PDF（尺寸标注 + 标题栏）→ STEP + DXF + STL 三件套 → 一条 e2e 全绿（段 12）。不新增工具。 | 33 |
 
 **通道架构**（贯穿各版本）：
 
@@ -254,4 +255,4 @@ $base = "<本目录绝对路径>"
 
 ---
 
-*最后更新：2026-12-19 · v0.16.0 · 33 工具*
+*最后更新：2026-12-19 · v1.0.0 · 33 工具*

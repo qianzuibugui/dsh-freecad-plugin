@@ -61,6 +61,7 @@ $base = '<本目录绝对路径>'
 | `fc_sketch` | execute_code（sketchScript） | ✓ sketch_create / sketch_geometry / sketch_constrained / sketch_set_datum / sketch_under / sketch_over / sketch_recover | rect 4 线 → 11 约束 → solve 0 / DoF 0 → set_datum → 面积 600↔1200；欠约束 DoF 1；冲突 solve -4（0 基 conflicting [9,11]）→ 删约束恢复 |
 | `fc_spreadsheet` | execute_code（spreadsheetScript） | ✓ sheet_create / sheet_set / sheet_bind / sheet_status / sheet_change / sheet_unbind | create Params → set 3 cells+alias → bind ParamBox（alias 回退 + 显式表达式）→ status 3 条引用 → 改 width 20→50 → recompute → 体积 60000 → unbind |
 | `fc_partdesign` | execute_code（partDesignScript） | ✓ pd_create_body / pd_pad / pd_pocket / pd_fillet / pd_bad_pad / pd_rollback | create_body → rect 草图 → pad 6000 → pocket ThroughAll ≈5214.6 → fillet UseAllEdges（变小仍 valid）→ open-wire pad 失败 → 事务回滚无残留 |
+| （端到端）法兰盘验收 | 多工具组合（spreadsheet + partdesign + audit + audit_mesh + techdraw + dimension + export + dxf） | ✓ flange_build / flange_change / flange_audit / flange_mesh_audit / flange_techdraw / flange_dim_outer / flange_dim_thick / flange_techdraw_reexport / flange_step / flange_stl / flange_dxf | v1.0 North Star 5 条判据一条 e2e 跑通：参数化建模 + 改参数重算体积断言 + solid-ok + 网格 PASS + PDF 尺寸标注 + 三件套 md5 |
 
 ## unit.mjs 覆盖（76 断言）
 

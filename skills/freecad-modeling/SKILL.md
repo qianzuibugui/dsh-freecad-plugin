@@ -30,7 +30,7 @@ fc_rt_do: FreeCAD.newDocument("part_name")   # 返回体里是"实际"文档名�
 
 - **Part workbench（脚本直造，首选）**：`Part.makeBox/makeCylinder/makeSphere`、布尔 `fuse/cut/common`、
   `shape.makeFillet(r, edges)` / `makeChamfer`。快、稳、可复算。
-- **PartDesign（特征树）**：需要草图驱动、后续手工编辑特征时用。约束草图用 `fc_sketch`（画几何 + 加约束 + solve/DoF 全约束校验，见 `references/sketch.md`）；特征树结构化封装是 P6（v0.16）。
+- **PartDesign（特征树）**：需要草图驱动、后续手工编辑特征时用。约束草图用 `fc_sketch`（画几何 + 加约束 + solve/DoF 全约束校验，见 `references/sketch.md`）；特征树结构化封装用 `fc_partdesign`（见 `references/partdesign.md`）。
 
 常用模板——带孔法兰：
 

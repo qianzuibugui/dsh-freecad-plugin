@@ -1,13 +1,13 @@
 {
   "name": "dsh-freecad-plugin",
-  "version": "0.16.0",
+  "version": "1.0.0",
   "private": false,
   "license": "BSD-3-Clause",
   "author": "wine <wine@live.cn>",
   "repository": { "type": "git", "url": "https://github.com/qianzuibugui/dsh-freecad-plugin.git" },
   "homepage": "https://github.com/qianzuibugui/dsh-freecad-plugin#readme",
   "engines": { "node": ">=24.9.0", "dsh": "^0.3.0-rc.3" },
-  "description": "DSH × FreeCAD 直连插件（v0.16.0）：33 个工具让 AI 直接驱动 FreeCAD——健康检查、场景信息、GUI 线程 Python 执行、视口截图、几何体检、GLB/STEP/STL/3mf 导出（STL 精度可调）、后台异步执行与任务轮询、结构化对象操作（建/改/查/删）、选择读取、同步任务状态、文档快照与回滚、CalculiX FEM 求解、零件库浏览/插入、文档重载、空间注释（建/列/改/删/确认解决）、TechDraw 工程图导出（PDF/SVG）、TechDraw 尺寸标注（Distance/DistanceX/DistanceY/Radius/Diameter/Angle，支持复导出已有页面）、DXF 导出（Import.writeDXFShape：对象 Shape 边 或 TechDraw 视图 2D 可见边）、网格体检（fc_audit_mesh：watertight/非流形/自交）+ 网格修复（fc_mesh_repair：补洞/去重/法线）、Sketcher 约束草图（fc_sketch：画几何 + 加约束 + solve/DoF/FullyConstrained 全约束校验 + 改约束值 + 面积断言）、Spreadsheet 参数表（fc_spreadsheet：cells + 公式 + alias → 对象属性表达式绑定 + 改单元格重算）、PartDesign 特征树（fc_partdesign：Pad / Pocket / Fillet / Chamfer / Pattern 结构化封装 + 事务回滚）。通道：Node → 持久 Python daemon（xmlrpc.client stdlib，失败回退一次性 spawn）→ FreeCADMCP addon XML-RPC（127.0.0.1:9875）。需要 FreeCAD 已启动且 FreeCADMCP addon 已配置 auto_start_rpc。随包 freecad-modeling skill。",
+  "description": "DSH × FreeCAD 直连插件（v1.0.0）：33 个工具让 AI 直接驱动 FreeCAD——健康检查、场景信息、GUI 线程 Python 执行、视口截图、几何体检、GLB/STEP/STL/3mf 导出（STL 精度可调）、后台异步执行与任务轮询、结构化对象操作（建/改/查/删）、选择读取、同步任务状态、文档快照与回滚、CalculiX FEM 求解、零件库浏览/插入、文档重载、空间注释（建/列/改/删/确认解决）、TechDraw 工程图导出（PDF/SVG）、TechDraw 尺寸标注（Distance/DistanceX/DistanceY/Radius/Diameter/Angle，支持复导出已有页面）、DXF 导出（Import.writeDXFShape：对象 Shape 边 或 TechDraw 视图 2D 可见边）、网格体检（fc_audit_mesh：watertight/非流形/自交）+ 网格修复（fc_mesh_repair：补洞/去重/法线）、Sketcher 约束草图（fc_sketch：画几何 + 加约束 + solve/DoF/FullyConstrained 全约束校验 + 改约束值 + 面积断言）、Spreadsheet 参数表（fc_spreadsheet：cells + 公式 + alias → 对象属性表达式绑定 + 改单元格重算）、PartDesign 特征树（fc_partdesign：Pad / Pocket / Fillet / Chamfer / Pattern 结构化封装 + 事务回滚）。通道：Node → 持久 Python daemon（xmlrpc.client stdlib，失败回退一次性 spawn）→ FreeCADMCP addon XML-RPC（127.0.0.1:9875）。需要 FreeCAD 已启动且 FreeCADMCP addon 已配置 auto_start_rpc。随包 freecad-modeling skill。",
   "type": "module",
   "main": "./index.js",
   "exports": {
