@@ -1,11 +1,11 @@
 ---
 name: freecad-modeling
-description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，26 个 fc_* 工具）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL、做 FEM 仿真或 TechDraw 工程图、给模型加空间注释时用。
+description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，27 个 fc_* 工具）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL、做 FEM 仿真或 TechDraw 工程图、给模型加空间注释时用。
 ---
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-用 26 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
+用 27 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（`Part.makeBox` 等）一律毫米，文档的单位显示设置不影响 API；用户说 cm 就 ×10。
@@ -156,12 +156,13 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 | `fc_comment_delete` | 删注释（标记 + sidecar 一并移除） | 写 |
 | `fc_comment_confirm` | 确认解决（须先 resolution_proposed；本意用户确认） | 写 |
 | `fc_techdraw_export` | TechDraw 工程图导出（建页 + 投影视图 → PDF/SVG） | 写 |
+| `fc_techdraw_dimension` | TechDraw 尺寸标注（给页面投影视图加 DrawViewDimension；refs 0 基 Edge0/Vertex0） | 写 |
 
 ## 深水参考（随包 references/，按分支取读）
 
 本技能随包一个 `references/` 目录。**走到对应分支再读相应文件**，其余时候不必读（省上下文）：
 
 - **FEM 仿真**——做结构仿真（应力 / 位移），`fc_fem_run` CalculiX 求解 → `references/fem-simulation.md`：完整配方（试件 → 分析 → 材料 → 网格 → 约束 → 求解）+ ConstraintForce 三件套 + 单位字符串 + Face 编号。
-- **TechDraw 工程图**——3D 出 2D，`fc_techdraw_export` 出 PDF/SVG → `references/techdraw.md`：参数说明 + ISO 模板标题栏回填 + 三个实测坑。
+- **TechDraw 工程图**——3D 出 2D，`fc_techdraw_export` 出 PDF/SVG，`fc_techdraw_dimension` 加尺寸标注（`page` 参数复导出）→ `references/techdraw.md`：参数说明 + 尺寸标注 + ISO 模板标题栏回填 + 实测坑。
 - **空间注释**——模型里做标记（干涉 / 待修），`fc_comment_*` → `references/spatial-comments.md`：锚点四种给法 + open→proposed→resolved 生命周期 + confirm 留给用户。
 - **异步执行**——重活超出 GUI 耐心或 `fc_rt_do` 已超时，`fc_rt_do_async` + `fc_rt_job` → `references/async-execution.md`：`commit(fn)` 线程安全契约 + 持久命名空间 + SOP。

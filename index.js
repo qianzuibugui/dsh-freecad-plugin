@@ -1,7 +1,7 @@
 /**
  * dsh-freecad-plugin —— host 侧入口（v0.7.0）。
  *
- * 对齐 dsh-blender-plugin 的体验：26 个工具让 AI 直接驱动 FreeCAD——
+ * 对齐 dsh-blender-plugin 的体验：27 个工具让 AI 直接驱动 FreeCAD——
  *   fc_health / fc_scene_info / fc_rt_do / fc_rt_see / fc_audit / fc_export
  *   + fc_rt_do_async / fc_rt_job（重活走后台线程，接 addon execute_code_async）
  *   + fc_obj_create / fc_obj_edit / fc_obj_delete / fc_obj_get（结构化对象操作，object_factory）
@@ -13,6 +13,7 @@
  *   + fc_comment_create / fc_comment_list / fc_comment_update / fc_comment_delete / fc_comment_confirm
  *     （空间注释：3D 标记 + sidecar 持久化；生命周期 open → resolution_proposed → resolved）
  *   + fc_techdraw_export（TechDraw 工程图：建页 + 投影视图 → 导出 PDF/SVG，补工程交付闭环）
+ *   + fc_techdraw_dimension（TechDraw 尺寸标注：给投影视图加 DrawViewDimension；fc_techdraw_export 加 page 复导出）
  * fc_export（v0.7.0）：加 3mf 格式 + STL 网格精度参数（linear/angular deflection）。
  * 空间注释（v0.8.0）：补上 addon 已有但插件没包装的 5 个 spatial-comment RPC 方法。
  * TechDraw 工程图（v0.9.0）：fc_techdraw_export——3D 模型出 2D 工程图（PDF/SVG）。
@@ -21,6 +22,8 @@
  * 视口修复（v0.10.1）：TechDraw 导出 / reload 后活动子窗口可能停在图纸页（MDIViewPage，无 saveImage）
  *   → fc_rt_see 空回执。现导出 / reload 后自动切回 3D 视图（activateView）；fc_rt_see 空回执时
  *   自动 heal 重试一次，仍失败给明确文案（不再误报"文档没打开"）。
+ * 尺寸标注（v0.11.0）：fc_techdraw_dimension——Distance/DistanceX/DistanceY/Radius/Diameter/Angle/Angle3Pt；
+ *   refs 0 基子元素名（Edge0/Vertex0）；x/y 不给则自动定位；fc_techdraw_export 加 page 参数复导出已有页面。
  * 通道升级（v0.4.0）：优先走持久 daemon（runtime/fc_rpc_daemon.py，行 JSON 协议），
  *   daemon 起不来时回退一次性 spawn（fc_rpc.py）——每调省 ~200-400ms 解释器启动。
  * 通道升级（v0.6.0）：daemon 每请求一线程并发（addon 是 ThreadingMixIn），非 GUI 方法
@@ -37,12 +40,12 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { rpcCall, findPython, channelStatus, pingDaemons } from './lib/rpc.js';
 import { registerBundledSkill } from './lib/skill.js';
 import { losslessSanitize, guardToolExecute } from './lib/sanitize.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript } from './lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript } from './lib/scripts.js';
 
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
 
-const VERSION = '0.10.1';
+const VERSION = '0.11.0';
 const NL = String.fromCharCode(10);
 const T = {
     health: 15000,
@@ -260,7 +263,7 @@ export function apply(ctx, config) {
 
     // fc_rt_see 帧去重：上一次截图的 hash（同画面不重复附附件；force=true 强制）
     let lastSeeHash = null;
-    // v0.10.0：统一注册助手——一处做三件事，26 个工具全受益：
+    // v0.10.0：统一注册助手——一处做三件事，27 个工具全受益：
     //   ① 出口门：execute 返回体一律过 losslessSanitize（宿主门拒收 undefined/NaN/Infinity/-0），
     //      消毒了就附注 + warn——"一个字段写错"不该让整条回执通道不可用；
     //   ② 兜底：execute 抛异常被接住、折成可读回执（指引先 fc_health），不上抛打断通道；
@@ -1498,6 +1501,7 @@ export function apply(ctx, config) {
             template: { type: 'string', description: 'TechDraw 模板（相对 Templates 目录或绝对路径；默认 ISO/A4_Landscape_TD.svg）' },
             format: { type: 'string', description: 'pdf | svg（默认 pdf）' },
             path: { type: 'string', description: '输出文件绝对路径（默认自动命名到导出目录）' },
+            page: { type: 'string', description: '已有页面对象名：给定时导出该页面（不再新建 page/view，忽略 objects/views/scale/title/template）' },
             timeout: { type: 'number', description: 'GUI 线程超时（秒），复杂零件建议给大些' },
         },
         output: { schema: ANY_SCHEMA, render: renderOne },
@@ -1541,6 +1545,7 @@ export function apply(ctx, config) {
                 baseDir: exportsDirCfg || '',
                 templateName: args.template ? String(args.template) : null,
                 title: args.title ? String(args.title) : null,
+                pageName: args.page ? String(args.page) : null,
             });
             const r = await rpc('execute_code', [py, timeoutArg, false], rpcTimeoutMs);
             if (!r.ok)
@@ -1571,6 +1576,83 @@ export function apply(ctx, config) {
             return {
                 text: '✗ techdraw 没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600),
             };
+        },
+    });
+
+    // ─────────────────────────── 27) fc_techdraw_dimension ───────────────────────────
+    reg('fc-techdraw-dimension', {
+        name: 'fc_techdraw_dimension',
+        description:
+            '【TechDraw 尺寸标注】给已有 TechDraw 页面上的投影视图加一条 DrawViewDimension 尺寸标注。' +
+            'type：Distance（单边→边长；两顶点→两点距离）/ DistanceX / DistanceY（两顶点）/ Radius / Diameter（圆边）/' +
+            'Angle（两边）/ Angle3Pt（三顶点）。refs 是子元素名，逗号分隔，0 基：如 "Edge0"、"Vertex0,Vertex2"、"Edge0,Edge1"。' +
+            'page 不给 = 文档里最后一个页面；view 不给 = 页面上唯一的 DrawViewPart。' +
+            'x/y 是文字位置（页面 mm；不给 = 自动放在尺寸几何旁）。' +
+            '加完用 fc_techdraw_export(page=…) 复导出带尺寸的 PDF/SVG。写操作。',
+        parameters: {
+            doc_name: { type: 'string', description: '文档名（默认活动文档）' },
+            page: { type: 'string', description: '页面对象名（默认：文档里最后一个 TechDraw::DrawPage）' },
+            view: { type: 'string', description: '投影视图对象名（默认：页面上唯一的 DrawViewPart）' },
+            type: { type: 'string', description: 'Distance | DistanceX | DistanceY | Radius | Diameter | Angle | Angle3Pt（默认 Distance）' },
+            refs: { type: 'string', description: '子元素名，逗号分隔（0 基）："Edge0" / "Vertex0,Vertex2" / "Edge0,Edge1"' },
+            x: { type: 'number', description: '文字 X（页面 mm；不给 = 自动）' },
+            y: { type: 'number', description: '文字 Y（页面 mm；不给 = 自动）' },
+            format: { type: 'string', description: 'FormatSpec（默认 %.2w）' },
+            measure_type: { type: 'string', description: 'Projected（默认）| True' },
+            label: { type: 'string', description: '新对象名（可选）' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => false,
+        timeoutMs: T.techdraw,
+        async execute(args) {
+            const type = String(args.type ?? 'Distance');
+            const allowed = ['Distance', 'DistanceX', 'DistanceY', 'Radius', 'Diameter', 'Angle', 'Angle3Pt'];
+            if (!allowed.includes(type))
+                return { text: '✗ type 不支持: ' + type + NL + '可用: ' + allowed.join(' / ') };
+            const refs = args.refs ? String(args.refs).split(',').map((s) => s.trim()).filter(Boolean) : [];
+            if (refs.length === 0)
+                return { text: '✗ refs 必填：子元素名，逗号分隔（0 基）：如 "Edge0" 或 "Vertex0,Vertex2"。' };
+            const xN = args.x === undefined || args.x === null ? null : Number(args.x);
+            const yN = args.y === undefined || args.y === null ? null : Number(args.y);
+            const py = techDrawDimensionScript({
+                docName: args.doc_name ? String(args.doc_name) : null,
+                pageName: args.page ? String(args.page) : null,
+                viewName: args.view ? String(args.view) : null,
+                type,
+                refs,
+                x: xN !== null && Number.isFinite(xN) ? xN : null,
+                y: yN !== null && Number.isFinite(yN) ? yN : null,
+                fmt: args.format ? String(args.format) : null,
+                measureType: args.measure_type ? String(args.measure_type) : null,
+                label: args.label ? String(args.label) : null,
+            });
+            const r = await rpc('execute_code', [py, null, false], T.techdraw);
+            if (!r.ok)
+                return { text: '✗ 尺寸标注调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            const fullText = String(res.message ?? '') + NL + String(res.output ?? '') + NL + String(res.error ?? '');
+            const jIdx = fullText.indexOf('FC_DIM_JSON');
+            if (jIdx >= 0) {
+                let info;
+                try {
+                    info = asRecord(JSON.parse(fullText.slice(jIdx + 'FC_DIM_JSON'.length).split(NL)[0]));
+                }
+                catch {
+                    return { text: '✗ 尺寸标注回执解析失败：' + String(res.error ?? fullText).slice(0, 500) };
+                }
+                return {
+                    text:
+                        '✓ 尺寸标注已添加 [' + String(info.type) + '] ' + String(info.name) + NL +
+                        'value: ' + String(info.value) + ' mm · text: ' + String(info.text) + NL +
+                        'page: ' + String(info.page) + ' · view: ' + String(info.view) + NL +
+                        'x: ' + String(info.x) + ' · y: ' + String(info.y) + NL +
+                        '导出：fc_techdraw_export(page="' + String(info.page) + '")。',
+                };
+            }
+            const eIdx = fullText.indexOf('FC_DIM_ERR');
+            if (eIdx >= 0)
+                return { text: '✗ ' + fullText.slice(eIdx + 'FC_DIM_ERR'.length).split(NL)[0] };
+            return { text: '✗ 尺寸标注没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600) };
         },
     });
 }

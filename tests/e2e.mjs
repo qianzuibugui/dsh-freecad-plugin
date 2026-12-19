@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rpcCall, findPython } from '../lib/rpc.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript, activate3DViewScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript, activate3DViewScript, techDrawDimensionScript } from '../lib/scripts.js';
 
 const NL = String.fromCharCode(10);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -425,6 +425,56 @@ if (tdPage) {
     const b64Healed = shotHealed.ok && typeof shotHealed.result === 'string' ? shotHealed.result.length : 0;
     say('screenshot_after_activate3d', shotHealed.ok ? { b64len: b64Healed } : shotHealed);
     expect('activate3d.screenshot_restored', b64Healed > 100, 'b64len=' + String(b64Healed));
+}
+
+// 9h-4) v0.11.0：TechDraw 尺寸标注 —— 给 tdSvg 的 front 视图加 DistanceX（Vertex0→Vertex2）= 20，
+//       再用 fc_techdraw_export 的 page 参数复导出，SVG 文本里应出现尺寸文字 "20"。
+if (tdSvgInfo && Array.isArray(tdSvgInfo.views) && tdSvgInfo.views.length > 0) {
+    const dimPy = techDrawDimensionScript({
+        docName,
+        pageName: String(tdSvgInfo.page),
+        viewName: String(tdSvgInfo.views[0]),
+        type: 'DistanceX',
+        refs: ['Vertex0', 'Vertex2'],
+        label: 'E2EDimX',
+    });
+    const dimR = await rpcCall('execute_code', [dimPy, null, false], { timeoutMs: 60000 });
+    const dimTxt = execTextOf(dimR);
+    const dimJ = dimTxt.indexOf('FC_DIM_JSON');
+    let dimInfo = null;
+    if (dimJ >= 0) {
+        try { dimInfo = JSON.parse(dimTxt.slice(dimJ + 'FC_DIM_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
+    }
+    say('dimension', dimInfo ? { name: dimInfo.name, type: dimInfo.type, value: dimInfo.value } : dimTxt.slice(0, 200));
+    expect('dim.receipt', dimInfo !== null, '没有 FC_DIM_JSON: ' + dimTxt.slice(0, 200));
+    if (dimInfo) {
+        expect('dim.value', Math.abs(Number(dimInfo.value) - 20) < 0.01, 'value=' + String(dimInfo.value));
+        expect('dim.type', dimInfo.type === 'DistanceX', 'type=' + String(dimInfo.type));
+        expect('dim.text', String(dimInfo.text).includes('20'), 'text=' + String(dimInfo.text));
+        expect('dim.position', Number.isFinite(Number(dimInfo.x)) && Number.isFinite(Number(dimInfo.y)),
+            'x=' + String(dimInfo.x) + ' y=' + String(dimInfo.y));
+    }
+    // 复导出已有页面（page 参数）：不再新建页面，尺寸文字应进 SVG
+    const dimSvgPath = path.join(outDir, 'fc_td_dim_e2e.svg');
+    const reExp = await rpcCall('execute_code', [techDrawScript({
+        docName, pageName: String(tdSvgInfo.page), fmt: 'svg', outPath: dimSvgPath, baseDir: '',
+    }), null, false], { timeoutMs: 90000 });
+    const reTxt = execTextOf(reExp);
+    const reJ = reTxt.indexOf('FC_TECHDRAW_JSON');
+    let reInfo = null;
+    if (reJ >= 0) {
+        try { reInfo = JSON.parse(reTxt.slice(reJ + 'FC_TECHDRAW_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
+    }
+    say('techdraw_reexport', reInfo ? { page: reInfo.page, bytes: reInfo.bytes } : reTxt.slice(0, 200));
+    expect('dim.reexport.receipt', reInfo !== null, '没有 FC_TECHDRAW_JSON: ' + reTxt.slice(0, 200));
+    if (reInfo) {
+        expect('dim.reexport.same_page', reInfo.page === String(tdSvgInfo.page), 'page=' + String(reInfo.page));
+        let dimSvgTxt = '';
+        try { dimSvgTxt = fs.readFileSync(dimSvgPath, 'utf8'); } catch { /* 断言会抓到 */ }
+        const texts = [...dimSvgTxt.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+        say('dim_svg_texts', texts);
+        expect('dim.reexport.svg_text', texts.includes('20'), 'texts=' + JSON.stringify(texts));
+    }
 }
 
 // 10) 快照：saveAs 到 tests/out/snapshots → 回执可解析 + 文件落盘 bytes>0

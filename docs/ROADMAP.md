@@ -52,11 +52,11 @@ Assembly → **v1.0 端到端交付包验收 + npm 发布**。
 **非目标**：不做 FreeCAD 全 API 的机械封装（按场景挑工具）；不做没有真实场景的 BIM / CAM 深水；
 不为「看起来全」堆工具。
 
-**当前状态**：v0.10.1 · 26 个工具 · 闭环已基本齐（3D：GLB / STEP / STL / 3MF；2D：带标题栏的 PDF / SVG 工程图）；工程加固（返回出口门 + daemon 看护 + 注册隔离）；TechDraw 导出 / reload 后自动切回 3D 视图。
+**当前状态**：v0.11.0 · 27 个工具 · 闭环已基本齐（3D：GLB / STEP / STL / 3MF；2D：带标题栏 + 尺寸标注的 PDF / SVG 工程图）；工程加固（返回出口门 + daemon 看护 + 注册隔离）；TechDraw 导出 / reload 后自动切回 3D 视图。
 
 ---
 
-## 二、已完成（v0.1.0 → v0.10.1）
+## 二、已完成（v0.1.0 → v0.11.0）
 
 逐版细节见 [`CHANGELOG.md`](../CHANGELOG.md)，这里只列能力里程碑：
 
@@ -73,6 +73,7 @@ Assembly → **v1.0 端到端交付包验收 + npm 发布**。
 | v0.9.0 | TechDraw 工程图导出（`fc_techdraw_export`）+ ISO 模板 + 标题栏自动回填 | 26 |
 | v0.10.0 | 工程加固（返回出口门 + daemon 看护 + 注册隔离 + 测试接缝）+ skill 渐进披露 | 26 |
 | v0.10.1 | 修复 TechDraw 导出 / reload 后 `fc_rt_see` 空回执：自动切回 3D 视图 + heal 重试 + 明确文案 | 26 |
+| v0.11.0 | TechDraw 尺寸标注（`fc_techdraw_dimension`）+ `fc_techdraw_export` 的 `page` 复导出 | 27 |
 
 **通道架构**（贯穿各版本）：
 
@@ -84,10 +85,10 @@ DSH host（Node，index.js）
   → FreeCADMCP addon（FreeCAD 26.x 内，GUI 线程分发）
 ```
 
-**26 个工具**（按读 / 写）：
+**27 个工具**（按读 / 写）：
 
 - **只读（10）**：`fc_health` · `fc_scene_info` · `fc_rt_see` · `fc_audit` · `fc_obj_get` · `fc_selection` · `fc_task_status` · `fc_rt_job` · `fc_parts_list` · `fc_comment_list`
-- **写（16）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_techdraw_export`
+- **写（17）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_techdraw_export` · `fc_techdraw_dimension`
 
 ---
 
@@ -97,28 +98,29 @@ DSH host（Node，index.js）
 
 按「价值 / 可行性」排序，★★★ 最该先做。可行性依据是 FreeCAD 26.3 实装的工作台（`Assembly` `BIM` `CAM` `Sketcher` `Spreadsheet` `PartDesign` `Mesh` `MeshPart` `TechDraw` `FEM` …，见安装目录 `Mod\`）。
 
+> v0.11.0 已完成 **TechDraw 尺寸标注**（`fc_techdraw_dimension`），已从下面列表移入 §二。
+
 ### ★★★ 交付闭环补强
 
-1. **TechDraw 尺寸标注**——现在工程图只有视图 + 标题栏，**没尺寸**。程序化标注（`DrawViewDimension` + `References2D`）对**规则件**（长方体 / 圆柱 / 带孔板）可行；复杂件边编号不稳，需 best-effort + 用户核对。这是工程图从「能看」到「能用」的关键。
-2. **DXF 导出**——制造 / CAM 要 DXF，但 FreeCAD 26.3 的 `TechDrawGui` 只有 `exportPageAsPdf` / `exportPageAsSvg`。需绕开（TechDraw 的 DXF 接口、或投影 / 网格化后自行生成）。**先调研可行性再投入。**
-3. **网格修复体检**——`fc_audit` 只查 BRep（实体 / 体积 / isValid）。3D 打印交付前该有一道**网格**体检（自交 / 薄壁 / 非流形）+ 修复（Mesh / MeshPart），补在 STL 导出前，避免「实体有效但网格废」。
+1. **DXF 导出**——制造 / CAM 要 DXF，但 FreeCAD 26.3 的 `TechDrawGui` 只有 `exportPageAsPdf` / `exportPageAsSvg`。需绕开（TechDraw 的 DXF 接口、或投影 / 网格化后自行生成）。**先调研可行性再投入。**
+2. **网格修复体检**——`fc_audit` 只查 BRep（实体 / 体积 / isValid）。3D 打印交付前该有一道**网格**体检（自交 / 薄壁 / 非流形）+ 修复（Mesh / MeshPart），补在 STL 导出前，避免「实体有效但网格废」。
 
 ### ★★ 参数化建模入口（让 AI 建复杂模型，不只素几何）
 
-4. **Sketcher 约束草图**——参数驱动建模的入口。现在 SKILL 明说「脚本造草图复杂，不推荐硬写」。一个 `fc_sketch`（画几何 + 加约束 + 全约束校验）能把「AI 造草图」从劝退变可用。
-5. **Spreadsheet 参数表**——cells + 公式 = 数据驱动参数化（改一张表驱动整个模型），是参数化的「数据层」。
-6. **PartDesign 特征树**——Pad / Pocket / Fillet / Chamfer / Pattern 等特征操作的结构化封装（带事务回滚）。
+3. **Sketcher 约束草图**——参数驱动建模的入口。现在 SKILL 明说「脚本造草图复杂，不推荐硬写」。一个 `fc_sketch`（画几何 + 加约束 + 全约束校验）能把「AI 造草图」从劝退变可用。
+4. **Spreadsheet 参数表**——cells + 公式 = 数据驱动参数化（改一张表驱动整个模型），是参数化的「数据层」。
+5. **PartDesign 特征树**——Pad / Pocket / Fillet / Chamfer / Pattern 等特征操作的结构化封装（带事务回滚）。
 
 ### ★ 装配与制造 / 仿真扩展
 
-7. **Assembly 装配**——26.3 有 Assembly 工作台（关节 / 配合）；多零件装配是机械核心场景。
-8. **CAM / Path 加工**——G-code 生成（制造闭环），依赖后置处理器配置，受众较窄。
-9. **FEM 扩展**——现在只有 CalculiX **静态结构**（`fem_executor.py` 强制 `SolverCcxTools`）。热分析 / 模态 / 非线性要别的求解器路径，需改 addon，不是插件单方能补。
+6. **Assembly 装配**——26.3 有 Assembly 工作台（关节 / 配合）；多零件装配是机械核心场景。
+7. **CAM / Path 加工**——G-code 生成（制造闭环），依赖后置处理器配置，受众较窄。
+8. **FEM 扩展**——现在只有 CalculiX **静态结构**（`fem_executor.py` 强制 `SolverCcxTools`）。热分析 / 模态 / 非线性要别的求解器路径，需改 addon，不是插件单方能补。
 
 ### 工程效率（按需）
 
-10. **事务模板**——常用零件（法兰 / 支架 / 外壳）一键起步。
-11. **配置 schema 校验**——需 contract 层。
+9. **事务模板**——常用零件（法兰 / 支架 / 外壳）一键起步。
+10. **配置 schema 校验**——需 contract 层。
 
 > 路线是活的：做完一项就回来更新这里（把「接下来」挪进「已完成」），并同步 `CHANGELOG.md` 与 `docs/DETAIL.md` 的路线图段。
 
@@ -187,7 +189,7 @@ $base = "<本目录绝对路径>"
 & $node "$base\tests\e2e.mjs"    # 端到端联调（需 FreeCAD 启动）
 ```
 
-**加新工具的套路**（对齐现有 26 个）：
+**加新工具的套路**（对齐现有 27 个）：
 
 1. 脚本生成器进 `lib/scripts.js`（结果用 `FC_XXX_JSON` / `FC_XXX_ERR` 标记行回传）。
 2. 工具注册进 `index.js`（`defineTool` + `output.render` + 超时表 `T`）。
@@ -204,4 +206,4 @@ $base = "<本目录绝对路径>"
 
 ---
 
-*最后更新：2026-12-19 · v0.10.1 · 26 工具*
+*最后更新：2026-12-19 · v0.11.0 · 27 工具*

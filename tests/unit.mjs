@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript } from '../lib/scripts.js';
 import { parseSkillFrontmatter } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute } from '../lib/sanitize.js';
 
@@ -128,6 +128,37 @@ t('techdraw: 导出后切回 3D 视图（成功 + 失败两路）', () => {
     const eIdx = s.lastIndexOf('FC_TECHDRAW_ERR');
     assert.ok(s.lastIndexOf('activateView', jIdx) > s.indexOf('exportPageAsSvg'));
     assert.ok(s.lastIndexOf('activateView', eIdx) > jIdx);
+});
+
+// ── scripts.js: techDrawDimensionScript + techDrawScript pageName ──
+t('dim: 标记 + dtype + refs 透传', () => {
+    const s = techDrawDimensionScript({ type: 'DistanceX', refs: ['Vertex0', 'Vertex2'] });
+    assert.ok(s.includes('FC_DIM_JSON'));
+    assert.ok(s.includes('FC_DIM_ERR'));
+    assert.ok(s.includes('dtype = "DistanceX"'));
+    assert.ok(s.includes('refs = ["Vertex0","Vertex2"]'));
+    assert.ok(s.includes('dim.References2D = [(view, r) for r in refs]'));
+});
+t('dim: x/y 透传 + 缺省 None', () => {
+    const s = techDrawDimensionScript({ x: 100, y: 50 });
+    assert.ok(s.includes('dim_x = 100'));
+    assert.ok(s.includes('dim_y = 50'));
+    const s2 = techDrawDimensionScript({});
+    assert.ok(s2.includes('dim_x = None'));
+    assert.ok(s2.includes('dim_y = None'));
+});
+t('dim: FormatSpec / MeasureType / label 透传', () => {
+    const s = techDrawDimensionScript({ fmt: '%.1w', measureType: 'True', label: 'DimA' });
+    assert.ok(s.includes('fmt_spec = "%.1w"'));
+    assert.ok(s.includes('measure_type = "True"'));
+    assert.ok(s.includes('label = "DimA"'));
+});
+t('techdraw: pageName → 已有页面模式（getObject(page_name)）', () => {
+    const s = techDrawScript({ pageName: 'Page_1' });
+    assert.ok(s.includes('page_name = "Page_1"'));
+    assert.ok(s.includes('if page_name:'));
+    assert.ok(s.includes('doc.getObject(page_name)'));
+    assert.ok(s.includes('made = [o.Name for o in page.Views'));
 });
 
 // ── skill.js: parseSkillFrontmatter ──

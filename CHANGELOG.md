@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-19
+
+### Added
+- `fc_techdraw_dimension`: add a TechDraw dimension (`DrawViewDimension`) to an existing page's
+  projection view — `Distance` (single edge → edge length; two vertices → point distance),
+  `DistanceX` / `DistanceY` (two vertices), `Radius` / `Diameter` (circular edge), `Angle` (two
+  edges), `Angle3Pt` (three vertices). `refs` = 0-based subelement names (Edge0 / Vertex0);
+  `x`/`y` = text position on page (optional; auto-placed beside the dimension geometry);
+  `format` (FormatSpec, default `%.2w`), `measure_type` (Projected | True), `label`.
+  Receipt: name / type / value (mm) / text / page / view / x / y.
+- `fc_techdraw_export` gains `page`: export an existing page (no new page/view; ignores
+  objects/views/scale/title/template) — the re-export step after adding dimensions.
+- `lib/scripts.js`: `techDrawDimensionScript` + `techDrawScript` pageName support.
+- Tests: unit 36 → 40; e2e adds 9h-4 (dimension value 20 + re-export SVG text "20").
+- Docs: README/DETAIL/SKILL/ROADMAP/PLAN/BEHAVIOR_MATRIX updated; tool count 26 → 27.
+
+### Notes (FreeCAD 26.3)
+- Subelement names are 0-based in this build: `Edge0`, `Vertex0` (box front view has Edge0..3,
+  Vertex0..3; cylinder top view's circular edge = Edge0).
+- `dim.getRawValue()` returns mm (float); `dim.getText()` returns the formatted text.
+- `dim.X/Y` are page coordinates; `getLinearPoints()`/`getArcPoints()` are view-local
+  (add `view.X/Y`). `view.X` is a Quantity — take `.Value` before adding a float
+  (`Quantity::operator +(): Unit mismatch` otherwise).
+- `getVisibleEdges()` is empty until the page has been opened in the GUI
+  (`doubleClicked` + `updateGui`).
+
 ## [0.10.1] - 2026-12-19
 
 ### Fixed
