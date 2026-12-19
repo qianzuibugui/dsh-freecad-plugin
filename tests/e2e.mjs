@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rpcCall, findPython } from '../lib/rpc.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec } from '../lib/scripts.js';
 
 const NL = String.fromCharCode(10);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -573,6 +573,111 @@ if (repInfo) {
     say('mesh_audit_after', audAfter ? { verdict: audAfter[0] && audAfter[0].verdict } : 'null');
     expect('mesh.repair.audit_pass', audAfter !== null && audAfter[0] && audAfter[0].verdict === 'PASS', JSON.stringify(audAfter).slice(0, 200));
 }
+
+// 9k) v0.14.0：Sketcher 约束草图 —— create → rect(4 线) → 约束 → solve 0 / DoF 0 → set_datum → 面积断言
+//     → 欠约束（删 DistanceY → DoF 1）→ 补回 → 过约束（冲突 DistanceX → solve -4）→ 删掉恢复。
+const skName = 'E2ERect';
+const parseSketch = (txt) => {
+    const i = txt.indexOf('FC_SKETCH_JSON');
+    if (i < 0) return null;
+    try { return JSON.parse(txt.slice(i + 'FC_SKETCH_JSON'.length).split(NL)[0]); } catch { return null; }
+};
+const runSketch = async (opts) => {
+    const r = await rpcCall('execute_code', [sketchScript(opts), null, false], { timeoutMs: 60000 });
+    return execTextOf(r);
+};
+
+const skCreate = parseSketch(await runSketch({ action: 'create', docName, sketchName: skName }));
+say('sketch_create', skCreate ? { sketch: skCreate.sketch, dof: skCreate.dof, geometry: skCreate.geometry_count } : 'null');
+expect('sketch.create.receipt', skCreate !== null, '没有 FC_SKETCH_JSON');
+if (skCreate) {
+    expect('sketch.create.name', skCreate.sketch === skName, 'sketch=' + String(skCreate.sketch));
+    expect('sketch.create.empty', skCreate.geometry_count === 0 && skCreate.dof === 0, 'geom=' + String(skCreate.geometry_count) + ' dof=' + String(skCreate.dof));
+}
+
+const skGeom = parseSketch(await runSketch({ action: 'add', docName, sketchName: skName, geometry: [{ type: 'rect', at: [0, 0], width: 20, height: 30 }] }));
+say('sketch_geometry', skGeom ? { geometry: skGeom.geometry_count, dof: skGeom.dof, closed: skGeom.closed, area: skGeom.area } : 'null');
+expect('sketch.add.geom.receipt', skGeom !== null, '没有 FC_SKETCH_JSON');
+if (skGeom) {
+    expect('sketch.add.geom.count', skGeom.geometry_count === 4, 'geometry_count=' + String(skGeom.geometry_count));
+    expect('sketch.add.geom.dof', skGeom.dof === 16, 'dof=' + String(skGeom.dof));
+    expect('sketch.add.geom.under', skGeom.solve === 0 && skGeom.fully_constrained === false, 'solve=' + String(skGeom.solve) + ' fc=' + String(skGeom.fully_constrained));
+    expect('sketch.add.geom.closed_area', skGeom.closed === true && Math.abs(Number(skGeom.area) - 600) < 1e-6, 'area=' + String(skGeom.area));
+}
+
+// 11 条约束（命名写法经 sketchConstraintSpec → args）：4 角点 Coincident + 2 H + 2 V + 原点 + DistanceX 20 + DistanceY 30
+const skCons = [
+    { type: 'Coincident', a: [0, 2], b: [1, 1] },
+    { type: 'Coincident', a: [1, 2], b: [2, 1] },
+    { type: 'Coincident', a: [2, 2], b: [3, 1] },
+    { type: 'Coincident', a: [3, 2], b: [0, 1] },
+    { type: 'Horizontal', geo: 0 },
+    { type: 'Horizontal', geo: 2 },
+    { type: 'Vertical', geo: 1 },
+    { type: 'Vertical', geo: 3 },
+    { type: 'Coincident', a: [0, 1], b: [-1, 1] },
+    { type: 'DistanceX', geo: 0, pos: 2, value: 20 },
+    { type: 'DistanceY', geo: 1, pos: 2, value: 30 },
+].map(sketchConstraintSpec);
+const skFull = parseSketch(await runSketch({ action: 'add', docName, sketchName: skName, constraints: skCons }));
+say('sketch_constrained', skFull ? { dof: skFull.dof, solve: skFull.solve, fc: skFull.fully_constrained, area: skFull.area, constraints: skFull.constraint_count } : 'null');
+expect('sketch.constrain.receipt', skFull !== null, '没有 FC_SKETCH_JSON');
+if (skFull) {
+    expect('sketch.constrain.solve0', skFull.solve === 0, 'solve=' + String(skFull.solve));
+    expect('sketch.constrain.dof0', skFull.dof === 0, 'dof=' + String(skFull.dof));
+    expect('sketch.constrain.fc', skFull.fully_constrained === true, 'fully_constrained=' + String(skFull.fully_constrained));
+    expect('sketch.constrain.area600', Math.abs(Number(skFull.area) - 600) < 1e-6, 'area=' + String(skFull.area));
+    expect('sketch.constrain.count', skFull.constraint_count === 11, 'constraint_count=' + String(skFull.constraint_count));
+}
+
+// set_datum：DistanceX #9 20 → 40 → 面积 40×30=1200 → 改回 20 → 600
+const skWide = parseSketch(await runSketch({ action: 'set_datum', docName, sketchName: skName, index: 9, value: 40 }));
+say('sketch_set_datum', skWide ? { dof: skWide.dof, area: skWide.area, changed: skWide.changed } : 'null');
+expect('sketch.set_datum.receipt', skWide !== null, '没有 FC_SKETCH_JSON');
+if (skWide) {
+    expect('sketch.set_datum.changed', skWide.changed && skWide.changed.index === 9 && skWide.changed.from === 20 && skWide.changed.to === 40, JSON.stringify(skWide.changed));
+    expect('sketch.set_datum.area1200', Math.abs(Number(skWide.area) - 1200) < 1e-6, 'area=' + String(skWide.area));
+    expect('sketch.set_datum.dof0', skWide.dof === 0 && skWide.fully_constrained === true, 'dof=' + String(skWide.dof));
+}
+const skBack = parseSketch(await runSketch({ action: 'set_datum', docName, sketchName: skName, index: 9, value: 20 }));
+say('sketch_set_datum_back', skBack ? { area: skBack.area } : 'null');
+expect('sketch.set_datum.back_area600', skBack !== null && Math.abs(Number(skBack.area) - 600) < 1e-6, 'area=' + String(skBack && skBack.area));
+
+// 欠约束：删 DistanceY (#10) → DoF 1, solve 0, fully_constrained false
+const skUnder = parseSketch(await runSketch({ action: 'delete_constraint', docName, sketchName: skName, index: 10 }));
+say('sketch_under', skUnder ? { dof: skUnder.dof, solve: skUnder.solve, fc: skUnder.fully_constrained } : 'null');
+expect('sketch.under.receipt', skUnder !== null, '没有 FC_SKETCH_JSON');
+if (skUnder) {
+    expect('sketch.under.dof1', skUnder.dof === 1, 'dof=' + String(skUnder.dof));
+    expect('sketch.under.solve0', skUnder.solve === 0 && skUnder.fully_constrained === false, 'solve=' + String(skUnder.solve));
+    expect('sketch.under.deleted', skUnder.deleted_constraint === 10, 'deleted=' + String(skUnder.deleted_constraint));
+}
+
+// 补回 DistanceY → DoF 0（顺带测命名写法的 name → 按名 set_datum）
+const skHeight = parseSketch(await runSketch({ action: 'add', docName, sketchName: skName, constraints: [{ type: 'DistanceY', geo: 1, pos: 2, value: 30, name: 'height' }].map(sketchConstraintSpec) }));
+say('sketch_readd_height', skHeight ? { dof: skHeight.dof, name: skHeight.constraints && skHeight.constraints[10] && skHeight.constraints[10].name } : 'null');
+expect('sketch.readd.dof0', skHeight !== null && skHeight.dof === 0 && skHeight.fully_constrained === true, JSON.stringify(skHeight && { dof: skHeight.dof, fc: skHeight.fully_constrained }).slice(0, 200));
+
+const skNamed = parseSketch(await runSketch({ action: 'set_datum', docName, sketchName: skName, index: 'height', value: '40 mm' }));
+say('sketch_set_datum_named', skNamed ? { area: skNamed.area, changed: skNamed.changed } : 'null');
+expect('sketch.set_datum.named', skNamed !== null && Math.abs(Number(skNamed.area) - 800) < 1e-6, 'area=' + String(skNamed && skNamed.area));
+const skNamedBack = parseSketch(await runSketch({ action: 'set_datum', docName, sketchName: skName, index: 'height', value: '30 mm' }));
+expect('sketch.set_datum.named_back', skNamedBack !== null && Math.abs(Number(skNamedBack.area) - 600) < 1e-6, 'area=' + String(skNamedBack && skNamedBack.area));
+
+// 过约束：再加一条冲突 DistanceX = 25（index 11）→ solve -4，conflicting 0 基应为 [9, 11]
+const skOver = parseSketch(await runSketch({ action: 'add', docName, sketchName: skName, constraints: [{ type: 'DistanceX', geo: 0, pos: 2, value: 25 }].map(sketchConstraintSpec) }));
+say('sketch_over', skOver ? { solve: skOver.solve, dof: skOver.dof, conflicting: skOver.conflicting } : 'null');
+expect('sketch.over.receipt', skOver !== null, '没有 FC_SKETCH_JSON');
+if (skOver) {
+    expect('sketch.over.solve', skOver.solve === -4, 'solve=' + String(skOver.solve));
+    expect('sketch.over.conflicting', Array.isArray(skOver.conflicting) && skOver.conflicting.includes(9) && skOver.conflicting.includes(11), JSON.stringify(skOver.conflicting));
+    expect('sketch.over.dof', skOver.dof < 0 || skOver.fully_constrained === false, 'dof=' + String(skOver.dof));
+}
+
+// 删掉冲突的 #11 → 恢复 solve 0 / DoF 0
+const skRecover = parseSketch(await runSketch({ action: 'delete_constraint', docName, sketchName: skName, index: 11 }));
+say('sketch_recover', skRecover ? { solve: skRecover.solve, dof: skRecover.dof, area: skRecover.area } : 'null');
+expect('sketch.recover', skRecover !== null && skRecover.solve === 0 && skRecover.dof === 0 && skRecover.fully_constrained === true, JSON.stringify(skRecover && { solve: skRecover.solve, dof: skRecover.dof }).slice(0, 200));
 
 // 10) 快照：saveAs 到 tests/out/snapshots → 回执可解析 + 文件落盘 bytes>0
 const snapDir = path.join(here, 'out', 'snapshots');

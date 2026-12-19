@@ -1,6 +1,6 @@
-# dsh-freecad-plugin 详情（v0.13.0）
+# dsh-freecad-plugin 详情（v0.14.0）
 
-DSH × FreeCAD 直连插件：让 AI agent 通过 29 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
+DSH × FreeCAD 直连插件：让 AI agent 通过 31 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
 
 ## 架构
 
@@ -67,6 +67,7 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 | `fc_export_dxf` | DXF 导出（AC1014）：对象 Shape 边 或 TechDraw 视图的 2D 可见边 → DXF（给 CAM / 激光切割）；`use_polyline` 可选 | 写 |
 | `fc_audit_mesh` | 网格体检（3D 打印前质量门）：solid(watertight) / 非流形 / 自交 / 非法点 / 邻接 / 朝向 / 分量 / facets / volume / area → PASS / FAIL；object 或 STL path | 读 |
 | `fc_mesh_repair` | 网格修复：去重去非法点 → removeNonManifolds → fixSelfIntersections → harmonizeNormals → fillupHoles → 新 Mesh::Feature（before/after 体检回执） | 写 |
+| `fc_sketch` | Sketcher 约束草图：create / add（geometry: line·rect·circle·arc·point·polyline + constraints）/ set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突·冗余索引 + closed + area（Wire→Part.Face）+ bbox + 清单 | 写 |
 
 ## 配置（cordis.patch.yml config 段，全部可选）
 
@@ -93,8 +94,8 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 
 两套互补测试（任何断言失败都 `exit 1`，绿灯 = 全链路绿）：
 
-- `tests/unit.mjs` —— **纯函数层**（无需 FreeCAD，秒级）：scripts.js 五个脚本生成器的字符串正确性
-  （pyLit / 格式分支 / 精度注入 / 标记行）+ skill.js frontmatter 解析，23 断言。
+- `tests/unit.mjs` —— **纯函数层**（无需 FreeCAD，秒级）：scripts.js 各脚本生成器的字符串正确性
+  （pyLit / 格式分支 / 精度注入 / 标记行）+ skill.js frontmatter 解析，61 断言。
 - `tests/e2e.mjs` —— **通道 + 脚本层**（需 FreeCAD + addon RPC，约 2-4 分钟含 FEM 求解）：
   建模 / 体检 / 四格式导出 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 的端到端行为。
 

@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec } from '../lib/scripts.js';
 import { parseSkillFrontmatter } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute } from '../lib/sanitize.js';
 
@@ -216,6 +216,86 @@ t('mesh repair: newName / stlOut / holeLength 透传', () => {
     assert.ok(s.includes('new_name = "Good"'));
     assert.ok(s.includes('stl_out = "/tmp/x.stl"'));
     assert.ok(s.includes('hole_length = 50'));
+});
+
+// ── scripts.js: sketchScript / sketchConstraintSpec（v0.14.0）──
+t('sketch: FC_SKETCH_JSON / ERR 标记 + 默认 action status', () => {
+    const s = sketchScript({});
+    assert.ok(s.includes('FC_SKETCH_JSON'));
+    assert.ok(s.includes('FC_SKETCH_ERR'));
+    assert.ok(s.includes('action = "status"'));
+    assert.ok(s.includes('sk_name = None'));
+});
+t('sketch: create / add 的 action 与 sketch 名透传', () => {
+    const s = sketchScript({ action: 'create', sketchName: 'Rect' });
+    assert.ok(s.includes('action = "create"'));
+    assert.ok(s.includes('sk_name = "Rect"'));
+    assert.ok(sketchScript({ action: 'add' }).includes('action = "add"'));
+});
+t('sketch: geometry / constraints JSON 经 json.loads 透传', () => {
+    const s = sketchScript({
+        action: 'add',
+        geometry: [{ type: 'rect', at: [0, 0], width: 20, height: 30 }],
+        constraints: [{ type: 'Horizontal', args: [0] }],
+    });
+    assert.ok(s.includes('geom_spec = json.loads('));
+    assert.ok(s.includes('cons_spec = json.loads('));
+    assert.ok(s.includes('\\"type\\":\\"rect\\"'));
+    assert.ok(s.includes('\\"type\\":\\"Horizontal\\"'));
+});
+t('sketch: set_datum / delete_constraint 的 index / value 透传', () => {
+    const s = sketchScript({ action: 'set_datum', index: 9, value: 30 });
+    assert.ok(s.includes('cindex = 9'));
+    assert.ok(s.includes('cvalue = 30'));
+    const s2 = sketchScript({ action: 'set_datum', index: 'width', value: '30 mm' });
+    assert.ok(s2.includes('cindex = "width"'));
+    assert.ok(s2.includes('cvalue = "30 mm"'));
+    assert.ok(sketchScript({ action: 'delete_constraint', index: 10 }).includes('cindex = 10'));
+});
+t('sketch: 几何类型分派齐全 + 面积走 Part.Face(wire)', () => {
+    const s = sketchScript({});
+    for (const k of ['"line"', '"rect"', '"circle"', '"arc"', '"point"', '"polyline"'])
+        assert.ok(s.includes(k), k);
+    assert.ok(s.includes('Part.LineSegment'));
+    assert.ok(s.includes('Part.ArcOfCircle'));
+    assert.ok(s.includes('Part.Face(w).Area'));
+});
+t('sketch: DoF / FullyConstrained / 冲突冗余索引 / solve 码字段', () => {
+    const s = sketchScript({});
+    for (const k of ['"dof"', 'fully_constrained', 'conflicting', 'redundant', 'partially_redundant', 'malformed', 'sk.solve()'])
+        assert.ok(s.includes(k), k);
+});
+t('sketch constraint: args 原样透传', () => {
+    assert.deepEqual(sketchConstraintSpec({ type: 'Coincident', args: [0, 2, 1, 1] }), { type: 'Coincident', args: [0, 2, 1, 1] });
+});
+t('sketch constraint: Coincident 命名 a/b → args', () => {
+    assert.deepEqual(sketchConstraintSpec({ type: 'Coincident', a: [0, 2], b: [1, 1] }), { type: 'Coincident', args: [0, 2, 1, 1] });
+});
+t('sketch constraint: Horizontal / Vertical 命名 geo → args', () => {
+    assert.deepEqual(sketchConstraintSpec({ type: 'Horizontal', geo: 0 }), { type: 'Horizontal', args: [0] });
+    assert.deepEqual(sketchConstraintSpec({ type: 'Vertical', geo: 3 }), { type: 'Vertical', args: [3] });
+});
+t('sketch constraint: DistanceX / DistanceY 命名 geo,pos,value → args', () => {
+    assert.deepEqual(sketchConstraintSpec({ type: 'DistanceX', geo: 0, pos: 2, value: 20 }), { type: 'DistanceX', args: [0, 2, 20] });
+    assert.deepEqual(sketchConstraintSpec({ type: 'DistanceY', geo: 1, pos: 2, value: 30 }), { type: 'DistanceY', args: [1, 2, 30] });
+});
+t('sketch constraint: Radius / Equal / PointOnObject', () => {
+    assert.deepEqual(sketchConstraintSpec({ type: 'Radius', geo: 4, value: 5 }), { type: 'Radius', args: [4, 5] });
+    assert.deepEqual(sketchConstraintSpec({ type: 'Equal', geo: 0, geo2: 2 }), { type: 'Equal', args: [0, 2] });
+    assert.deepEqual(sketchConstraintSpec({ type: 'PointOnObject', geo: 0, pos: 1, geo2: -1 }), { type: 'PointOnObject', args: [0, 1, -1] });
+});
+t('sketch constraint: name 保留（renameConstraint 用）', () => {
+    assert.deepEqual(sketchConstraintSpec({ type: 'DistanceY', geo: 1, pos: 2, value: 30, name: 'height' }),
+        { type: 'DistanceY', args: [1, 2, 30], name: 'height' });
+    assert.deepEqual(sketchConstraintSpec({ type: 'Horizontal', geo: 0, name: 'h0' }),
+        { type: 'Horizontal', args: [0], name: 'h0' });
+    assert.deepEqual(sketchConstraintSpec({ type: 'Coincident', args: [0, 1, 1, 1], name: 'c' }),
+        { type: 'Coincident', args: [0, 1, 1, 1], name: 'c' });
+});
+t('sketch constraint: 缺 type / 不认识的写法 → 可读 Error', () => {
+    assert.throws(() => sketchConstraintSpec({}), /type/);
+    assert.throws(() => sketchConstraintSpec({ type: 'Frobnicate' }), /args/);
+    assert.throws(() => sketchConstraintSpec(null), /对象/);
 });
 
 // ── skill.js: parseSkillFrontmatter ──

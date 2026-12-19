@@ -1,7 +1,7 @@
 /**
  * dsh-freecad-plugin —— host 侧入口（v0.7.0）。
  *
- * 对齐 dsh-blender-plugin 的体验：29 个工具让 AI 直接驱动 FreeCAD——
+ * 对齐 dsh-blender-plugin 的体验：31 个工具让 AI 直接驱动 FreeCAD——
  *   fc_health / fc_scene_info / fc_rt_do / fc_rt_see / fc_audit / fc_export
  *   + fc_rt_do_async / fc_rt_job（重活走后台线程，接 addon execute_code_async）
  *   + fc_obj_create / fc_obj_edit / fc_obj_delete / fc_obj_get（结构化对象操作，object_factory）
@@ -14,6 +14,7 @@
  *     （空间注释：3D 标记 + sidecar 持久化；生命周期 open → resolution_proposed → resolved）
  *   + fc_techdraw_export（TechDraw 工程图：建页 + 投影视图 → 导出 PDF/SVG，补工程交付闭环）
  *   + fc_techdraw_dimension（TechDraw 尺寸标注：给投影视图加 DrawViewDimension；fc_techdraw_export 加 page 复导出）
+ *   + fc_sketch（Sketcher 约束草图：create / add 几何·约束 / set_datum / delete_constraint / status）
  * fc_export（v0.7.0）：加 3mf 格式 + STL 网格精度参数（linear/angular deflection）。
  * 空间注释（v0.8.0）：补上 addon 已有但插件没包装的 5 个 spatial-comment RPC 方法。
  * TechDraw 工程图（v0.9.0）：fc_techdraw_export——3D 模型出 2D 工程图（PDF/SVG）。
@@ -28,6 +29,8 @@
  *   use_polyline；TechDrawGui 无 DXF（spike 结论）。
  * 网格体检 + 修复（v0.13.0）：fc_audit_mesh（isSolid / 非流形 / 自交 / 非法点 / 朝向 → PASS/FAIL）+
  *   fc_mesh_repair（去重 → removeNonManifolds → fixSelfIntersections → harmonizeNormals → fillupHoles → 新 Mesh::Feature）。
+ * Sketcher 约束草图（v0.14.0）：fc_sketch——create / add（几何 + 约束）/ set_datum / delete_constraint / status；
+ *   solve() 码 + DoF + FullyConstrained + 冲突/冗余索引 + 闭合面积（Wire → Part.Face）；全约束 = solve 0 且 DoF 0。
  * 通道升级（v0.4.0）：优先走持久 daemon（runtime/fc_rpc_daemon.py，行 JSON 协议），
  *   daemon 起不来时回退一次性 spawn（fc_rpc.py）——每调省 ~200-400ms 解释器启动。
  * 通道升级（v0.6.0）：daemon 每请求一线程并发（addon 是 ThreadingMixIn），非 GUI 方法
@@ -44,12 +47,12 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { rpcCall, findPython, channelStatus, pingDaemons } from './lib/rpc.js';
 import { registerBundledSkill } from './lib/skill.js';
 import { losslessSanitize, guardToolExecute } from './lib/sanitize.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript } from './lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec } from './lib/scripts.js';
 
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
 
-const VERSION = '0.13.0';
+const VERSION = '0.14.0';
 const NL = String.fromCharCode(10);
 const T = {
     health: 15000,
@@ -249,6 +252,117 @@ function commentErrorText(r, res) {
     return capText(parts.join(NL));
 }
 
+// ── v0.14.0：fc_sketch 回执折算 ─────────────────────────────────────────────
+// 约束规格数组：宿主传数组，模型偶尔传 JSON 字符串——两种都接。
+function parseJsonList(raw, label) {
+    if (raw === undefined || raw === null)
+        return { value: [] };
+    let v = raw;
+    if (typeof v === 'string') {
+        try {
+            v = JSON.parse(v);
+        }
+        catch (e) {
+            return { err: '✗ ' + label + ' 不是合法 JSON：' + (e instanceof Error ? e.message : String(e)) };
+        }
+    }
+    if (!Array.isArray(v))
+        return { err: '✗ ' + label + ' 必须是 JSON 数组。' };
+    return { value: v };
+}
+function fmtSketchConstraint(c) {
+    const cc = asRecord(c);
+    let s = '#' + String(cc.i ?? '?') + ' ' + String(cc.type ?? '?');
+    if (cc.name)
+        s += ' "' + String(cc.name) + '"';
+    if (cc.value !== undefined)
+        s += ' = ' + String(cc.value);
+    const f = cc.first, s2 = cc.second, t = cc.third;
+    if (Array.isArray(f))
+        s += ' [' + f.join(':') + (Array.isArray(s2) ? ' → ' + s2.join(':') : '') + (Array.isArray(t) ? ' → ' + t.join(':') : '') + ']';
+    if (cc.driving === false)
+        s += ' (driven)';
+    return s;
+}
+function fmtSketchGeometry(g) {
+    const gg = asRecord(g);
+    let s = '#' + String(gg.i ?? '?') + ' ' + String(gg.type ?? '?');
+    if (gg.construction)
+        s += ' (construction)';
+    if (Array.isArray(gg.from) && Array.isArray(gg.to))
+        s += ' (' + gg.from.join(',') + ') → (' + gg.to.join(',') + ')';
+    if (Array.isArray(gg.center))
+        s += ' center (' + gg.center.join(',') + ')' + (gg.radius !== undefined ? ' r ' + String(gg.radius) : '');
+    return s;
+}
+function formatSketchStatus(info) {
+    const solve = Number(info.solve);
+    const dof = info.dof === undefined || info.dof === null ? '?' : String(info.dof);
+    const nm = String(info.sketch ?? '?');
+    const fc = solve === 0 && Number(info.dof) === 0 && info.fully_constrained === true;
+    const empty = Number(info.geometry_count) === 0;
+    let head;
+    if (fc && empty)
+        head = '✓ fc_sketch ' + nm + ' · 空草图（0 几何）· DoF 0 · solve 0';
+    else if (fc)
+        head = '✓ fc_sketch ' + nm + ' · 全约束（DoF 0）· solve 0';
+    else if (solve === 0)
+        head = '⚠ fc_sketch ' + nm + ' · 欠约束（DoF ' + dof + '）· solve 0';
+    else if (solve === -4)
+        head = '✗ fc_sketch ' + nm + ' · 过约束（solve -4）· DoF ' + dof;
+    else if (solve === -3)
+        head = '✗ fc_sketch ' + nm + ' · 冲突约束（solve -3）· DoF ' + dof;
+    else if (solve === -2)
+        head = '✗ fc_sketch ' + nm + ' · 冗余约束（solve -2）· DoF ' + dof;
+    else if (solve === -5)
+        head = '✗ fc_sketch ' + nm + ' · 畸形约束（solve -5）· DoF ' + dof;
+    else if (solve === -1)
+        head = '✗ fc_sketch ' + nm + ' · 求解错误（solve -1）· DoF ' + dof;
+    else
+        head = '⚠ fc_sketch ' + nm + ' · solve ' + String(info.solve) + ' · DoF ' + dof;
+    const lines = [head];
+    lines.push('  geometry ' + String(info.geometry_count ?? '?') + ' · constraints ' + String(info.constraint_count ?? '?') +
+        ' · closed ' + String(info.closed) + ' · area ' +
+        (info.area === null || info.area === undefined ? '-' : String(info.area) + ' mm²') +
+        ' · bbox ' + (Array.isArray(info.bbox) ? info.bbox.map((v) => String(v)).join(' × ') + ' mm' : '-'));
+    const flags = [];
+    for (const k of ['conflicting', 'redundant', 'partially_redundant', 'malformed'])
+        if (Array.isArray(info[k]) && info[k].length)
+            flags.push(k + ' ' + JSON.stringify(info[k]));
+    if (flags.length)
+        lines.push('  ⚠ ' + flags.join(' · '));
+    if (Array.isArray(info.constraints) && info.constraints.length) {
+        lines.push('  constraints:');
+        for (const c of info.constraints)
+            lines.push('    ' + fmtSketchConstraint(c));
+    }
+    if (Array.isArray(info.geometry) && info.geometry.length) {
+        lines.push('  geometry:');
+        for (const g of info.geometry)
+            lines.push('    ' + fmtSketchGeometry(g));
+    }
+    if (fc && empty)
+        lines.push('  → 空草图：fc_sketch action=add geometry=[...] 画几何（line / rect / circle / arc / point / polyline）。');
+    else if (fc)
+        lines.push('  → 全约束。改值：fc_sketch action=set_datum index=<i> value=<新值>，重算后看 area / bbox。');
+    else if (solve === 0)
+        lines.push('  → 还有 ' + dof + ' 个自由度：继续 fc_sketch action=add constraints=[...] 加约束，直到 DoF 0（solve 0）。');
+    else
+        lines.push('  → ' + (flags.length ? '看上面的冲突/冗余索引和 constraints 清单；' : '') +
+            '用 fc_sketch action=delete_constraint index=<i> 删掉一条再 action=status。');
+    if (info.changed)
+        lines.push('  changed: #' + String(info.changed.index) + ' ' + String(info.changed.from) + ' → ' + String(info.changed.to));
+    if (info.created)
+        lines.push('  created: ' + nm);
+    if (Array.isArray(info.added_geometry) && info.added_geometry.length)
+        lines.push('  added_geometry: ' + JSON.stringify(info.added_geometry));
+    if (Array.isArray(info.added_constraints) && info.added_constraints.length)
+        lines.push('  added_constraints: ' + JSON.stringify(info.added_constraints));
+    if (info.deleted_constraint !== undefined)
+        lines.push('  deleted_constraint: #' + String(info.deleted_constraint));
+    return lines.join(NL);
+}
+
 export function apply(ctx, config) {
     // 随包 skill 自动注册（可选能力；失败不影响工具面）。
     registerBundledSkill(ctx);
@@ -267,7 +381,7 @@ export function apply(ctx, config) {
 
     // fc_rt_see 帧去重：上一次截图的 hash（同画面不重复附附件；force=true 强制）
     let lastSeeHash = null;
-    // v0.10.0：统一注册助手——一处做三件事，29 个工具全受益：
+    // v0.10.0：统一注册助手——一处做三件事，31 个工具全受益：
     //   ① 出口门：execute 返回体一律过 losslessSanitize（宿主门拒收 undefined/NaN/Infinity/-0），
     //      消毒了就附注 + warn——"一个字段写错"不该让整条回执通道不可用；
     //   ② 兜底：execute 抛异常被接住、折成可读回执（指引先 fc_health），不上抛打断通道；
@@ -1868,6 +1982,101 @@ export function apply(ctx, config) {
             if (eIdx >= 0)
                 return { text: '✗ ' + fullText.slice(eIdx + 'FC_MESHREPAIR_ERR'.length).split(NL)[0] };
             return { text: '✗ 网格修复没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600) };
+        },
+    });
+
+    // ─────────────────────────── 31) fc_sketch ───────────────────────────
+    reg('fc-sketch', {
+        name: 'fc_sketch',
+        description:
+            '【Sketcher 约束草图】画几何 + 加约束 + 解算 + 全约束校验。' +
+            'action: create（建 Sketcher::SketchObject，sketch=名字，默认 Sketch）| add（加 geometry / constraints → solve → 回执）| ' +
+            'set_datum（改约束值：index + value → solve → 回执）| status（solve + 读 DoF / FullyConstrained / 冲突 / 面积）| ' +
+            'delete_constraint（删约束 index → solve）。' +
+            'geometry: JSON 数组，每项 {type,...}：line {from:[x,y],to:[x,y]} · rect {at:[x,y],width,height}（4 条线，顺序 下→右→上→左，索引 i..i+3）· ' +
+            'circle {center,radius} · arc {center,radius,start,end 度} · point {at} · polyline {points,closed}；construction:true = 构造线。' +
+            'constraints: JSON 数组，每项 {type,args:[...]}，args = FreeCAD Sketcher.Constraint 的其余参数；也可用命名写法 ' +
+            '{type:"Coincident",a:[0,2],b:[1,1]} / {type:"Horizontal",geo:0} / {type:"DistanceX",geo:0,pos:2,value:20} / {type:"Radius",geo:4,value:5}。' +
+            '常用 args：Coincident [i,2,j,1]（角点）· Horizontal [i] · Vertical [i] · Coincident [0,1,-1,1]（点固定到原点）· DistanceX [0,2,20] · DistanceY [1,2,30]。' +
+            '回执：solve（0 成功 / -1 求解错误 / -2 冗余 / -3 冲突 / -4 过约束 / -5 畸形）、DoF、FullyConstrained、conflicting / redundant 索引、closed、area mm²、bbox、几何与约束清单（索引）。' +
+            '全约束 = solve 0 且 DoF 0。欠约束 → 继续 add constraints；过约束 → delete_constraint 后 status。写操作。',
+        parameters: {
+            action: { type: 'string', description: 'create | add | set_datum | status | delete_constraint（默认 status）' },
+            doc_name: { type: 'string', description: '文档名（默认活动文档）' },
+            sketch: { type: 'string', description: '草图对象名（create 时 = 新建名字，默认 Sketch）' },
+            geometry: { type: 'json', description: 'add 用：几何规格数组，如 [{"type":"rect","at":[0,0],"width":20,"height":30}]' },
+            constraints: { type: 'json', description: 'add 用：约束数组，如 [{"type":"Coincident","a":[0,2],"b":[1,1]}, ...]' },
+            index: { type: 'json', description: 'set_datum / delete_constraint：约束索引（0 基）或约束名' },
+            value: { type: 'json', description: 'set_datum 新值：数字（mm / rad）或带单位字符串 "30 mm" / "45 deg"' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => false,
+        timeoutMs: T.obj,
+        async execute(args) {
+            const action = String(args.action ?? 'status').toLowerCase();
+            const okActions = ['create', 'add', 'set_datum', 'status', 'delete_constraint'];
+            if (!okActions.includes(action))
+                return { text: '✗ 不认识的 action: ' + action + '（create | add | set_datum | status | delete_constraint）' };
+            const geom = parseJsonList(args.geometry, 'geometry');
+            if (geom.err)
+                return { text: geom.err };
+            const cons = parseJsonList(args.constraints, 'constraints');
+            if (cons.err)
+                return { text: cons.err };
+            for (let i = 0; i < geom.value.length; i++) {
+                const g = geom.value[i];
+                if (g === null || typeof g !== 'object' || Array.isArray(g) || !g.type)
+                    return { text: '✗ geometry[' + i + '] 需要对象且带 type（line / rect / circle / arc / point / polyline）。' };
+            }
+            if (action === 'add' && geom.value.length === 0 && cons.value.length === 0)
+                return { text: '✗ add 需要 geometry 和/或 constraints（至少一项）。' };
+            let consSpecs = [];
+            try {
+                consSpecs = cons.value.map((c, i) => {
+                    try {
+                        return sketchConstraintSpec(c);
+                    }
+                    catch (e) {
+                        throw new Error('constraints[' + i + ']: ' + (e instanceof Error ? e.message : String(e)));
+                    }
+                });
+            }
+            catch (e) {
+                return { text: '✗ ' + (e instanceof Error ? e.message : String(e)) };
+            }
+            if ((action === 'set_datum' || action === 'delete_constraint') && (args.index === undefined || args.index === null))
+                return { text: '✗ ' + action + ' 需要 index（约束索引，0 基，或约束名）' };
+            if (action === 'set_datum' && (args.value === undefined || args.value === null))
+                return { text: '✗ set_datum 需要 value（新值，数字 mm 或带单位字符串 "30 mm"）' };
+            const py = sketchScript({
+                action,
+                docName: args.doc_name ? String(args.doc_name) : null,
+                sketchName: args.sketch ? String(args.sketch) : null,
+                geometry: geom.value,
+                constraints: consSpecs,
+                index: args.index ?? null,
+                value: args.value ?? null,
+            });
+            const r = await rpc('execute_code', [py, null, false], T.obj);
+            if (!r.ok)
+                return { text: '✗ fc_sketch 调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            const fullText = String(res.message ?? '') + NL + String(res.output ?? '') + NL + String(res.error ?? '');
+            const jIdx = fullText.indexOf('FC_SKETCH_JSON');
+            if (jIdx >= 0) {
+                let info;
+                try {
+                    info = asRecord(JSON.parse(fullText.slice(jIdx + 'FC_SKETCH_JSON'.length).split(NL)[0]));
+                }
+                catch {
+                    return { text: '✗ fc_sketch 回执解析失败：' + String(res.error ?? fullText).slice(0, 500) };
+                }
+                return { text: formatSketchStatus(info) };
+            }
+            const eIdx = fullText.indexOf('FC_SKETCH_ERR');
+            if (eIdx >= 0)
+                return { text: '✗ ' + fullText.slice(eIdx + 'FC_SKETCH_ERR'.length).split(NL)[0] };
+            return { text: '✗ fc_sketch 没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600) };
         },
     });
 }

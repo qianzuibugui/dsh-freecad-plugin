@@ -5,6 +5,40 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-19
+
+### Added
+- `fc_sketch` (write): Sketcher constraint sketches — `action` = `create` | `add` | `set_datum` |
+  `delete_constraint` | `status` (default).
+  - `geometry`: JSON array — `line {from,to}` · `rect {at,width,height}` (4 lines bottom→right→top→left,
+    indices i..i+3) · `circle {center,radius}` · `arc {center,radius,start,end deg}` · `point {at}` ·
+    `polyline {points,closed}`; `construction:true` = construction geometry.
+  - `constraints`: `{type, args:[...]}` (args = the rest of `Sketcher.Constraint(type, *args)`) or named
+    shorthand: `Coincident {a,b}` · `Horizontal`/`Vertical {geo}` · `DistanceX`/`DistanceY {geo,pos,value}` ·
+    `Radius` · `Equal` · `Parallel` · `Perpendicular` · `Tangent` · `PointOnObject` · `Block`; optional `name`.
+  - Receipt: solve code / DoF / FullyConstrained / conflicting · redundant · partially_redundant · malformed
+    indices (0-based) / closed / area (Wire → `Part.Face`) / bbox / geometry + constraint listings with index.
+    Readable states: 全约束 / 欠约束（DoF N）/ 过约束 / 冲突 / 冗余 / 畸形 / 求解错误.
+- `lib/scripts.js`: `sketchScript`, `sketchConstraintSpec`.
+- Tests: unit 48 → 61; e2e adds 9k: rect 4 lines → DoF 16 → 11 constraints → solve 0 / DoF 0 → set_datum
+  20→40 (area 1200) → back (600) → delete DistanceY (DoF 1) → re-add named → set by name (`40 mm`, area 800)
+  → conflicting DistanceX (solve -4, conflicting [9,11]) → delete → recover DoF 0 / area 600.
+- Docs: README / DETAIL / SKILL / new `references/sketch.md` / ROADMAP / PLAN / BEHAVIOR_MATRIX / locale.
+- `docs/PLAN.md`: P4 marked done.
+- Tool count: **31** — v0.13.0 actually registered 30 tools (docs said 29, off-by-one); + `fc_sketch` = 31.
+
+### Notes (FreeCAD 26.3)
+- `sk.solve()` is NOT DoF: 0 success / -1 solver error / -2 redundant / -3 conflicting / -4 over-constrained /
+  -5 malformed. DoF is `sk.DoF`; fully constrained = solve 0 and DoF 0. After `delConstraint` DoF can be
+  stale until `solve()` runs again.
+- `sk.ConflictingConstraints` / `RedundantConstraints` are 1-based (observed [10,12] = 0-based #9/#11);
+  the plugin subtracts 1 so the receipt matches its own 0-based constraint listing.
+- `sk.Shape` is a Wire, not a Face → `Shape.Area == 0`; area = `Part.Face(wire).Area` summed over closed
+  wires. `doc.recompute()` is needed after addGeometry / addConstraint before reading `Shape`.
+- Origin = `Coincident(geo, pos, -1, 1)`; `renameConstraint(i, name)` then `setDatum(name, value)`; float
+  values: mm for lengths, radians for angles; `App.Units.Quantity("30 mm")` also accepted.
+- Empty sketch: solve 0 / DoF 0 / FullyConstrained True (receipt labels it 空草图).
+
 ## [0.13.0] - 2026-12-19
 
 ### Added

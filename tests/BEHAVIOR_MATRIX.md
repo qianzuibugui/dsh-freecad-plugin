@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 纯函数层 | `tests/unit.mjs` | 脚本生成的字符串正确性（pyLit / 格式分支 / 精度注入 / 标记行）+ skill frontmatter 解析 | 否 |
 | 通道 + 脚本层 | `tests/e2e.mjs` | RPC 通道 + 脚本在真实 FreeCAD 里的端到端行为（建模 / 体检 / 导出 / FEM / 快照…） | 是 |
-| 工具注册层 | `install_bundle` → `applied` | 全部 29 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活 | 否（宿主校验） |
+| 工具注册层 | `install_bundle` → `applied` | 全部 31 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活 | 否（宿主校验） |
 
 ## 跑法
 
@@ -58,8 +58,9 @@ $base = '<本目录绝对路径>'
 | `fc_export_dxf` | execute_code（dxfExportScript） | ✓ dxf / dxf_2d | Shape → DXF（LINE 24）；TechDraw 视图 2D → DXF（LINE 4） |
 | `fc_audit_mesh` | execute_code（meshAuditScript） | ✓ mesh_audit_bad / mesh_audit_good / mesh_audit_after | 坏网格 FAIL（solid false, facets 11）；正常 PASS |
 | `fc_mesh_repair` | execute_code（meshRepairScript） | ✓ mesh_repair | before FAIL → after PASS；新 Mesh::Feature |
+| `fc_sketch` | execute_code（sketchScript） | ✓ sketch_create / sketch_geometry / sketch_constrained / sketch_set_datum / sketch_under / sketch_over / sketch_recover | rect 4 线 → 11 约束 → solve 0 / DoF 0 → set_datum → 面积 600↔1200；欠约束 DoF 1；冲突 solve -4（0 基 conflicting [9,11]）→ 删约束恢复 |
 
-## unit.mjs 覆盖（48 断言）
+## unit.mjs 覆盖（61 断言）
 
 - **auditScript**：FC_AUDIT_JSON 标记 / 遍历文档对象 / 无实体体积 None
 - **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记
@@ -73,6 +74,8 @@ $base = '<本目录绝对路径>'
 - **dxfExportScript**：writeDXFShape 位置参数 14 / usePolyline True·False / viewName / outPath 透传
 - **meshAuditScript**：标记 + isSolid / hasNonManifolds / hasSelfIntersections 检查 + object / STL path / 精度透传
 - **meshRepairScript**：标记 + 修复步骤（removeDuplicatedPoints / harmonizeNormals / fillupHoles）+ newName / stlOut / holeLength 透传
+- **sketchScript**：FC_SKETCH_JSON/ERR 标记 + 默认 action status；create/add 的 action·sketch 名透传；geometry/constraints JSON 经 json.loads；set_datum/delete_constraint 的 index·value 透传；六种几何分派（line/rect/circle/arc/point/polyline）+ Part.Face(wire).Area；solve/DoF/FullyConstrained/conflicting/redundant 字段
+- **sketchConstraintSpec**：args 原样透传；命名写法 Coincident {a,b} / Horizontal·Vertical {geo} / DistanceX·DistanceY {geo,pos,value} / Radius·Equal·PointOnObject → args；name 保留（renameConstraint 用）；缺 type / 不认识的写法 → 可读 Error
 
 ## 已知边界（诚实标注）
 

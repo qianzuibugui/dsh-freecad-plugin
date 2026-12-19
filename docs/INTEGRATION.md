@@ -8,7 +8,7 @@
 - 所有 `fc_*` 工具的 execute 返回 `{ text, image? }` 回执，经 `renderOne` 映射成 ContentBlock[]。
 - **每个回执都过唯一出口的 `losslessSanitize` 门**（v0.10.0）：宿主回执门拒收 undefined / NaN / Infinity / -0（以及 function / symbol / bigint），一个字段写错不该让整条工具通道不可用。
 - 消毒发生时：往 `text` 附注（`⚠️ 回执已消毒 N 处…`）+ `console.warn`，可追溯、不静默。
-- 实现：`lib/sanitize.js` 的 `losslessSanitize`（递归消毒 + 记录 fix）与 `guardToolExecute`（出口包装）；`index.js` 的 `reg()` 对 29 个工具统一包装 execute。
+- 实现：`lib/sanitize.js` 的 `losslessSanitize`（递归消毒 + 记录 fix）与 `guardToolExecute`（出口包装）；`index.js` 的 `reg()` 对 31 个工具统一包装 execute。
 
 ## 2. 错误降级契约（降级而非消失）
 
