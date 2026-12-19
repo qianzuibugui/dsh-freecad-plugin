@@ -140,12 +140,12 @@
 
 ### P8 · v1.0 · 端到端交付包验收 + npm 发布
 
-**状态**：✅ 已完成（v1.0.0）——法兰盘端到端 e2e（段 12）全绿；npm 发布待用户确认。
+**状态**：✅ 已完成（v1.0.0）——法兰盘端到端 e2e（段 12）全绿；**npm 已发布**（`dsh-freecad-plugin@1.0.0`，2026-12-19）。
 
 **验收**（= ROADMAP §一 的 5 条）：
 - 法兰盘任务卡 → 参数化建模 → 改参数重算断言 → `fc_audit` solid-ok + 网格体检 PASS → 带尺寸标注 + 标题栏的 PDF → STEP + DXF + STL → 一条 e2e 全绿、BEHAVIOR_MATRIX 无未覆盖。
 - 文档：README / DETAIL / SKILL / ROADMAP / CHANGELOG 同步，version = 1.0.0。
-- npm 发布（需用户确认）。
+- ~~npm 发布（需用户确认）~~ → ✅ 已发布（`dsh-freecad-plugin@1.0.0`）。
 
 ---
 
@@ -193,7 +193,7 @@
 | P5 Spreadsheet | ✅ 已完成（v0.15.0） |
 | P6 PartDesign | ✅ 已完成（v0.16.0） |
 | P7 Assembly（可选） | 待开始 |
-| P8 v1.0 | ✅ 已完成（v1.0.0；npm 发布待用户确认） |
+| P8 v1.0 | ✅ 已完成（v1.0.0；npm 已发布） |
 
 ---
 

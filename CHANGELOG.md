@@ -26,7 +26,7 @@ TechDraw PDF（front+top + DistanceX/DistanceY 尺寸标注 + 标题栏）→ ST
 ### Notes
 - v1.0 不新增工具——P1–P6（v0.11 → v0.16）已把参数化建模 / 质量门 / 工程图 / 制造文件 / 测试覆盖补齐，
   这一版只是把整条链路固化成一条 e2e 并升版本号。P7 Assembly（★ 可选）不在 v1.0 范围。
-- npm 发布需用户确认（README / docs 已同步到 1.0.0）。
+- **npm 已发布**：`dsh-freecad-plugin@1.0.0` → registry.npmjs.org（2026-12-19，用户手动发布 + 2FA 授权）。
 
 ## [0.16.0] - 2026-12-19
 
