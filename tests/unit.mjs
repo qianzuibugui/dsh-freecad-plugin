@@ -10,12 +10,15 @@
  * 这里验脚本生成的字符串正确性（pyLit / 格式分支 / 精度注入 / 标记行）。
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, reloadSafetyScript, femProbeScript, activate3DViewScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript } from '../lib/scripts.js';
 import { parseSkillFrontmatter } from '../lib/skill.js';
-import { losslessSanitize, guardToolExecute } from '../lib/sanitize.js';
+import { losslessSanitize, guardToolExecute, capText } from '../lib/sanitize.js';
+import { findPython } from '../lib/rpc.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -40,6 +43,12 @@ t('audit: 遍历文档与对象', () => {
     assert.ok(s.includes('doc.Objects'));
 });
 t('audit: 无实体时体积为 None', () => assert.ok(auditScript().includes('if e["solids"] else None')));
+t('audit: 忽略草图/基准/Origin 辅助对象 + isNull 容错', () => {
+    const s = auditScript();
+    assert.ok(s.includes('HELPER_TYPES'));
+    assert.ok(s.includes('Sketcher::SketchObject'));
+    assert.ok(s.includes('except Exception:'));
+});
 
 // ── scripts.js: exportScript ──
 t('export: step 分支走 Part.export + .stp', () => {
@@ -101,6 +110,22 @@ t('restore: 标记 + open(snap) + snapPath 透传', () => {
     assert.ok(s.includes('FreeCAD.open(snap)'));
     assert.ok(s.includes('snap = "/tmp/s.FCStd"'));
 });
+t('restore: force 参数透传（默认 False）', () => {
+    assert.ok(restoreScript({ snapPath: '/tmp/s.FCStd' }).includes('force = False'));
+    assert.ok(restoreScript({ snapPath: '/tmp/s.FCStd', force: true }).includes('force = True'));
+});
+t('restore: 安全快照失败默认中止的守卫存在', () => {
+    const s = restoreScript({ snapPath: '/tmp/s.FCStd' });
+    assert.ok(s.includes('target is not None and safety is None and not force'));
+    assert.ok(s.includes('已中止恢复'));
+});
+t('reloadSafety: 标记 + saveCopy + 未存盘拒绝', () => {
+    const s = reloadSafetyScript({ docName: 'Doc' });
+    assert.ok(s.includes('FC_RELOADSAFE_JSON'));
+    assert.ok(s.includes('FC_RELOADSAFE_ERR'));
+    assert.ok(s.includes('saveCopy'));
+    assert.ok(s.includes('文档未存盘'));
+});
 
 // ── scripts.js: femProbeScript ──
 t('femProbe: 标记 + ccx/gmsh/home 探测', () => {
@@ -112,75 +137,12 @@ t('femProbe: 标记 + ccx/gmsh/home 探测', () => {
     assert.ok(s.includes('"gmsh"'));
 });
 
-// ── scripts.js: activate3DViewScript + techDrawScript 切回 3D ──
+// ── scripts.js: activate3DViewScript 切回 3D ──
 t('activate3D: 标记 + activateView("Gui::View3DInventor") 调用', () => {
     const s = activate3DViewScript();
     assert.ok(s.includes('FC_ACTIVATE3D_JSON'));
     assert.ok(s.includes('FC_ACTIVATE3D_ERR'));
     assert.ok(s.includes('FreeCADGui.activateView("Gui::View3DInventor", False)'));
-});
-t('techdraw: 导出后切回 3D 视图（成功 + 失败两路）', () => {
-    const s = techDrawScript({});
-    assert.ok(s.includes('FreeCADGui.activateView("Gui::View3DInventor", False)'));
-    // 成功路径在 print FC_TECHDRAW_JSON 之前、失败路径在 print FC_TECHDRAW_ERR 之前各有一处
-    // （FC_TECHDRAW_ERR 在前面的 if err: 分支也出现过一次，取 lastIndexOf 才是末尾那处）
-    const jIdx = s.lastIndexOf('FC_TECHDRAW_JSON');
-    const eIdx = s.lastIndexOf('FC_TECHDRAW_ERR');
-    assert.ok(s.lastIndexOf('activateView', jIdx) > s.indexOf('exportPageAsSvg'));
-    assert.ok(s.lastIndexOf('activateView', eIdx) > jIdx);
-});
-
-// ── scripts.js: techDrawDimensionScript + techDrawScript pageName ──
-t('dim: 标记 + dtype + refs 透传', () => {
-    const s = techDrawDimensionScript({ type: 'DistanceX', refs: ['Vertex0', 'Vertex2'] });
-    assert.ok(s.includes('FC_DIM_JSON'));
-    assert.ok(s.includes('FC_DIM_ERR'));
-    assert.ok(s.includes('dtype = "DistanceX"'));
-    assert.ok(s.includes('refs = ["Vertex0","Vertex2"]'));
-    assert.ok(s.includes('dim.References2D = [(view, r) for r in refs]'));
-});
-t('dim: x/y 透传 + 缺省 None', () => {
-    const s = techDrawDimensionScript({ x: 100, y: 50 });
-    assert.ok(s.includes('dim_x = 100'));
-    assert.ok(s.includes('dim_y = 50'));
-    const s2 = techDrawDimensionScript({});
-    assert.ok(s2.includes('dim_x = None'));
-    assert.ok(s2.includes('dim_y = None'));
-});
-t('dim: FormatSpec / MeasureType / label 透传', () => {
-    const s = techDrawDimensionScript({ fmt: '%.1w', measureType: 'True', label: 'DimA' });
-    assert.ok(s.includes('fmt_spec = "%.1w"'));
-    assert.ok(s.includes('measure_type = "True"'));
-    assert.ok(s.includes('label = "DimA"'));
-});
-t('techdraw: pageName → 已有页面模式（getObject(page_name)）', () => {
-    const s = techDrawScript({ pageName: 'Page_1' });
-    assert.ok(s.includes('page_name = "Page_1"'));
-    assert.ok(s.includes('if page_name:'));
-    assert.ok(s.includes('doc.getObject(page_name)'));
-    assert.ok(s.includes('made = [o.Name for o in page.Views'));
-});
-
-// ── scripts.js: dxfExportScript ──
-t('dxf: 标记 + writeDXFShape + 版本 14', () => {
-    const s = dxfExportScript({});
-    assert.ok(s.includes('FC_DXF_JSON'));
-    assert.ok(s.includes('FC_DXF_ERR'));
-    assert.ok(s.includes('Import.writeDXFShape(shapes, out, 14, use_poly)'));
-});
-t('dxf: objects 透传 + usePolyline 默认 false / true', () => {
-    const s = dxfExportScript({ objNames: ['A', 'B'] });
-    assert.ok(s.includes('names = ["A","B"]'));
-    assert.ok(s.includes('use_poly = False'));
-    assert.ok(dxfExportScript({ usePolyline: true }).includes('use_poly = True'));
-});
-t('dxf: viewName 透传（2D 可见边分支）', () => {
-    const s = dxfExportScript({ viewName: 'View_front' });
-    assert.ok(s.includes('view_name = "View_front"'));
-    assert.ok(s.includes('getVisibleEdges()'));
-});
-t('dxf: outPath 透传', () => {
-    assert.ok(dxfExportScript({ outPath: '/tmp/x.dxf' }).includes('out = "/tmp/x.dxf"'));
 });
 
 // ── scripts.js: meshAuditScript / meshRepairScript ──
@@ -264,6 +226,11 @@ t('sketch: DoF / FullyConstrained / 冲突冗余索引 / solve 码字段', () =>
     const s = sketchScript({});
     for (const k of ['"dof"', 'fully_constrained', 'conflicting', 'redundant', 'partially_redundant', 'malformed', 'sk.solve()'])
         assert.ok(s.includes(k), k);
+});
+t('sketch: set_datum 用 FreeCAD.Units.Quantity（不依赖全局 App）', () => {
+    const s = sketchScript({ action: 'set_datum', index: 0, value: '30 mm' });
+    assert.ok(s.includes('FreeCAD.Units.Quantity'));
+    assert.equal(s.includes('App.Units.Quantity'), false);
 });
 t('sketch constraint: args 原样透传', () => {
     assert.deepEqual(sketchConstraintSpec({ type: 'Coincident', args: [0, 2, 1, 1] }), { type: 'Coincident', args: [0, 2, 1, 1] });
@@ -398,6 +365,16 @@ t('partdesign: pattern originals / spacing / occurrences / direction 透传', ()
     assert.ok(s.includes('direction_name = "X_Axis"'));
     assert.ok(s.includes('PartDesign::LinearPattern'));
 });
+t('partdesign: pattern 用 Mode=Spacing + Spacings（相邻间距语义）', () => {
+    const s = partDesignScript({ action: 'add_feature', feature: 'pattern', originals: ['Pocket'], spacing: 20, occurrences: 3 });
+    assert.ok(s.includes('f.Mode = "Spacing"'));
+    assert.ok(s.includes('f.Spacings = [float(spacing)] * (occ - 1)'));
+    assert.equal(s.includes('f.Length = float(spacing)'), false);
+});
+t('partdesign: 重名从 Pad001 开始（unique name 不跳号）', () => {
+    const s = partDesignScript({ action: 'add_feature', feature: 'pad', profile: 'Sk', length: 1 });
+    assert.ok(s.includes('    i = 0'));
+});
 t('partdesign: 事务回滚（openTransaction / abortTransaction）', () => {
     const s = partDesignScript({ action: 'add_feature', feature: 'pad', profile: 'Sketch', length: 10 });
     assert.ok(s.includes('doc.openTransaction('));
@@ -407,6 +384,46 @@ t('partdesign: 回执字段（valid / solids / volume / area / bbox / tip / grou
     const s = partDesignScript({});
     for (const k of ['"valid"', '"solids"', '"volume"', '"area"', '"bbox"', '"tip"', '"group"', 'sh.isValid()', 'sh.Volume', 'body.Tip'])
         assert.ok(s.includes(k), k);
+});
+
+// ── 生成脚本语法门：全部 *Script() 产物交给 python -m py_compile ──
+t('py_compile: 全部生成脚本语法通过', () => {
+    const py = findPython();
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'fc-pycompile-'));
+    try {
+        const scripts = {
+            audit: auditScript(),
+            exportStep: exportScript({ fmt: 'step' }),
+            exportStl: exportScript({ fmt: 'stl', linearDeflection: 0.05, angularDeflection: 0.3 }),
+            exportGlb: exportScript({ fmt: 'glb' }),
+            export3mf: exportScript({ fmt: '3mf' }),
+            snapshot: snapshotScript({ docName: 'Doc', label: 'x' }),
+            restore: restoreScript({ snapPath: '/tmp/x.FCStd', docName: 'Doc' }),
+            femProbe: femProbeScript(),
+            activate3D: activate3DViewScript(),
+            meshAudit: meshAuditScript({ docName: 'Doc', objName: 'Box' }),
+            meshRepair: meshRepairScript({ objName: 'Box', newName: 'BoxFixed' }),
+            sketch: sketchScript({
+                action: 'add', sketchName: 'Sk',
+                geometry: [{ type: 'rect', at: [0, 0], width: 10, height: 10 }],
+                constraints: [{ type: 'Horizontal', args: [0] }],
+            }),
+            spreadsheet: spreadsheetScript({
+                action: 'set', sheetName: 'Params',
+                cells: [{ cell: 'A1', value: '20', alias: 'width' }],
+            }),
+            partDesign: partDesignScript({ action: 'add_feature', feature: 'pad', profile: 'Sk', length: 10 }),
+        };
+        for (const [name, code] of Object.entries(scripts)) {
+            const f = path.join(tmp, name + '.py');
+            writeFileSync(f, code, 'utf8');
+            const r = spawnSync(py, ['-m', 'py_compile', f], { encoding: 'utf8' });
+            assert.equal(r.status, 0, name + ': ' + String(r.stderr || r.stdout).slice(0, 300));
+        }
+    }
+    finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
 });
 
 // ── skill.js: parseSkillFrontmatter ──
@@ -483,6 +500,19 @@ t('sanitize: 循环引用→null 不死循环', () => {
     assert.equal(value.name, 'x');
     assert.equal(value.self, null);
 });
+t('sanitize: 共享引用不是循环（DAG 正常复制）', () => {
+    const shared = [1, 2];
+    const { value, fixes } = losslessSanitize({ x: shared, y: shared });
+    assert.deepEqual(value.x, [1, 2]);
+    assert.deepEqual(value.y, [1, 2]);
+    assert.equal(fixes.length, 0);
+});
+t('sanitize: capText 截断并幂等', () => {
+    const once = capText('x'.repeat(20000));
+    assert.ok(once.length < 20000);
+    assert.ok(once.includes('回执已截断'));
+    assert.equal(capText(once), once);
+});
 
 // ── sanitize.js: guardToolExecute 包装（异步，收集后统一 await）──
 const asyncQueue = [];
@@ -534,6 +564,12 @@ ta('guard: 异常折成可读回执', async () => {
     finally {
         console.error = origErr;
     }
+});
+ta('guard: 长回执统一截断（所有工具出口）', async () => {
+    const wrapped = guardToolExecute('fc-long', async () => ({ text: 'x'.repeat(20000) }));
+    const value = await wrapped({}, {});
+    assert.ok(value.text.length < 20000);
+    assert.ok(value.text.includes('回执已截断'));
 });
 for (const [name, fn] of asyncQueue) {
     try {

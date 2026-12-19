@@ -14,7 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rpcCall, findPython } from '../lib/rpc.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, activate3DViewScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript } from '../lib/scripts.js';
+import { createToolSpecs } from '../lib/tool-specs.js';
 
 const NL = String.fromCharCode(10);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -52,6 +53,19 @@ const finish = () => {
 const die = (why) => {
     failures.push('致命: ' + why);
     finish();
+};
+
+// v2.0.0：工具面直调（createToolSpecs + execute），用于端到端交付包验收段——不再绕过工具包装层。
+const e2eToolSpecs = createToolSpecs({ get: () => undefined }, {});
+const e2eTool = (name) => {
+    const hit = e2eToolSpecs.find((s) => s.spec.name === name);
+    if (!hit)
+        throw new Error('工具面缺少 ' + name);
+    return hit.spec;
+};
+const runTool = async (name, args) => {
+    const r = await e2eTool(name).execute(args, {});
+    return r && typeof r.text === 'string' ? r.text : '';
 };
 
 say('python', findPython());
@@ -284,12 +298,21 @@ const rlSetup = await rpcCall('execute_code', [
 ], { timeoutMs: 30000 });
 const rlSetupTxt = execTextOf(rlSetup);
 expect('reload.setup', rlSetup.ok && /RL_SETUP_OK True/.test(rlSetupTxt), rlSetupTxt.slice(0, 150));
-const rl = await rpcCall('reload_document', ['fc_reload_probe'], { timeoutMs: 30000 });
-const rlRes = resOf(rl);
-say('reload', rl.ok ? { document_name: rlRes.document_name } : rl);
-expect('reload.ok', rl.ok && rlRes.success === true, rl.ok ? String(rlRes.error ?? '') : String(rl.error));
-expect('reload.name', rl.ok && typeof rlRes.document_name === 'string' && rlRes.document_name.length > 0,
-    'document_name=' + String(rlRes.document_name));
+const rlText = await runTool('fc_reload_document', { doc_name: 'fc_reload_probe' });
+say('reload', rlText.slice(0, 240));
+expect('reload.ok', rlText.includes('✓ 已重载'), rlText.slice(0, 220));
+expect('reload.name', rlText.includes('fc_reload_probe'), rlText.slice(0, 220));
+expect('reload.safety', rlText.includes('安全快照（重载前）:') && rlText.includes('_pre_reload_'), rlText.slice(0, 240));
+
+// 9f-2) 未存盘文档：安全快照失败 → 中止重载，不关闭文档
+const rlUnsavedSetup = await rpcCall('execute_code', ['import FreeCAD\nd = FreeCAD.newDocument("fc_reload_unsaved")\nprint("RL_UNSAVED_READY", d.Name)'], { timeoutMs: 15000 });
+say('reload_unsaved_setup', execTextOf(rlUnsavedSetup).slice(0, 100));
+const rlUnsavedText = await runTool('fc_reload_document', { doc_name: 'fc_reload_unsaved' });
+say('reload_unsaved', rlUnsavedText.slice(0, 200));
+expect('reload.unsaved_aborts', rlUnsavedText.includes('已中止重载') && rlUnsavedText.includes('未存盘'), rlUnsavedText.slice(0, 240));
+const rlUnsavedCheck = await rpcCall('execute_code', ['import FreeCAD\nprint("RL_UNSAVED_STILL_OPEN", FreeCAD.getDocument("fc_reload_unsaved") is not None)'], { timeoutMs: 15000 });
+expect('reload.unsaved_not_closed', /RL_UNSAVED_STILL_OPEN True/.test(execTextOf(rlUnsavedCheck)), execTextOf(rlUnsavedCheck).slice(0, 160));
+await rpcCall('execute_code', ['import FreeCAD\nFreeCAD.closeDocument("fc_reload_unsaved")\nprint("RL_UNSAVED_CLOSED")'], { timeoutMs: 15000 });
 // 清理：关 fc_reload_probe（重载后文档名按文件干命名，前缀匹配关闭）
 await rpcCall('execute_code', ['import FreeCAD\nfor n in list(FreeCAD.listDocuments()):\n    if n.startswith("fc_reload_probe"): FreeCAD.closeDocument(n)'], { timeoutMs: 15000 });
 
@@ -354,166 +377,6 @@ expect('comment.delete', cmDelete.ok && resOf(cmDelete).success === true,
 const cmList4 = await rpcCall('list_spatial_comments', [docName, { include_resolved: true }], { timeoutMs: 15000 });
 const stillThere = Array.isArray(resOf(cmList4).comments) && resOf(cmList4).comments.some((c) => c.id === cmPointId);
 expect('comment.delete_removes', cmList4.ok && !stillThere, '删除后注释仍在列表里');
-
-// 9h) TechDraw 工程图导出：单前视图 PDF + 双视图 SVG → 回执可解析 + 文件落盘 bytes>0
-//     会在 fc_plugin_test 里新增 Page/Template/View 对象（TechDraw 图纸本就存在于文档中）。
-const tdParse = (txt) => {
-    const i = txt.indexOf('FC_TECHDRAW_JSON');
-    if (i < 0) return null;
-    try { return JSON.parse(txt.slice(i + 'FC_TECHDRAW_JSON'.length).split(NL)[0]); } catch { return null; }
-};
-const tdPdfPy = techDrawScript({ docName, objNames: ['Box203040'], views: ['front'], scale: null, fmt: 'pdf', outPath: path.join(outDir, 'fc_td_e2e.pdf'), baseDir: '', templateName: null });
-const tdPdf = await rpcCall('execute_code', [tdPdfPy, null, false], { timeoutMs: 90000 });
-const tdPdfTxt = execTextOf(tdPdf);
-const tdPdfInfo = tdParse(tdPdfTxt);
-say('techdraw_pdf', tdPdfInfo ? { bytes: tdPdfInfo.bytes, page: tdPdfInfo.page } : tdPdfTxt.slice(0, 200));
-expect('techdraw.pdf.exec', tdPdf.ok && resOf(tdPdf).success === true, tdPdf.ok ? '' : String(tdPdf.error));
-expect('techdraw.pdf.receipt', tdPdfInfo !== null, '没有 FC_TECHDRAW_JSON: ' + tdPdfTxt.slice(0, 200));
-if (tdPdfInfo) {
-    expect('techdraw.pdf.bytes', Number(tdPdfInfo.bytes) > 0, 'bytes=' + String(tdPdfInfo.bytes));
-    let onDisk = false;
-    try { onDisk = fs.statSync(String(tdPdfInfo.path)).size > 0; } catch { /* 断言会抓到 */ }
-    expect('techdraw.pdf.file', onDisk, '文件不在盘上或为空: ' + String(tdPdfInfo.path));
-}
-const tdSvgPy = techDrawScript({ docName, objNames: ['Box203040'], views: ['front', 'top'], scale: null, fmt: 'svg', outPath: path.join(outDir, 'fc_td_e2e.svg'), baseDir: '', templateName: null, title: 'E2EPart' });
-const tdSvg = await rpcCall('execute_code', [tdSvgPy, null, false], { timeoutMs: 90000 });
-const tdSvgTxt = execTextOf(tdSvg);
-const tdSvgInfo = tdParse(tdSvgTxt);
-say('techdraw_svg', tdSvgInfo ? { bytes: tdSvgInfo.bytes, views: Array.isArray(tdSvgInfo.views) ? tdSvgInfo.views.length : '?' } : tdSvgTxt.slice(0, 200));
-expect('techdraw.svg.receipt', tdSvgInfo !== null, '没有 FC_TECHDRAW_JSON: ' + tdSvgTxt.slice(0, 200));
-if (tdSvgInfo) {
-    expect('techdraw.svg.bytes', Number(tdSvgInfo.bytes) > 0, 'bytes=' + String(tdSvgInfo.bytes));
-    expect('techdraw.svg.views', Array.isArray(tdSvgInfo.views) && tdSvgInfo.views.length === 2, 'views=' + JSON.stringify(tdSvgInfo.views));
-    let onDisk = false;
-    try { onDisk = fs.statSync(String(tdSvgInfo.path)).size > 0; } catch { /* 断言会抓到 */ }
-    expect('techdraw.svg.file', onDisk, '文件不在盘上或为空: ' + String(tdSvgInfo.path));
-    // 标题栏回填：图名 E2EPart 应出现在 SVG 里（ISO 模板 + EditableTexts 赋值）
-    let svgTxt = '';
-    try { svgTxt = fs.readFileSync(String(tdSvgInfo.path), 'utf8'); } catch { /* 断言会抓到 */ }
-    expect('techdraw.svg.title', svgTxt.includes('E2EPart'), 'SVG 里没有回填的图名 E2EPart');
-}
-
-// 9h-2) v0.10.1：TechDraw 导出后活动子窗口应自动切回 3D 视图 → 截图恢复（不再 RPC 返回空）
-const shotAfterTd = await rpcCall('get_active_screenshot', ['Isometric', 480, 270, null, docName], { timeoutMs: 60000 });
-const b64AfterTd = shotAfterTd.ok && typeof shotAfterTd.result === 'string' ? shotAfterTd.result.length : 0;
-say('screenshot_after_techdraw', shotAfterTd.ok ? { b64len: b64AfterTd } : shotAfterTd);
-expect('techdraw.restores_3d_view', b64AfterTd > 100,
-    'b64len=' + String(b64AfterTd) + '（TechDraw 页仍占活动子窗口？）');
-
-// 9h-3) v0.10.1：活动子窗口是图纸页时截图空 → activate3DViewScript 切回 3D → 截图恢复
-const tdPage = tdSvgInfo ? String(tdSvgInfo.page) : (tdPdfInfo ? String(tdPdfInfo.page) : '');
-if (tdPage) {
-    const reopen = await rpcCall('execute_code', [
-        'import FreeCAD, FreeCADGui',
-        'vp = FreeCADGui.ActiveDocument.getObject(' + JSON.stringify(tdPage) + ')',
-        'vp.doubleClicked()',
-        'FreeCADGui.updateGui()',
-        'print("PAGE_ACTIVE", type(FreeCADGui.activeView()).__name__)',
-    ].join(NL), { timeoutMs: 30000 });
-    const reopenTxt = execTextOf(reopen);
-    say('page_active', reopenTxt.slice(0, 200));
-    expect('page_active.doubleclicked', /PAGE_ACTIVE\s+MDIViewPagePy/.test(reopenTxt), reopenTxt.slice(0, 200));
-    const shotEmpty = await rpcCall('get_active_screenshot', ['Isometric', 480, 270, null, docName], { timeoutMs: 60000 });
-    expect('page_active.screenshot_empty', shotEmpty.ok && !shotEmpty.result,
-        shotEmpty.ok ? 'b64len=' + String(shotEmpty.result ? shotEmpty.result.length : 0) : String(shotEmpty.error));
-    const healR = await rpcCall('execute_code', [activate3DViewScript(), null, false], { timeoutMs: 30000 });
-    const healTxt = execTextOf(healR);
-    say('activate3d', healTxt.slice(0, 200));
-    expect('activate3d.ok', healR.ok && healTxt.includes('FC_ACTIVATE3D_JSON') && healTxt.includes('"ok": true'),
-        healTxt.slice(0, 200));
-    const shotHealed = await rpcCall('get_active_screenshot', ['Isometric', 480, 270, null, docName], { timeoutMs: 60000 });
-    const b64Healed = shotHealed.ok && typeof shotHealed.result === 'string' ? shotHealed.result.length : 0;
-    say('screenshot_after_activate3d', shotHealed.ok ? { b64len: b64Healed } : shotHealed);
-    expect('activate3d.screenshot_restored', b64Healed > 100, 'b64len=' + String(b64Healed));
-}
-
-// 9h-4) v0.11.0：TechDraw 尺寸标注 —— 给 tdSvg 的 front 视图加 DistanceX（Vertex0→Vertex2）= 20，
-//       再用 fc_techdraw_export 的 page 参数复导出，SVG 文本里应出现尺寸文字 "20"。
-if (tdSvgInfo && Array.isArray(tdSvgInfo.views) && tdSvgInfo.views.length > 0) {
-    const dimPy = techDrawDimensionScript({
-        docName,
-        pageName: String(tdSvgInfo.page),
-        viewName: String(tdSvgInfo.views[0]),
-        type: 'DistanceX',
-        refs: ['Vertex0', 'Vertex2'],
-        label: 'E2EDimX',
-    });
-    const dimR = await rpcCall('execute_code', [dimPy, null, false], { timeoutMs: 60000 });
-    const dimTxt = execTextOf(dimR);
-    const dimJ = dimTxt.indexOf('FC_DIM_JSON');
-    let dimInfo = null;
-    if (dimJ >= 0) {
-        try { dimInfo = JSON.parse(dimTxt.slice(dimJ + 'FC_DIM_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
-    }
-    say('dimension', dimInfo ? { name: dimInfo.name, type: dimInfo.type, value: dimInfo.value } : dimTxt.slice(0, 200));
-    expect('dim.receipt', dimInfo !== null, '没有 FC_DIM_JSON: ' + dimTxt.slice(0, 200));
-    if (dimInfo) {
-        expect('dim.value', Math.abs(Number(dimInfo.value) - 20) < 0.01, 'value=' + String(dimInfo.value));
-        expect('dim.type', dimInfo.type === 'DistanceX', 'type=' + String(dimInfo.type));
-        expect('dim.text', String(dimInfo.text).includes('20'), 'text=' + String(dimInfo.text));
-        expect('dim.position', Number.isFinite(Number(dimInfo.x)) && Number.isFinite(Number(dimInfo.y)),
-            'x=' + String(dimInfo.x) + ' y=' + String(dimInfo.y));
-    }
-    // 复导出已有页面（page 参数）：不再新建页面，尺寸文字应进 SVG
-    const dimSvgPath = path.join(outDir, 'fc_td_dim_e2e.svg');
-    const reExp = await rpcCall('execute_code', [techDrawScript({
-        docName, pageName: String(tdSvgInfo.page), fmt: 'svg', outPath: dimSvgPath, baseDir: '',
-    }), null, false], { timeoutMs: 90000 });
-    const reTxt = execTextOf(reExp);
-    const reJ = reTxt.indexOf('FC_TECHDRAW_JSON');
-    let reInfo = null;
-    if (reJ >= 0) {
-        try { reInfo = JSON.parse(reTxt.slice(reJ + 'FC_TECHDRAW_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
-    }
-    say('techdraw_reexport', reInfo ? { page: reInfo.page, bytes: reInfo.bytes } : reTxt.slice(0, 200));
-    expect('dim.reexport.receipt', reInfo !== null, '没有 FC_TECHDRAW_JSON: ' + reTxt.slice(0, 200));
-    if (reInfo) {
-        expect('dim.reexport.same_page', reInfo.page === String(tdSvgInfo.page), 'page=' + String(reInfo.page));
-        let dimSvgTxt = '';
-        try { dimSvgTxt = fs.readFileSync(dimSvgPath, 'utf8'); } catch { /* 断言会抓到 */ }
-        const texts = [...dimSvgTxt.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
-        say('dim_svg_texts', texts);
-        expect('dim.reexport.svg_text', texts.includes('20'), 'texts=' + JSON.stringify(texts));
-    }
-}
-
-// 9i) v0.12.0：DXF 导出（spike 结论：TechDrawGui 无 DXF；Import.writeDXFShape 可用）——
-//      3D：导出 Box203040 的 Shape；2D：导出 tdSvg front 视图的可见边。
-const dxfPath = path.join(outDir, 'fc_dxf_e2e.dxf');
-const dxfR = await rpcCall('execute_code', [dxfExportScript({ docName, objNames: ['Box203040'], outPath: dxfPath }), null, false], { timeoutMs: 60000 });
-const dxfTxt = execTextOf(dxfR);
-const dxfJ = dxfTxt.indexOf('FC_DXF_JSON');
-let dxfInfo = null;
-if (dxfJ >= 0) {
-    try { dxfInfo = JSON.parse(dxfTxt.slice(dxfJ + 'FC_DXF_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
-}
-say('dxf', dxfInfo ? { path: dxfInfo.path, bytes: dxfInfo.bytes, lines: dxfInfo.lines } : dxfTxt.slice(0, 200));
-expect('dxf.receipt', dxfInfo !== null, '没有 FC_DXF_JSON: ' + dxfTxt.slice(0, 200));
-if (dxfInfo) {
-    expect('dxf.bytes', Number(dxfInfo.bytes) > 0, 'bytes=' + String(dxfInfo.bytes));
-    expect('dxf.entities', dxfInfo.has_entities === true, 'has_entities=' + String(dxfInfo.has_entities));
-    expect('dxf.lines', Number(dxfInfo.lines) > 0, 'lines=' + String(dxfInfo.lines));
-    let dxfTxtOnDisk = '';
-    try { dxfTxtOnDisk = fs.readFileSync(dxfPath, 'utf8'); } catch { /* 断言会抓到 */ }
-    expect('dxf.file', dxfTxtOnDisk.includes('ENTITIES') && dxfTxtOnDisk.includes('LINE'), 'DXF 文件不在盘上或缺 ENTITIES/LINE');
-}
-// 2D：TechDraw 视图的可见边 → DXF
-if (tdSvgInfo && Array.isArray(tdSvgInfo.views) && tdSvgInfo.views.length > 0) {
-    const dxf2Path = path.join(outDir, 'fc_dxf_e2e_2d.dxf');
-    const dxf2R = await rpcCall('execute_code', [dxfExportScript({ docName, viewName: String(tdSvgInfo.views[0]), outPath: dxf2Path }), null, false], { timeoutMs: 60000 });
-    const dxf2Txt = execTextOf(dxf2R);
-    const dxf2J = dxf2Txt.indexOf('FC_DXF_JSON');
-    let dxf2Info = null;
-    if (dxf2J >= 0) {
-        try { dxf2Info = JSON.parse(dxf2Txt.slice(dxf2J + 'FC_DXF_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
-    }
-    say('dxf_2d', dxf2Info ? { bytes: dxf2Info.bytes, lines: dxf2Info.lines, view: dxf2Info.view } : dxf2Txt.slice(0, 200));
-    expect('dxf.view.receipt', dxf2Info !== null, '没有 FC_DXF_JSON: ' + dxf2Txt.slice(0, 200));
-    if (dxf2Info) {
-        expect('dxf.view.bytes', Number(dxf2Info.bytes) > 0, 'bytes=' + String(dxf2Info.bytes));
-        expect('dxf.view.lines', Number(dxf2Info.lines) > 0, 'lines=' + String(dxf2Info.lines));
-    }
-}
 
 // 9j) v0.13.0：网格体检 + 修复 —— 造坏网格（删一面）→ fc_audit_mesh FAIL → fc_mesh_repair → PASS
 const badMeshPy = [
@@ -879,201 +742,391 @@ say('pd_rollback', pdRollTxt.slice(0, 160));
 const pdRollM = pdRollTxt.match(/PD_ROLLBACK\s+([\d.]+)\s+\[(.*?)\]/);
 expect('pd.rollback.no_residue', pdRollM !== null && pdRollM[2].trim() === '', '残留特征: ' + (pdRollM ? pdRollM[2] : pdRollTxt.slice(0, 120)));
 
-// 清理 PdBody（保留 Box203040 给快照 / 恢复）
-const pdClean = await rpcCall('execute_code', ['import FreeCAD\nd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')\nb = d.getObject(' + JSON.stringify(pdBodyName) + ')\nif b: d.removeObject(b.Name)\nd.recompute()\nprint("PD_CLEANED", d.getObject(' + JSON.stringify(pdBodyName) + ') is None)'], { timeoutMs: 20000 });
-say('pd_cleanup', execTextOf(pdClean).slice(0, 120));
+// 清理 PdBody 及其子对象（removeObject(Body) 不会带走 Group 里的草图/特征——v2.0.0 实测）
+const pdCleanPy = [
+    'import FreeCAD',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'for n in ["E2EPdBody", "PdRect", "PdHole", "PdOpen", "Pad", "Pocket", "Fillet"]:',
+    '    o = d.getObject(n)',
+    '    if o is not None:',
+    '        try: d.removeObject(n)',
+    '        except Exception: pass',
+    'd.recompute()',
+    'left = [o.Name for o in d.Objects if o.Name in ("E2EPdBody", "PdRect", "PdHole", "PdOpen", "Pad", "Pocket", "Fillet")]',
+    'print("PD_CLEANED", left)',
+].join(NL);
+const pdClean = await rpcCall('execute_code', [pdCleanPy, null, false], { timeoutMs: 30000 });
+const pdCleanTxt = execTextOf(pdClean);
+say('pd_cleanup', pdCleanTxt.slice(0, 140));
+expect('pd.cleanup', /PD_CLEANED \[\]/.test(pdCleanTxt), pdCleanTxt.slice(0, 200));
 
-// 12) v1.0：端到端交付包验收（法兰盘）——ROADMAP §一 的 5 条判据一条 e2e 跑通：
-//     ① 参数化建模（Spreadsheet 驱动 PartDesign：外圆 Pad + 内孔 / 螺栓孔 Pocket + PolarPattern）
-//     ② 改参数（outer_d 80→100）→ 重算 → 体积断言（解析值）
-//     ③ 质量门：fc_audit solid-ok + 网格体检 PASS
-//     ④ 工程图：TechDraw PDF（front+top + DistanceX/DistanceY 尺寸标注 + 标题栏）
-//     ⑤ 制造文件：STEP + DXF + STL 三件套（path / bytes / md5）
+// 9m-2) v2.0.0：pattern 间距语义 + chamfer 真实调用
+//     Plate 60×10×10，孔 Ø4 在 (30,5)；pattern spacing=20 / occurrences=3 → 副本在 x=30,50,70。
+//     x=70 的副本落在板外是 no-op（valid、体积不变）→ 只切 2 个孔：6000 − 2·π·2²·10 = 5748.6726。
+//     若 spacing 被误当成 Extent 总跨度（Length=20 → 实际 pitch=10）→ 孔在 30,40,50 → 3 个孔 → 5623.0089（会被抓到）。
+const pdPatBody = 'E2EPdPattern';
+const pdPatSketchPy = [
+    'import FreeCAD, Part, Sketcher',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'b = d.addObject("PartDesign::Body", ' + JSON.stringify(pdPatBody) + ')',
+    'sk = d.addObject("Sketcher::SketchObject", "PdPatSk")',
+    'b.addObject(sk)',
+    'for a, bb in [((0,0),(60,0)),((60,0),(60,10)),((60,10),(0,10)),((0,10),(0,0))]:',
+    '    sk.addGeometry(Part.LineSegment(FreeCAD.Vector(a[0],a[1],0), FreeCAD.Vector(bb[0],bb[1],0)), False)',
+    'for i in range(4):',
+    '    sk.addConstraint(Sketcher.Constraint("Coincident", i, 2, (i+1)%4, 1))',
+    'sk.addConstraint(Sketcher.Constraint("Coincident", 0, 1, -1, 1))',
+    'sk.addConstraint(Sketcher.Constraint("DistanceX", 0, 2, 60.0))',
+    'sk.addConstraint(Sketcher.Constraint("DistanceY", 1, 2, 10.0))',
+    'sk2 = d.addObject("Sketcher::SketchObject", "PdPatHole")',
+    'b.addObject(sk2)',
+    'sk2.addGeometry(Part.Circle(FreeCAD.Vector(30,5,0), FreeCAD.Vector(0,0,1), 2), False)',
+    'sk2.addConstraint(Sketcher.Constraint("Radius", 0, 2.0))',
+    'sk2.addConstraint(Sketcher.Constraint("DistanceX", 0, 3, 30.0))',
+    'sk2.addConstraint(Sketcher.Constraint("DistanceY", 0, 3, 5.0))',
+    'd.recompute()',
+    'print("PD_PAT_SKETCH_READY", sk.solve(), sk2.solve())',
+].join(NL);
+const pdPatSketchR = await rpcCall('execute_code', [pdPatSketchPy, null, false], { timeoutMs: 60000 });
+const pdPatSketchTxt = execTextOf(pdPatSketchR);
+say('pd_pattern_sketch', pdPatSketchTxt.slice(0, 120));
+expect('pd.pattern.sketch', /PD_PAT_SKETCH_READY 0 0/.test(pdPatSketchTxt), pdPatSketchTxt.slice(0, 200));
+
+const pdPatPad = parsePd(await runPd({ action: 'add_feature', docName, bodyName: pdPatBody, feature: 'pad', featureName: 'PdPatPad', profile: 'PdPatSk', length: 10 }));
+say('pd_pattern_pad', pdPatPad ? { valid: pdPatPad.valid, volume: pdPatPad.volume } : 'null');
+expect('pd.pattern.pad', pdPatPad !== null && pdPatPad.valid === true && Math.abs(Number(pdPatPad.volume) - 6000) < 0.01, JSON.stringify(pdPatPad).slice(0, 200));
+
+const pdPatPocket = parsePd(await runPd({ action: 'add_feature', docName, bodyName: pdPatBody, feature: 'pocket', featureName: 'PdPatHoleCut', profile: 'PdPatHole', type: 'ThroughAll', reversed: true }));
+say('pd_pattern_pocket', pdPatPocket ? { valid: pdPatPocket.valid, volume: pdPatPocket.volume } : 'null');
+expect('pd.pattern.pocket', pdPatPocket !== null && pdPatPocket.valid === true && Math.abs(Number(pdPatPocket.volume) - (6000 - Math.PI * 4 * 10)) < 0.01, JSON.stringify(pdPatPocket).slice(0, 200));
+
+const pdPatPattern = parsePd(await runPd({ action: 'add_feature', docName, bodyName: pdPatBody, feature: 'pattern', featureName: 'PdPatLinear', originals: ['PdPatHoleCut'], spacing: 20, occurrences: 3 }));
+say('pd_pattern', pdPatPattern ? { valid: pdPatPattern.valid, volume: pdPatPattern.volume, feature: pdPatPattern.feature } : 'null');
+const pdPatExpected = 6000 - 2 * Math.PI * 4 * 10;
+expect('pd.pattern.receipt', pdPatPattern !== null && pdPatPattern.valid === true && pdPatPattern.feature_type === 'PartDesign::LinearPattern', JSON.stringify(pdPatPattern).slice(0, 200));
+if (pdPatPattern)
+    expect('pd.pattern.spacing_semantics', Math.abs(Number(pdPatPattern.volume) - pdPatExpected) < 0.01, 'volume=' + String(pdPatPattern.volume) + ' expected=' + String(pdPatExpected) + '（spacing 被当成总跨度？）');
+// 直接读 pattern 的 Spacings，锁住「相邻间距」语义
+const pdPatPropsPy = [
+    'import FreeCAD',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'p = d.getObject("PdPatLinear")',
+    'print("PD_PATTERN_PROPS", [round(float(v), 3) for v in p.Spacings])',
+].join(NL);
+const pdPatPropsTxt = execTextOf(await rpcCall('execute_code', [pdPatPropsPy, null, false], { timeoutMs: 30000 }));
+say('pd_pattern_props', pdPatPropsTxt.slice(0, 140));
+expect('pd.pattern.spacings', /PD_PATTERN_PROPS \[20\.0, 20\.0\]/.test(pdPatPropsTxt), pdPatPropsTxt.slice(0, 200));
+
+// chamfer 真实调用：20×10×10 板 → UseAllEdges size=1 → valid、体积变小
+const pdChBody = 'E2EPdChamfer';
+const pdChSketchPy = [
+    'import FreeCAD, Part, Sketcher',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'b = d.addObject("PartDesign::Body", ' + JSON.stringify(pdChBody) + ')',
+    'sk = d.addObject("Sketcher::SketchObject", "PdChSk")',
+    'b.addObject(sk)',
+    'for a, bb in [((0,0),(20,0)),((20,0),(20,10)),((20,10),(0,10)),((0,10),(0,0))]:',
+    '    sk.addGeometry(Part.LineSegment(FreeCAD.Vector(a[0],a[1],0), FreeCAD.Vector(bb[0],bb[1],0)), False)',
+    'for i in range(4):',
+    '    sk.addConstraint(Sketcher.Constraint("Coincident", i, 2, (i+1)%4, 1))',
+    'sk.addConstraint(Sketcher.Constraint("Coincident", 0, 1, -1, 1))',
+    'sk.addConstraint(Sketcher.Constraint("DistanceX", 0, 2, 20.0))',
+    'sk.addConstraint(Sketcher.Constraint("DistanceY", 1, 2, 10.0))',
+    'd.recompute()',
+    'print("PD_CH_SKETCH_READY", sk.solve())',
+].join(NL);
+const pdChSketchTxt = execTextOf(await rpcCall('execute_code', [pdChSketchPy, null, false], { timeoutMs: 60000 }));
+say('pd_chamfer_sketch', pdChSketchTxt.slice(0, 120));
+expect('pd.chamfer.sketch', /PD_CH_SKETCH_READY 0/.test(pdChSketchTxt), pdChSketchTxt.slice(0, 200));
+const pdChPad = parsePd(await runPd({ action: 'add_feature', docName, bodyName: pdChBody, feature: 'pad', featureName: 'PdChPad', profile: 'PdChSk', length: 10 }));
+say('pd_chamfer_pad', pdChPad ? { valid: pdChPad.valid, volume: pdChPad.volume } : 'null');
+expect('pd.chamfer.pad', pdChPad !== null && pdChPad.valid === true && Math.abs(Number(pdChPad.volume) - 2000) < 0.01, JSON.stringify(pdChPad).slice(0, 200));
+const pdChamfer = parsePd(await runPd({ action: 'add_feature', docName, bodyName: pdChBody, feature: 'chamfer', featureName: 'PdChamfer', size: 1 }));
+say('pd_chamfer', pdChamfer ? { valid: pdChamfer.valid, volume: pdChamfer.volume, feature: pdChamfer.feature } : 'null');
+expect('pd.chamfer.receipt', pdChamfer !== null && pdChamfer.valid === true && pdChamfer.feature_type === 'PartDesign::Chamfer', JSON.stringify(pdChamfer).slice(0, 200));
+if (pdChamfer)
+    expect('pd.chamfer.volume', pdChamfer.volume !== null && Number(pdChamfer.volume) < 2000 && Number(pdChamfer.volume) > 1800, 'chamfer volume=' + String(pdChamfer.volume));
+
+// 清理 pattern / chamfer 的 Body 及子对象
+const pdExtraCleanPy = [
+    'import FreeCAD',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'for n in ["E2EPdPattern", "E2EPdChamfer", "PdPatSk", "PdPatHole", "PdPatPad", "PdPatHoleCut", "PdPatLinear", "PdChSk", "PdChPad", "PdChamfer"]:',
+    '    o = d.getObject(n)',
+    '    if o is not None:',
+    '        try: d.removeObject(n)',
+    '        except Exception: pass',
+    'd.recompute()',
+    'left = [o.Name for o in d.Objects if o.Name in ("E2EPdPattern", "E2EPdChamfer", "PdPatSk", "PdPatHole", "PdPatPad", "PdPatHoleCut", "PdPatLinear", "PdChSk", "PdChPad", "PdChamfer")]',
+    'print("PD_EXTRA_CLEANED", left)',
+].join(NL);
+const pdExtraCleanTxt = execTextOf(await rpcCall('execute_code', [pdExtraCleanPy, null, false], { timeoutMs: 30000 }));
+say('pd_extra_cleanup', pdExtraCleanTxt.slice(0, 140));
+expect('pd.extra_cleanup', /PD_EXTRA_CLEANED \[\]/.test(pdExtraCleanTxt), pdExtraCleanTxt.slice(0, 200));
+
+// 12) v1.0 → v2.0：端到端交付包验收（法兰盘）——走工具包装层（createToolSpecs + execute）：
+//     ① 参数化建模：fc_spreadsheet 建参数表 → fc_sketch 约束草图 → fc_partdesign Pad/Pocket → fc_rt_do 圆周阵列
+//     ② 改参数（outer_d 80→100）→ 重算 → 体积断言（解析值）→ 改回 80
+//     ③ 质量门：fc_audit Body solid-ok + fc_audit_mesh PASS
+//     ④ 制造文件：fc_export STEP + STL 两件套（path / bytes / md5）
 const flangeName = 'E2EFlange';
 const flangeSheetName = 'FlangeParams';
-const flangeBuildPy = [
-    'import FreeCAD, Part, Sketcher, math',
+const flangeSketchOuter = 'FlOuter';
+const flangeSketchBore = 'FlBore';
+const flangeSketchBolt = 'FlBolt';
+
+// 清理上次失败残留（按依赖顺序：pattern / pocket / pad / sketch / sheet / body）
+const flCleanupPy = [
+    'import FreeCAD',
     'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
-    'sheet = d.addObject("Spreadsheet::Sheet", ' + JSON.stringify(flangeSheetName) + ')',
-    'sheet.set("A1", "80"); sheet.setAlias("A1", "outer_d")',
-    'sheet.set("B1", "10"); sheet.setAlias("B1", "thickness")',
-    'sheet.set("C1", "20"); sheet.setAlias("C1", "bore_d")',
-    'sheet.set("D1", "60"); sheet.setAlias("D1", "pcd")',
-    'sheet.set("E1", "6"); sheet.setAlias("E1", "bolt_d")',
+    'for n in ["FlBoltPattern", "FlBoltCut", "FlBoreCut", "FlPad", "FlBolt", "FlBore", "FlOuter", "FlangeParams", "E2EFlange"]:',
+    '    o = d.getObject(n)',
+    '    if o is not None:',
+    '        try: d.removeObject(n)',
+    '        except Exception: pass',
     'd.recompute()',
-    'body = d.addObject("PartDesign::Body", ' + JSON.stringify(flangeName) + ')',
-    'sk = d.addObject("Sketcher::SketchObject", "FlOuter")',
-    'body.addObject(sk)',
-    'sk.addGeometry(Part.Circle(FreeCAD.Vector(0,0,0), FreeCAD.Vector(0,0,1), 40), False)',
-    'sk.addConstraint(Sketcher.Constraint("Radius", 0, 40.0))',
-    'sk.addConstraint(Sketcher.Constraint("Coincident", 0, 3, -1, 1))',
-    'sk.setExpression("Constraints[0]", "FlangeParams.outer_d / 2")',
-    'pad = d.addObject("PartDesign::Pad", "FlPad")',
-    'pad.Profile = sk',
-    'pad.setExpression("Length", "FlangeParams.thickness")',
-    'body.addObject(pad)',
+    'print("FLANGE_PRECLEAN", d.getObject("E2EFlange") is None)',
+].join(NL);
+say('flange_preclean', execTextOf(await rpcCall('execute_code', [flCleanupPy, null, false], { timeoutMs: 30000 })).slice(0, 120));
+
+// ①-1 参数表：fc_spreadsheet create + set（cells + alias）
+const flSheetCreate = await runTool('fc_spreadsheet', { action: 'create', doc_name: docName, sheet: flangeSheetName });
+say('flange_sheet_create', flSheetCreate.slice(0, 120));
+expect('flange.sheet_create', flSheetCreate.includes('✓ fc_spreadsheet') && flSheetCreate.includes('created'), flSheetCreate.slice(0, 200));
+const flSheetSet = await runTool('fc_spreadsheet', {
+    action: 'set', doc_name: docName, sheet: flangeSheetName,
+    cells: [
+        { cell: 'A1', value: '80', alias: 'outer_d' },
+        { cell: 'B1', value: '10', alias: 'thickness' },
+        { cell: 'C1', value: '20', alias: 'bore_d' },
+        { cell: 'D1', value: '60', alias: 'pcd' },
+        { cell: 'E1', value: '6', alias: 'bolt_d' },
+    ],
+});
+say('flange_sheet_set', flSheetSet.slice(0, 160));
+expect('flange.sheet_set', flSheetSet.includes('✓ fc_spreadsheet') && flSheetSet.includes('A1') && flSheetSet.includes('E1'), flSheetSet.slice(0, 200));
+
+// ①-2 Body：fc_partdesign create_body
+const flBodyText = await runTool('fc_partdesign', { action: 'create_body', doc_name: docName, body: flangeName });
+say('flange_body', flBodyText.slice(0, 160));
+expect('flange.body', flBodyText.includes('○ fc_partdesign') && flBodyText.includes('created') && flBodyText.includes('空 Body') && flBodyText.includes(flangeName), flBodyText.slice(0, 200));
+
+// ①-3 外圆草图：fc_sketch create → 挂到 Body（fc_rt_do 小步骤）→ fc_sketch add → bind 半径
+const flSkOuterCreate = await runTool('fc_sketch', { action: 'create', doc_name: docName, sketch: flangeSketchOuter });
+say('flange_sketch_outer_create', flSkOuterCreate.slice(0, 160));
+expect('flange.sketch_outer_create', flSkOuterCreate.includes('✓ fc_sketch') && flSkOuterCreate.includes(flangeSketchOuter), flSkOuterCreate.slice(0, 200));
+const flAttachOuter = execTextOf(await rpcCall('execute_code', [[
+    'import FreeCAD',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'b = d.getObject(' + JSON.stringify(flangeName) + ')',
+    'sk = d.getObject(' + JSON.stringify(flangeSketchOuter) + ')',
+    'b.addObject(sk)',
     'd.recompute()',
-    'skB = d.addObject("Sketcher::SketchObject", "FlBore")',
-    'body.addObject(skB)',
-    'skB.addGeometry(Part.Circle(FreeCAD.Vector(0,0,0), FreeCAD.Vector(0,0,1), 10), False)',
-    'skB.addConstraint(Sketcher.Constraint("Radius", 0, 10.0))',
-    'skB.addConstraint(Sketcher.Constraint("Coincident", 0, 3, -1, 1))',
-    'skB.setExpression("Constraints[0]", "FlangeParams.bore_d / 2")',
-    'pocB = d.addObject("PartDesign::Pocket", "FlBoreCut")',
-    'pocB.Profile = skB',
-    'pocB.Type = "ThroughAll"',
-    'pocB.Reversed = True',
-    'body.addObject(pocB)',
+    'print("ATTACHED", sk.Name, b.Name)',
+].join(NL), null, false], { timeoutMs: 30000 }));
+say('flange_attach_outer', flAttachOuter.slice(0, 120));
+expect('flange.attach_outer', /ATTACHED\s+FlOuter\s+E2EFlange/.test(flAttachOuter), flAttachOuter.slice(0, 200));
+const flSkOuterAdd = await runTool('fc_sketch', {
+    action: 'add', doc_name: docName, sketch: flangeSketchOuter,
+    geometry: [{ type: 'circle', center: [0, 0], radius: 40 }],
+    constraints: [
+        { type: 'Radius', geo: 0, value: 40 },
+        { type: 'Coincident', a: [0, 3], b: [-1, 1] },
+    ],
+});
+say('flange_sketch_outer_add', flSkOuterAdd.slice(0, 200));
+expect('flange.sketch_outer_add', flSkOuterAdd.includes('全约束') || flSkOuterAdd.includes('solve 0'), flSkOuterAdd.slice(0, 200));
+const flBindOuter = await runTool('fc_spreadsheet', {
+    action: 'bind', doc_name: docName, sheet: flangeSheetName,
+    object: flangeSketchOuter, property: 'Constraints[0]', expression: 'FlangeParams.outer_d / 2',
+});
+say('flange_bind_outer', flBindOuter.slice(0, 160));
+expect('flange.bind_outer', flBindOuter.includes('✓ fc_spreadsheet bind'), flBindOuter.slice(0, 200));
+
+// ①-4 Pad：fc_partdesign add_feature pad → bind Length 到 thickness
+const flPadText = await runTool('fc_partdesign', {
+    action: 'add_feature', doc_name: docName, body: flangeName, feature: 'pad',
+    feature_name: 'FlPad', profile: flangeSketchOuter, length: 10,
+});
+say('flange_pad', flPadText.slice(0, 200));
+expect('flange.pad', flPadText.includes('✓ fc_partdesign') && flPadText.includes('valid true') && flPadText.includes('solid-ok'), flPadText.slice(0, 240));
+const flBindPad = await runTool('fc_spreadsheet', {
+    action: 'bind', doc_name: docName, sheet: flangeSheetName,
+    object: 'FlPad', property: 'Length', expression: 'FlangeParams.thickness',
+});
+say('flange_bind_pad', flBindPad.slice(0, 160));
+expect('flange.bind_pad', flBindPad.includes('✓ fc_spreadsheet bind'), flBindPad.slice(0, 200));
+
+// ①-5 通孔草图 + Pocket：fc_sketch → attach → add → bind → fc_partdesign pocket(ThroughAll, reversed)
+const flSkBoreCreate = await runTool('fc_sketch', { action: 'create', doc_name: docName, sketch: flangeSketchBore });
+expect('flange.sketch_bore_create', flSkBoreCreate.includes('✓ fc_sketch'), flSkBoreCreate.slice(0, 160));
+const flAttachBore = execTextOf(await rpcCall('execute_code', [[
+    'import FreeCAD',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'b = d.getObject(' + JSON.stringify(flangeName) + ')',
+    'b.addObject(d.getObject(' + JSON.stringify(flangeSketchBore) + '))',
     'd.recompute()',
-    'skH = d.addObject("Sketcher::SketchObject", "FlBolt")',
-    'body.addObject(skH)',
-    'skH.addGeometry(Part.Circle(FreeCAD.Vector(30,0,0), FreeCAD.Vector(0,0,1), 3), False)',
-    'skH.addConstraint(Sketcher.Constraint("Radius", 0, 3.0))',
-    'skH.addConstraint(Sketcher.Constraint("DistanceX", 0, 3, 30.0))',
-    'skH.addConstraint(Sketcher.Constraint("DistanceY", 0, 3, 0.0))',
-    'skH.setExpression("Constraints[1]", "FlangeParams.pcd / 2")',
-    'skH.setExpression("Constraints[0]", "FlangeParams.bolt_d / 2")',
-    'pocH = d.addObject("PartDesign::Pocket", "FlBoltCut")',
-    'pocH.Profile = skH',
-    'pocH.Type = "ThroughAll"',
-    'pocH.Reversed = True',
-    'body.addObject(pocH)',
+    'print("ATTACHED_BORE")',
+].join(NL), null, false], { timeoutMs: 30000 }));
+expect('flange.attach_bore', flAttachBore.includes('ATTACHED_BORE'), flAttachBore.slice(0, 160));
+const flSkBoreAdd = await runTool('fc_sketch', {
+    action: 'add', doc_name: docName, sketch: flangeSketchBore,
+    geometry: [{ type: 'circle', center: [0, 0], radius: 10 }],
+    constraints: [
+        { type: 'Radius', geo: 0, value: 10 },
+        { type: 'Coincident', a: [0, 3], b: [-1, 1] },
+    ],
+});
+say('flange_sketch_bore_add', flSkBoreAdd.slice(0, 160));
+expect('flange.sketch_bore_add', flSkBoreAdd.includes('solve 0'), flSkBoreAdd.slice(0, 200));
+const flBindBore = await runTool('fc_spreadsheet', {
+    action: 'bind', doc_name: docName, sheet: flangeSheetName,
+    object: flangeSketchBore, property: 'Constraints[0]', expression: 'FlangeParams.bore_d / 2',
+});
+expect('flange.bind_bore', flBindBore.includes('✓ fc_spreadsheet bind'), flBindBore.slice(0, 200));
+const flBorePocket = await runTool('fc_partdesign', {
+    action: 'add_feature', doc_name: docName, body: flangeName, feature: 'pocket',
+    feature_name: 'FlBoreCut', profile: flangeSketchBore, type: 'ThroughAll', reversed: true,
+});
+say('flange_bore_pocket', flBorePocket.slice(0, 200));
+expect('flange.bore_pocket', flBorePocket.includes('✓ fc_partdesign') && flBorePocket.includes('valid true'), flBorePocket.slice(0, 240));
+
+// ①-6 螺栓孔草图 + Pocket
+const flSkBoltCreate = await runTool('fc_sketch', { action: 'create', doc_name: docName, sketch: flangeSketchBolt });
+expect('flange.sketch_bolt_create', flSkBoltCreate.includes('✓ fc_sketch'), flSkBoltCreate.slice(0, 160));
+const flAttachBolt = execTextOf(await rpcCall('execute_code', [[
+    'import FreeCAD',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'b = d.getObject(' + JSON.stringify(flangeName) + ')',
+    'b.addObject(d.getObject(' + JSON.stringify(flangeSketchBolt) + '))',
     'd.recompute()',
+    'print("ATTACHED_BOLT")',
+].join(NL), null, false], { timeoutMs: 30000 }));
+expect('flange.attach_bolt', flAttachBolt.includes('ATTACHED_BOLT'), flAttachBolt.slice(0, 160));
+const flSkBoltAdd = await runTool('fc_sketch', {
+    action: 'add', doc_name: docName, sketch: flangeSketchBolt,
+    geometry: [{ type: 'circle', center: [30, 0], radius: 3 }],
+    constraints: [
+        { type: 'Radius', geo: 0, value: 3 },
+        { type: 'DistanceX', geo: 0, pos: 3, value: 30 },
+        { type: 'DistanceY', geo: 0, pos: 3, value: 0 },
+    ],
+});
+say('flange_sketch_bolt_add', flSkBoltAdd.slice(0, 160));
+expect('flange.sketch_bolt_add', flSkBoltAdd.includes('solve 0'), flSkBoltAdd.slice(0, 200));
+const flBindBoltR = await runTool('fc_spreadsheet', {
+    action: 'bind', doc_name: docName, sheet: flangeSheetName,
+    object: flangeSketchBolt, property: 'Constraints[0]', expression: 'FlangeParams.bolt_d / 2',
+});
+expect('flange.bind_bolt_radius', flBindBoltR.includes('✓ fc_spreadsheet bind'), flBindBoltR.slice(0, 200));
+const flBindBoltX = await runTool('fc_spreadsheet', {
+    action: 'bind', doc_name: docName, sheet: flangeSheetName,
+    object: flangeSketchBolt, property: 'Constraints[1]', expression: 'FlangeParams.pcd / 2',
+});
+expect('flange.bind_bolt_pcd', flBindBoltX.includes('✓ fc_spreadsheet bind'), flBindBoltX.slice(0, 200));
+const flBoltPocket = await runTool('fc_partdesign', {
+    action: 'add_feature', doc_name: docName, body: flangeName, feature: 'pocket',
+    feature_name: 'FlBoltCut', profile: flangeSketchBolt, type: 'ThroughAll', reversed: true,
+});
+say('flange_bolt_pocket', flBoltPocket.slice(0, 200));
+expect('flange.bolt_pocket', flBoltPocket.includes('✓ fc_partdesign') && flBoltPocket.includes('valid true'), flBoltPocket.slice(0, 240));
+
+// ①-7 圆周阵列：fc_partdesign 只封装 LinearPattern，PolarPattern 走 fc_rt_do（仍是工具层调用）
+const flPolarPy = [
+    'import FreeCAD',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'b = d.getObject(' + JSON.stringify(flangeName) + ')',
+    'skH = d.getObject(' + JSON.stringify(flangeSketchBolt) + ')',
+    'pocH = d.getObject("FlBoltCut")',
     'pp = d.addObject("PartDesign::PolarPattern", "FlBoltPattern")',
     'pp.Originals = [pocH]',
     'pp.Axis = (skH, ["N_Axis"])',
     'pp.Angle = 360',
     'pp.Occurrences = 4',
-    'body.addObject(pp)',
+    'b.addObject(pp)',
     'd.recompute()',
-    'v = body.Shape.Volume',
-    'expected = math.pi * (40**2 - 10**2 - 4*3**2) * 10',
-    'print("FLANGE_READY", body.Shape.isValid(), len(body.Shape.Solids), round(v, 4), round(expected, 4), abs(v - expected) < 0.01)',
+    'v = b.Shape.Volume',
+    'expected = 3.141592653589793 * (40**2 - 10**2 - 4*3**2) * 10',
+    'print("FLANGE_READY", b.Shape.isValid(), len(b.Shape.Solids), round(v, 4), round(expected, 4), abs(v - expected) < 0.01)',
 ].join(NL);
-const flR = await rpcCall('execute_code', [flangeBuildPy, null, false], { timeoutMs: 90000 });
-const flTxt = execTextOf(flR);
-say('flange_build', flTxt.slice(0, 200));
-const flM = flTxt.match(/FLANGE_READY\s+(\S+)\s+(\d+)\s+([\d.]+)\s+([\d.]+)\s+(\S+)/);
-expect('flange.build', flM !== null && flM[1] === 'True' && flM[2] === '1' && flM[5] === 'True',
-    flTxt.slice(0, 200));
+const flReadyTxt = await runTool('fc_rt_do', { code: flPolarPy });
+say('flange_build', flReadyTxt.slice(0, 220));
+const flM = flReadyTxt.match(/FLANGE_READY\s+(\S+)\s+(\d+)\s+([\d.]+)\s+([\d.]+)\s+(\S+)/);
+expect('flange.build', flM !== null && flM[1] === 'True' && flM[2] === '1' && flM[5] === 'True', flReadyTxt.slice(0, 240));
 if (flM) {
-    expect('flange.volume', Math.abs(Number(flM[3]) - Number(flM[4])) < 0.01,
-        'volume=' + flM[3] + ' expected=' + flM[4]);
+    expect('flange.volume', Math.abs(Number(flM[3]) - Number(flM[4])) < 0.01, 'volume=' + flM[3] + ' expected=' + flM[4]);
 }
 
 // ② 改参数：outer_d 80 → 100 → 重算 → 体积 = π·(50²−10²−4·3²)·10
-const flChangePy = [
-    'import FreeCAD, math',
-    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
-    'sheet = d.getObject(' + JSON.stringify(flangeSheetName) + ')',
-    'body = d.getObject(' + JSON.stringify(flangeName) + ')',
-    'sheet.set("A1", "100")',
-    'd.recompute()',
-    'v = body.Shape.Volume',
-    'expected = math.pi * (50**2 - 10**2 - 4*3**2) * 10',
-    'print("FLANGE_CHANGED", body.Shape.isValid(), round(v, 4), round(expected, 4), abs(v - expected) < 0.01)',
-].join(NL);
-const flcR = await rpcCall('execute_code', [flChangePy, null, false], { timeoutMs: 60000 });
-const flcTxt = execTextOf(flcR);
-say('flange_change', flcTxt.slice(0, 160));
-const flcM = flcTxt.match(/FLANGE_CHANGED\s+(\S+)\s+([\d.]+)\s+([\d.]+)\s+(\S+)/);
-expect('flange.change', flcM !== null && flcM[1] === 'True' && flcM[4] === 'True',
-    flcTxt.slice(0, 200));
-if (flcM) {
-    expect('flange.change.volume', Math.abs(Number(flcM[2]) - Number(flcM[3])) < 0.01,
-        'volume=' + flcM[2] + ' expected=' + flcM[3]);
-}
-// 改回 80，后面体检 / 导出用标准尺寸
-await rpcCall('execute_code', ['import FreeCAD\nd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')\nd.getObject(' + JSON.stringify(flangeSheetName) + ').set("A1", "80")\nd.recompute()\nprint("FLANGE_REVERTED")'], { timeoutMs: 30000 });
-
-// ③ 质量门：fc_audit solid-ok（Flange）+ 网格体检 PASS
-const flAuditPy = [
+const flChange = await runTool('fc_spreadsheet', { action: 'set', doc_name: docName, sheet: flangeSheetName, cells: [{ cell: 'A1', value: '100' }] });
+say('flange_change', flChange.slice(0, 160));
+expect('flange.change', flChange.includes('✓ fc_spreadsheet'), flChange.slice(0, 200));
+const flChangedPy = [
     'import FreeCAD',
     'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
     'b = d.getObject(' + JSON.stringify(flangeName) + ')',
-    'sh = b.Shape',
-    'print("FLANGE_AUDIT", sh.isValid(), len(sh.Solids), round(sh.Volume, 3))',
+    'v = b.Shape.Volume',
+    'expected = 3.141592653589793 * (50**2 - 10**2 - 4*3**2) * 10',
+    'print("FLANGE_CHANGED", b.Shape.isValid(), round(v, 4), round(expected, 4), abs(v - expected) < 0.01)',
 ].join(NL);
-const flaR = await rpcCall('execute_code', [flAuditPy, null, false], { timeoutMs: 30000 });
-const flaTxt = execTextOf(flaR);
-say('flange_audit', flaTxt.slice(0, 160));
-const flaM = flaTxt.match(/FLANGE_AUDIT\s+(\S+)\s+(\d+)\s+([\d.]+)/);
-expect('flange.audit.solid_ok', flaM !== null && flaM[1] === 'True' && flaM[2] === '1', flaTxt.slice(0, 160));
-const flMesh = parseMeshAudit(execTextOf(await rpcCall('execute_code', [meshAuditScript({ docName, objName: flangeName }), null, false], { timeoutMs: 60000 })));
-say('flange_mesh_audit', flMesh ? { verdict: flMesh[0] && flMesh[0].verdict, solid: flMesh[0] && flMesh[0].solid } : 'null');
-expect('flange.mesh_audit.pass', flMesh !== null && flMesh[0] && flMesh[0].verdict === 'PASS', JSON.stringify(flMesh && flMesh[0]).slice(0, 200));
-
-// ④ 工程图：TechDraw PDF（front + top）→ 加 DistanceX（外径 80）+ DistanceY（厚 10）→ page 复导出
-const flTd = await rpcCall('execute_code', [techDrawScript({ docName, objNames: [flangeName], views: ['front', 'top'], title: 'Flange Ø80×10', fmt: 'pdf', outPath: null, baseDir: outDir }), null, false], { timeoutMs: 120000 });
-const flTdTxt = execTextOf(flTd);
-const flTdJ = flTdTxt.indexOf('FC_TECHDRAW_JSON');
-let flTdInfo = null;
-if (flTdJ >= 0) {
-    try { flTdInfo = JSON.parse(flTdTxt.slice(flTdJ + 'FC_TECHDRAW_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
+const flChangedTxt = await runTool('fc_rt_do', { code: flChangedPy });
+say('flange_change_volume', flChangedTxt.slice(0, 160));
+const flcM = flChangedTxt.match(/FLANGE_CHANGED\s+(\S+)\s+([\d.]+)\s+([\d.]+)\s+(\S+)/);
+expect('flange.change.valid', flcM !== null && flcM[1] === 'True' && flcM[4] === 'True', flChangedTxt.slice(0, 200));
+if (flcM) {
+    expect('flange.change.volume', Math.abs(Number(flcM[2]) - Number(flcM[3])) < 0.01, 'volume=' + flcM[2] + ' expected=' + flcM[3]);
 }
-say('flange_techdraw', flTdInfo ? { path: flTdInfo.path, bytes: flTdInfo.bytes, page: flTdInfo.page } : flTdTxt.slice(0, 200));
-expect('flange.techdraw.receipt', flTdInfo !== null, '没有 FC_TECHDRAW_JSON: ' + flTdTxt.slice(0, 200));
-if (flTdInfo) {
-    expect('flange.techdraw.bytes', Number(flTdInfo.bytes) > 0, 'bytes=' + String(flTdInfo.bytes));
-    const flPage = String(flTdInfo.page);
-    const flViews = Array.isArray(flTdInfo.views) ? flTdInfo.views : [];
-    const flFront = flViews.find((v) => String(v).includes('front'));
-    if (flFront) {
-        // 外径 80：Vertex2(-40,5) → Vertex0(40,5)；厚 10：Vertex0(40,5) → Vertex1(40,-5)
-        const d1 = await rpcCall('execute_code', [techDrawDimensionScript({ docName, pageName: flPage, viewName: flFront, type: 'DistanceX', refs: ['Vertex2', 'Vertex0'], x: 0, y: -20, fmt: null, measureType: null, label: null }), null, false], { timeoutMs: 30000 });
-        const d1Txt = execTextOf(d1);
-        const d1M = d1Txt.match(/FC_DIM_JSON.*?"value":\s*([\d.]+)/);
-        say('flange_dim_outer', d1M ? d1M[1] : d1Txt.slice(0, 120));
-        expect('flange.dim.outer', d1M !== null && Math.abs(Number(d1M[1]) - 80) < 0.01, d1Txt.slice(0, 160));
-        const d2 = await rpcCall('execute_code', [techDrawDimensionScript({ docName, pageName: flPage, viewName: flFront, type: 'DistanceY', refs: ['Vertex0', 'Vertex1'], x: 55, y: 0, fmt: null, measureType: null, label: null }), null, false], { timeoutMs: 30000 });
-        const d2Txt = execTextOf(d2);
-        const d2M = d2Txt.match(/FC_DIM_JSON.*?"value":\s*([\d.]+)/);
-        say('flange_dim_thick', d2M ? d2M[1] : d2Txt.slice(0, 120));
-        expect('flange.dim.thick', d2M !== null && Math.abs(Number(d2M[1]) - 10) < 0.01, d2Txt.slice(0, 160));
-        // page 复导出（带尺寸）
-        const reR = await rpcCall('execute_code', [techDrawScript({ docName, pageName: flPage, fmt: 'pdf', outPath: null, baseDir: outDir }), null, false], { timeoutMs: 120000 });
-        const reTxt = execTextOf(reR);
-        const reJ = reTxt.indexOf('FC_TECHDRAW_JSON');
-        let reInfo = null;
-        if (reJ >= 0) {
-            try { reInfo = JSON.parse(reTxt.slice(reJ + 'FC_TECHDRAW_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
-        }
-        say('flange_techdraw_reexport', reInfo ? { bytes: reInfo.bytes } : reTxt.slice(0, 160));
-        expect('flange.techdraw.reexport', reInfo !== null && Number(reInfo.bytes) > Number(flTdInfo.bytes), 'reexport bytes=' + String(reInfo && reInfo.bytes) + ' vs ' + String(flTdInfo.bytes));
-    }
+// 改回 80，后面体检 / 导出用标准尺寸
+const flRevert = await runTool('fc_spreadsheet', { action: 'set', doc_name: docName, sheet: flangeSheetName, cells: [{ cell: 'A1', value: '80' }] });
+expect('flange.revert', flRevert.includes('✓ fc_spreadsheet'), flRevert.slice(0, 200));
+
+// ③ 质量门：fc_audit Body solid-ok（E2EFlange）+ fc_audit_mesh PASS
+const flAuditText = await runTool('fc_audit', {});
+say('flange_audit', flAuditText.slice(0, 240));
+expect('flange.audit.solid_ok', flAuditText.includes('E2EFlange [solid-ok]'), flAuditText.slice(0, 260));
+const flMeshText = await runTool('fc_audit_mesh', { doc_name: docName, object: flangeName });
+say('flange_mesh_audit', flMeshText.slice(0, 220));
+expect('flange.mesh_audit.pass', flMeshText.includes('网格体检 PASS') && flMeshText.includes('E2EFlange'), flMeshText.slice(0, 240));
+
+// ④ 制造文件：STEP + STL 两件套（path / bytes / md5）
+const flStepPath = path.join(outDir, 'fc_flange_e2e.step');
+const flStepText = await runTool('fc_export', { format: 'step', doc_name: docName, objects: flangeName, path: flStepPath });
+say('flange_step', flStepText.slice(0, 200));
+const flStepM = flStepText.match(/path: (.+)\r?\nbytes: (\d+) · md5: ([0-9a-f]{32})/);
+expect('flange.step', flStepM !== null && Number(flStepM[2]) > 0 && flStepM[3].length === 32, flStepText.slice(0, 240));
+if (flStepM) {
+    let onDisk = false;
+    try { onDisk = fs.statSync(flStepM[1].trim()).size > 0; } catch { /* 断言会抓到 */ }
+    expect('flange.step.file', onDisk, 'STEP 不在盘上或为空: ' + flStepM[1]);
 }
 
-// ⑤ 制造文件：STEP + DXF + STL 三件套（path / bytes / md5）
-const flStepTxt = execTextOf(await rpcCall('execute_code', [exportScript({ fmt: 'step', docName, objNames: [flangeName], outPath: null, baseDir: outDir }), null, false], { timeoutMs: 60000 }));
-const flStepJ = flStepTxt.indexOf('FC_EXPORT_JSON');
-let flStep = null;
-if (flStepJ >= 0) {
-    try { flStep = JSON.parse(flStepTxt.slice(flStepJ + 'FC_EXPORT_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
+const flStlPath = path.join(outDir, 'fc_flange_e2e.stl');
+const flStlText = await runTool('fc_export', { format: 'stl', doc_name: docName, objects: flangeName, path: flStlPath, linear_deflection: 0.1, angular_deflection: 0.5 });
+say('flange_stl', flStlText.slice(0, 200));
+const flStlM = flStlText.match(/path: (.+)\r?\nbytes: (\d+) · md5: ([0-9a-f]{32})/);
+expect('flange.stl', flStlM !== null && Number(flStlM[2]) > 0 && flStlM[3].length === 32, flStlText.slice(0, 240));
+if (flStlM) {
+    let onDisk = false;
+    try { onDisk = fs.statSync(flStlM[1].trim()).size > 0; } catch { /* 断言会抓到 */ }
+    expect('flange.stl.file', onDisk, 'STL 不在盘上或为空: ' + flStlM[1]);
 }
-say('flange_step', flStep ? { path: flStep.path, bytes: flStep.bytes, md5: flStep.md5 } : flStepTxt.slice(0, 160));
-expect('flange.step', flStep !== null && Number(flStep.bytes) > 0 && typeof flStep.md5 === 'string' && flStep.md5.length === 32, JSON.stringify(flStep).slice(0, 200));
-
-const flStlTxt = execTextOf(await rpcCall('execute_code', [exportScript({ fmt: 'stl', docName, objNames: [flangeName], outPath: null, baseDir: outDir, linearDeflection: 0.1, angularDeflection: 0.5 }), null, false], { timeoutMs: 60000 }));
-const flStlJ = flStlTxt.indexOf('FC_EXPORT_JSON');
-let flStl = null;
-if (flStlJ >= 0) {
-    try { flStl = JSON.parse(flStlTxt.slice(flStlJ + 'FC_EXPORT_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
-}
-say('flange_stl', flStl ? { path: flStl.path, bytes: flStl.bytes, md5: flStl.md5 } : flStlTxt.slice(0, 160));
-expect('flange.stl', flStl !== null && Number(flStl.bytes) > 0 && typeof flStl.md5 === 'string' && flStl.md5.length === 32, JSON.stringify(flStl).slice(0, 200));
-
-const flDxfTxt = execTextOf(await rpcCall('execute_code', [dxfExportScript({ docName, objNames: [flangeName], viewName: null, outPath: null, baseDir: outDir, usePolyline: false }), null, false], { timeoutMs: 60000 }));
-const flDxfJ = flDxfTxt.indexOf('FC_DXF_JSON');
-let flDxf = null;
-if (flDxfJ >= 0) {
-    try { flDxf = JSON.parse(flDxfTxt.slice(flDxfJ + 'FC_DXF_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
-}
-say('flange_dxf', flDxf ? { path: flDxf.path, bytes: flDxf.bytes, lines: flDxf.lines } : flDxfTxt.slice(0, 160));
-expect('flange.dxf', flDxf !== null && Number(flDxf.bytes) > 0 && Number(flDxf.lines) > 0, JSON.stringify(flDxf).slice(0, 200));
 
 // 清理法兰盘（保留 Box203040 给快照 / 恢复）
-const flClean = await rpcCall('execute_code', ['import FreeCAD\nd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')\nfor n in [' + JSON.stringify(flangeName) + ', ' + JSON.stringify(flangeSheetName) + ']:\n    o = d.getObject(n)\n    if o: d.removeObject(n)\nd.recompute()\nprint("FLANGE_CLEANED", d.getObject(' + JSON.stringify(flangeName) + ') is None)'], { timeoutMs: 30000 });
-say('flange_cleanup', execTextOf(flClean).slice(0, 120));
+const flCleanup2Py = [
+    'import FreeCAD',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'for n in ["FlBoltPattern", "FlBoltCut", "FlBoreCut", "FlPad", "FlBolt", "FlBore", "FlOuter", "FlangeParams", "E2EFlange"]:',
+    '    o = d.getObject(n)',
+    '    if o is not None:',
+    '        try: d.removeObject(n)',
+    '        except Exception: pass',
+    'd.recompute()',
+    'left = [o.Name for o in d.Objects if o.Name.startswith("Fl") or o.Name == "FlangeParams"]',
+    'print("FLANGE_CLEANED", d.getObject("E2EFlange") is None, left)',
+].join(NL);
+const flCleanTxt = execTextOf(await rpcCall('execute_code', [flCleanup2Py, null, false], { timeoutMs: 30000 }));
+say('flange_cleanup', flCleanTxt.slice(0, 160));
+expect('flange.cleanup', /FLANGE_CLEANED True \[\]/.test(flCleanTxt), flCleanTxt.slice(0, 200));
 
 // 10) 快照：saveAs 到 tests/out/snapshots → 回执可解析 + 文件落盘 bytes>0
 const snapDir = path.join(here, 'out', 'snapshots');
@@ -1129,6 +1182,19 @@ if (snapPath) {
             rv ? 'REST_VOL=' + rv[1] : '重开文档体积读不到: ' + execTextOf(vol).slice(0, 150));
     }
 }
+
+// 10c) v2.0.0：restore 安全快照失败 → 中止恢复，不关闭当前文档
+const guardBlocker = path.join(outDir, 'restore_guard_blocker.txt');
+fs.writeFileSync(guardBlocker, 'not a directory', 'utf8');
+const rgSetup = await rpcCall('execute_code', ['import FreeCAD\nd = FreeCAD.newDocument("fc_restore_guard_probe")\nprint("RG_READY", d.Name)'], { timeoutMs: 15000 });
+say('restore_guard_setup', execTextOf(rgSetup).slice(0, 100));
+const rgR = await rpcCall('execute_code', [restoreScript({ snapPath, docName: 'fc_restore_guard_probe', baseDir: guardBlocker }), null, false], { timeoutMs: 60000 });
+const rgTxt = execTextOf(rgR);
+say('restore_guard', rgTxt.slice(0, 220));
+expect('restore.guard_aborts', rgTxt.includes('FC_RESTORE_ERR') && rgTxt.includes('已中止恢复'), rgTxt.slice(0, 240));
+const rgCheck = await rpcCall('execute_code', ['import FreeCAD\nprint("RG_STILL_OPEN", FreeCAD.getDocument("fc_restore_guard_probe") is not None)'], { timeoutMs: 15000 });
+expect('restore.guard_not_closed', /RG_STILL_OPEN True/.test(execTextOf(rgCheck)), execTextOf(rgCheck).slice(0, 160));
+await rpcCall('execute_code', ['import FreeCAD\nFreeCAD.closeDocument("fc_restore_guard_probe")\nprint("RG_CLOSED")'], { timeoutMs: 15000 });
 
 // 11) 收尾：再清一次测试文档（软失败；恢复后的文档名是快照文件名干，同样以 fc_plugin_test 开头）
 const cleanup3 = await rpcCall('execute_code', [cleanupPy, null, false], { timeoutMs: 30000 });

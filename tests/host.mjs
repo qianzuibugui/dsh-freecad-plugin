@@ -1,0 +1,134 @@
+/**
+ * 工具面测试（无需 FreeCAD / 无需宿主进程）：验证 lib/tool-specs.js 的 createToolSpecs 产出。
+ *
+ * 为什么要有：tests/unit.mjs 只测脚本生成器，tests/e2e.mjs 只走 lib/scripts.js + lib/rpc.js。
+ * 两者都绕过工具面——删掉 3 个工具注册时它们仍然全绿（v2.0.0 实测）。
+ * 本测试把「注册了哪些工具、参数/回执契约是否完整、已移除工具是否真的不在」变成可失败的断言。
+ *
+ * 跑法：node tests/host.mjs
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createToolSpecs, VERSION, T } from '../lib/tool-specs.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+const EXPECTED = [
+    'fc_health', 'fc_scene_info', 'fc_rt_do', 'fc_rt_see', 'fc_audit', 'fc_export',
+    'fc_rt_do_async', 'fc_rt_job', 'fc_obj_create', 'fc_obj_edit', 'fc_obj_delete', 'fc_obj_get',
+    'fc_selection', 'fc_task_status', 'fc_snapshot', 'fc_restore', 'fc_fem_run', 'fc_parts_list',
+    'fc_part_insert', 'fc_reload_document', 'fc_comment_create', 'fc_comment_list',
+    'fc_comment_update', 'fc_comment_delete', 'fc_comment_confirm', 'fc_audit_mesh',
+    'fc_mesh_repair', 'fc_sketch', 'fc_spreadsheet', 'fc_partdesign',
+];
+const REMOVED = ['fc_techdraw_export', 'fc_techdraw_dimension', 'fc_export_dxf'];
+
+let passed = 0;
+const failures = [];
+const t = (name, fn) => {
+    try {
+        fn();
+        passed++;
+        console.error('✓ ' + name);
+    }
+    catch (e) {
+        failures.push(name + ': ' + (e && e.message ? e.message : String(e)));
+        console.error('✗ ' + name);
+    }
+};
+const asyncQueue = [];
+const ta = (name, fn) => asyncQueue.push([name, fn]);
+
+const fakeCtx = { get: () => undefined };
+const specs = createToolSpecs(fakeCtx, {});
+const names = specs.map((s) => s.spec.name);
+const byName = (name) => specs.find((s) => s.spec.name === name);
+
+t('host: 工具面 30 个，名字与 manifest 完全一致', () => {
+    assert.equal(specs.length, 30);
+    assert.deepEqual([...names].sort(), [...EXPECTED].sort());
+});
+t('host: 工具名唯一、key 唯一', () => {
+    assert.equal(new Set(names).size, names.length);
+    assert.equal(new Set(specs.map((s) => s.key)).size, specs.length);
+});
+t('host: 每个工具都有完整契约字段', () => {
+    for (const { key, spec } of specs) {
+        assert.ok(typeof key === 'string' && key.length > 0, 'key');
+        assert.ok(typeof spec.name === 'string' && spec.name.length > 0, key + ' name');
+        assert.ok(typeof spec.description === 'string' && spec.description.length > 0, key + ' description');
+        assert.ok(spec.parameters && typeof spec.parameters === 'object' && !Array.isArray(spec.parameters), key + ' parameters');
+        assert.ok(spec.output && spec.output.schema, key + ' output.schema');
+        assert.equal(typeof spec.output.render, 'function', key + ' output.render');
+        assert.equal(typeof spec.execute, 'function', key + ' execute');
+        assert.ok(Number.isFinite(spec.timeoutMs) && spec.timeoutMs > 0, key + ' timeoutMs');
+        assert.equal(typeof spec.isConcurrencySafe, 'function', key + ' isConcurrencySafe');
+        assert.equal(typeof spec.isConcurrencySafe(), 'boolean', key + ' isConcurrencySafe()');
+    }
+});
+t('host: 已移除的 TechDraw/DXF 工具不在工具面', () => {
+    for (const name of REMOVED)
+        assert.equal(names.includes(name), false, name + ' 仍被注册');
+    assert.equal('techdraw' in T, false);
+});
+t('host: VERSION 与 package.json 一致且为 2.0.0', () => {
+    const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
+    assert.equal(VERSION, '2.0.0');
+    assert.equal(pkg.version, VERSION);
+});
+t('host: 超时预算覆盖内部最坏值', () => {
+    assert.ok(T.health >= 33000, 'health=' + T.health);
+    assert.ok(T.scene >= 85000, 'scene=' + T.scene);
+    assert.ok(T.see >= 140000, 'see=' + T.see);
+    assert.ok(T.do >= 1815000, 'do=' + T.do);
+    assert.ok(T.export >= 1815000, 'export=' + T.export);
+    assert.ok(T.fem >= 1815000, 'fem=' + T.fem);
+    assert.ok(T.reload >= 90000, 'reload=' + T.reload);
+});
+
+ta('host: fc_rt_do 空 code 被拦截（不发起 RPC）', async () => {
+    const r = await byName('fc_rt_do').spec.execute({ code: '   ' });
+    assert.ok(String(r.text).includes('code 为空'));
+});
+ta('host: fc_export 拒绝不支持的 format', async () => {
+    const r = await byName('fc_export').spec.execute({ format: 'dxf' });
+    assert.ok(String(r.text).includes('只支持 glb / step / stl / 3mf'));
+});
+ta('host: fc_sketch 拒绝未知 action', async () => {
+    const r = await byName('fc_sketch').spec.execute({ action: 'frobnicate' });
+    assert.ok(String(r.text).includes('不认识的 action'));
+});
+ta('host: fc_partdesign 缺 profile / length 的校验', async () => {
+    const a = await byName('fc_partdesign').spec.execute({ action: 'add_feature', feature: 'pad' });
+    assert.ok(String(a.text).includes('需要 profile'));
+    const b = await byName('fc_partdesign').spec.execute({ action: 'add_feature', feature: 'pad', profile: 'Sk' });
+    assert.ok(String(b.text).includes('需要 length'));
+});
+ta('host: fc_spreadsheet set 空 cells 被拦截', async () => {
+    const r = await byName('fc_spreadsheet').spec.execute({ action: 'set' });
+    assert.ok(String(r.text).includes('set 需要 cells'));
+});
+
+for (const [name, fn] of asyncQueue) {
+    try {
+        await fn();
+        passed++;
+        console.error('✓ ' + name);
+    }
+    catch (e) {
+        failures.push(name + ': ' + (e && e.message ? e.message : String(e)));
+        console.error('✗ ' + name);
+    }
+}
+
+console.log('');
+console.log('HOST: ' + String(passed) + ' passed, ' + String(failures.length) + ' failed');
+if (failures.length) {
+    for (const f of failures)
+        console.log('  ✗ ' + f);
+    process.exit(1);
+}
+console.log('HOST_DONE');
+process.exit(0);
