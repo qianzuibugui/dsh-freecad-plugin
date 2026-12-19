@@ -1,11 +1,11 @@
 ---
 name: freecad-modeling
-description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，28 个 fc_* 工具）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/DXF、做 FEM 仿真或 TechDraw 工程图、给模型加空间注释时用。
+description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，29 个 fc_* 工具）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/DXF、做 FEM 仿真或 TechDraw 工程图、给模型加空间注释时用。
 ---
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-用 28 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
+用 29 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（`Part.makeBox` 等）一律毫米，文档的单位显示设置不影响 API；用户说 cm 就 ×10。
@@ -158,6 +158,8 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 | `fc_techdraw_export` | TechDraw 工程图导出（建页 + 投影视图 → PDF/SVG） | 写 |
 | `fc_techdraw_dimension` | TechDraw 尺寸标注（给页面投影视图加 DrawViewDimension；refs 0 基 Edge0/Vertex0） | 写 |
 | `fc_export_dxf` | DXF 导出（对象 Shape 边 或 TechDraw 视图 2D 可见边；use_polyline） | 写 |
+| `fc_audit_mesh` | 网格体检（solid / 非流形 / 自交 / 非法点 / 朝向 → PASS/FAIL；object 或 STL path） | 读 |
+| `fc_mesh_repair` | 网格修复（补洞 / 去重 / 法线 → 新 Mesh::Feature） | 写 |
 
 ## 深水参考（随包 references/，按分支取读）
 
@@ -167,3 +169,4 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 - **TechDraw 工程图**——3D 出 2D，`fc_techdraw_export` 出 PDF/SVG，`fc_techdraw_dimension` 加尺寸标注（`page` 参数复导出），`fc_export_dxf` 出 DXF → `references/techdraw.md`：参数说明 + 尺寸标注 + DXF + ISO 模板标题栏回填 + 实测坑。
 - **空间注释**——模型里做标记（干涉 / 待修），`fc_comment_*` → `references/spatial-comments.md`：锚点四种给法 + open→proposed→resolved 生命周期 + confirm 留给用户。
 - **异步执行**——重活超出 GUI 耐心或 `fc_rt_do` 已超时，`fc_rt_do_async` + `fc_rt_job` → `references/async-execution.md`：`commit(fn)` 线程安全契约 + 持久命名空间 + SOP。
+- **网格体检 + 修复**——3D 打印前（导出 STL 前）跑网格质量门 → `references/mesh-audit.md`：`fc_audit_mesh`（solid / 非流形 / 自交 → PASS/FAIL）+ `fc_mesh_repair`（补洞 / 去重 / 法线）。

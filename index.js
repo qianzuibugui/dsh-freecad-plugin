@@ -1,7 +1,7 @@
 /**
  * dsh-freecad-plugin —— host 侧入口（v0.7.0）。
  *
- * 对齐 dsh-blender-plugin 的体验：28 个工具让 AI 直接驱动 FreeCAD——
+ * 对齐 dsh-blender-plugin 的体验：29 个工具让 AI 直接驱动 FreeCAD——
  *   fc_health / fc_scene_info / fc_rt_do / fc_rt_see / fc_audit / fc_export
  *   + fc_rt_do_async / fc_rt_job（重活走后台线程，接 addon execute_code_async）
  *   + fc_obj_create / fc_obj_edit / fc_obj_delete / fc_obj_get（结构化对象操作，object_factory）
@@ -26,6 +26,8 @@
  *   refs 0 基子元素名（Edge0/Vertex0）；x/y 不给则自动定位；fc_techdraw_export 加 page 参数复导出已有页面。
  * DXF 导出（v0.12.0）：fc_export_dxf——Import.writeDXFShape（AC1014）；3D Shape 边 或 TechDraw 视图 2D 可见边；
  *   use_polyline；TechDrawGui 无 DXF（spike 结论）。
+ * 网格体检 + 修复（v0.13.0）：fc_audit_mesh（isSolid / 非流形 / 自交 / 非法点 / 朝向 → PASS/FAIL）+
+ *   fc_mesh_repair（去重 → removeNonManifolds → fixSelfIntersections → harmonizeNormals → fillupHoles → 新 Mesh::Feature）。
  * 通道升级（v0.4.0）：优先走持久 daemon（runtime/fc_rpc_daemon.py，行 JSON 协议），
  *   daemon 起不来时回退一次性 spawn（fc_rpc.py）——每调省 ~200-400ms 解释器启动。
  * 通道升级（v0.6.0）：daemon 每请求一线程并发（addon 是 ThreadingMixIn），非 GUI 方法
@@ -42,12 +44,12 @@ import { defineTool } from '@deepseek-ai/dsh-tools';
 import { rpcCall, findPython, channelStatus, pingDaemons } from './lib/rpc.js';
 import { registerBundledSkill } from './lib/skill.js';
 import { losslessSanitize, guardToolExecute } from './lib/sanitize.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript } from './lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript } from './lib/scripts.js';
 
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
 
-const VERSION = '0.12.0';
+const VERSION = '0.13.0';
 const NL = String.fromCharCode(10);
 const T = {
     health: 15000,
@@ -265,7 +267,7 @@ export function apply(ctx, config) {
 
     // fc_rt_see 帧去重：上一次截图的 hash（同画面不重复附附件；force=true 强制）
     let lastSeeHash = null;
-    // v0.10.0：统一注册助手——一处做三件事，28 个工具全受益：
+    // v0.10.0：统一注册助手——一处做三件事，29 个工具全受益：
     //   ① 出口门：execute 返回体一律过 losslessSanitize（宿主门拒收 undefined/NaN/Infinity/-0），
     //      消毒了就附注 + warn——"一个字段写错"不该让整条回执通道不可用；
     //   ② 兜底：execute 抛异常被接住、折成可读回执（指引先 fc_health），不上抛打断通道；
@@ -1724,6 +1726,148 @@ export function apply(ctx, config) {
             if (eIdx >= 0)
                 return { text: '✗ ' + fullText.slice(eIdx + 'FC_DXF_ERR'.length).split(NL)[0] };
             return { text: '✗ DXF 导出没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600) };
+        },
+    });
+
+    // ─────────────────────────── 29) fc_audit_mesh ───────────────────────────
+    reg('fc-audit-mesh', {
+        name: 'fc_audit_mesh',
+        description:
+            '【网格体检】3D 打印前的网格质量门：把对象的 Shape 网格化（或直接读 Mesh::Feature 的 Mesh / 一个 STL 文件），' +
+            '报告 solid(watertight) / 非流形 / 自交 / 非法点 / 邻接 / 朝向 / 分量数 / facets / points / volume / area / avg_wall（2V/A 启发式）。' +
+            'verdict：PASS / FAIL / ERROR。只读。导出 STL 前建议跑；fc_mesh_repair 可修。' +
+            'object 不给 = 文档里所有带 Shape / Mesh 的对象；path 给了 = 体检该 STL 文件（忽略 object / doc_name）。',
+        parameters: {
+            doc_name: { type: 'string', description: '文档名（默认活动文档）' },
+            object: { type: 'string', description: '对象名（Part Shape 或 Mesh::Feature）；不给 = 文档里全部' },
+            path: { type: 'string', description: 'STL 文件路径：体检该文件（忽略 object / doc_name）' },
+            linear_deflection: { type: 'number', description: 'Shape→网格 线性偏差 mm（默认 0.1）' },
+            angular_deflection: { type: 'number', description: 'Shape→网格 角度偏差 rad（默认 0.5）' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => true,
+        timeoutMs: T.audit,
+        async execute(args) {
+            const py = meshAuditScript({
+                docName: args.doc_name ? String(args.doc_name) : null,
+                objName: args.object ? String(args.object) : null,
+                stlPath: args.path ? String(args.path) : null,
+                ld: args.linear_deflection,
+                ad: args.angular_deflection,
+            });
+            const r = await rpc('execute_code', [py, null, false], T.audit);
+            if (!r.ok)
+                return { text: '✗ 网格体检调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            const fullText = String(res.message ?? '') + NL + String(res.output ?? '') + NL + String(res.error ?? '');
+            const jIdx = fullText.indexOf('FC_MESHAUDIT_JSON');
+            if (jIdx >= 0) {
+                let rows;
+                try {
+                    rows = JSON.parse(fullText.slice(jIdx + 'FC_MESHAUDIT_JSON'.length).split(NL)[0]);
+                }
+                catch {
+                    return { text: '✗ 网格体检回执解析失败：' + String(res.error ?? fullText).slice(0, 500) };
+                }
+                if (!Array.isArray(rows) || rows.length === 0)
+                    return { text: '没有可体检的网格（文档里没有带 Shape / Mesh 的对象？）' };
+                const lines = [];
+                let bad = 0;
+                for (const r0 of rows) {
+                    const e = asRecord(r0);
+                    if (e.verdict !== 'PASS')
+                        bad += 1;
+                    lines.push(
+                        (e.verdict === 'PASS' ? '✓ ' : '⚠ ') + '网格体检 [' + String(e.verdict) + '] ' + String(e.doc) + '/' + String(e.name) + NL +
+                        '  facets ' + String(e.facets ?? '?') + ' · points ' + String(e.points ?? '?') + ' · edges ' + String(e.edges ?? '?') +
+                        ' · volume ' + String(e.volume_mm3 ?? '?') + ' mm³ · area ' + String(e.area_mm2 ?? '?') + ' mm²' +
+                        ' · avg_wall~' + String(e.avg_wall_mm ?? '?') + ' mm（2V/A 启发式）' + NL +
+                        '  solid ' + String(e.solid) + ' · non-manifold ' + String(e.non_manifold) +
+                        ' · self-intersections ' + String(e.self_intersections) +
+                        ' · invalid_points ' + String(e.invalid_points) + ' · corrupted ' + String(e.corrupted_facets) +
+                        ' · invalid_neighbourhood ' + String(e.invalid_neighbourhood) +
+                        ' · non_uniform_oriented ' + String(e.non_uniform_oriented) +
+                        ' · components ' + String(e.components ?? '?') +
+                        (e.error ? NL + '  error: ' + String(e.error) : ''),
+                    );
+                }
+                return {
+                    text:
+                        (bad === 0 ? '✓ 网格体检 PASS' : '⚠ 网格体检 FAIL') +
+                        '（' + String(rows.length - bad) + '/' + String(rows.length) + ' 个 PASS）' + NL +
+                        lines.join(NL),
+                };
+            }
+            const eIdx = fullText.indexOf('FC_MESHAUDIT_ERR');
+            if (eIdx >= 0)
+                return { text: '✗ ' + fullText.slice(eIdx + 'FC_MESHAUDIT_ERR'.length).split(NL)[0] };
+            return { text: '✗ 网格体检没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600) };
+        },
+    });
+
+    // ─────────────────────────── 30) fc_mesh_repair ───────────────────────────
+    reg('fc-mesh-repair', {
+        name: 'fc_mesh_repair',
+        description:
+            '【网格修复】把对象（Part Shape 或 Mesh::Feature）的网格修一遍，结果存成新的 Mesh::Feature（默认名 <object>_repaired）。' +
+            '步骤：去重去非法点 → 有则 removeNonManifolds / fixSelfIntersections → harmonizeNormals → 非 solid 则 fillupHoles → 去重面。' +
+            '回执含 before / after 体检（verdict）+ steps + 新对象名；path 给了同时写 STL。' +
+            '修完用 fc_audit_mesh(object=新名) 复核。写操作。',
+        parameters: {
+            doc_name: { type: 'string', description: '文档名（默认活动文档）' },
+            object: { type: 'string', description: '源对象名（必填；Part Shape 或 Mesh::Feature）' },
+            name: { type: 'string', description: '新 Mesh::Feature 对象名（默认 <object>_repaired）' },
+            path: { type: 'string', description: '可选：修复后的网格写 STL 到该路径' },
+            hole_length: { type: 'number', description: 'fillupHoles 的洞边长上限（默认 1000）' },
+            linear_deflection: { type: 'number', description: 'Shape→网格 线性偏差 mm（默认 0.1）' },
+            angular_deflection: { type: 'number', description: 'Shape→网格 角度偏差 rad（默认 0.5）' },
+        },
+        output: { schema: ANY_SCHEMA, render: renderOne },
+        isConcurrencySafe: () => false,
+        timeoutMs: T.audit,
+        async execute(args) {
+            if (!args.object)
+                return { text: '✗ object 必填：要修的对象名（Part Shape 或 Mesh::Feature）。' };
+            const py = meshRepairScript({
+                docName: args.doc_name ? String(args.doc_name) : null,
+                objName: String(args.object),
+                newName: args.name ? String(args.name) : null,
+                stlOutPath: args.path ? String(args.path) : null,
+                holeLength: args.hole_length,
+                ld: args.linear_deflection,
+                ad: args.angular_deflection,
+            });
+            const r = await rpc('execute_code', [py, null, false], T.audit);
+            if (!r.ok)
+                return { text: '✗ 网格修复调用失败：' + String(r.error) + NL + '修法: ' + downHint };
+            const res = asRecord(r.result);
+            const fullText = String(res.message ?? '') + NL + String(res.output ?? '') + NL + String(res.error ?? '');
+            const jIdx = fullText.indexOf('FC_MESHREPAIR_JSON');
+            if (jIdx >= 0) {
+                let info;
+                try {
+                    info = asRecord(JSON.parse(fullText.slice(jIdx + 'FC_MESHREPAIR_JSON'.length).split(NL)[0]));
+                }
+                catch {
+                    return { text: '✗ 网格修复回执解析失败：' + String(res.error ?? fullText).slice(0, 500) };
+                }
+                const b = asRecord(info.before);
+                const a = asRecord(info.after);
+                return {
+                    text:
+                        '✓ 网格修复完成 → ' + String(info.name) + NL +
+                        'source: ' + String(info.source) + NL +
+                        'before: ' + String(b.verdict) + ' · solid ' + String(b.solid) + ' · facets ' + String(b.facets ?? '?') + NL +
+                        'after:  ' + String(a.verdict) + ' · solid ' + String(a.solid) + ' · facets ' + String(a.facets ?? '?') + NL +
+                        'steps: ' + JSON.stringify(info.steps ?? []) + NL +
+                        (info.path ? 'stl: ' + String(info.path) + NL : '') +
+                        '复核：fc_audit_mesh(object="' + String(info.name) + '")。',
+                };
+            }
+            const eIdx = fullText.indexOf('FC_MESHREPAIR_ERR');
+            if (eIdx >= 0)
+                return { text: '✗ ' + fullText.slice(eIdx + 'FC_MESHREPAIR_ERR'.length).split(NL)[0] };
+            return { text: '✗ 网格修复没有产出回执（exec 可能报错）：' + String(res.error ?? fullText).slice(0, 600) };
         },
     });
 }

@@ -1,6 +1,6 @@
-# dsh-freecad-plugin 详情（v0.12.0）
+# dsh-freecad-plugin 详情（v0.13.0）
 
-DSH × FreeCAD 直连插件：让 AI agent 通过 28 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
+DSH × FreeCAD 直连插件：让 AI agent 通过 29 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
 
 ## 架构
 
@@ -65,6 +65,8 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 | `fc_techdraw_export` | TechDraw 工程图导出（建页 + 投影视图 → PDF/SVG；补工程交付闭环） | 写 |
 | `fc_techdraw_dimension` | TechDraw 尺寸标注：给页面投影视图加 DrawViewDimension（Distance / DistanceX / DistanceY / Radius / Diameter / Angle / Angle3Pt；refs 0 基 Edge0/Vertex0；x/y 自动或给定） | 写 |
 | `fc_export_dxf` | DXF 导出（AC1014）：对象 Shape 边 或 TechDraw 视图的 2D 可见边 → DXF（给 CAM / 激光切割）；`use_polyline` 可选 | 写 |
+| `fc_audit_mesh` | 网格体检（3D 打印前质量门）：solid(watertight) / 非流形 / 自交 / 非法点 / 邻接 / 朝向 / 分量 / facets / volume / area → PASS / FAIL；object 或 STL path | 读 |
+| `fc_mesh_repair` | 网格修复：去重去非法点 → removeNonManifolds → fixSelfIntersections → harmonizeNormals → fillupHoles → 新 Mesh::Feature（before/after 体检回执） | 写 |
 
 ## 配置（cordis.patch.yml config 段，全部可选）
 

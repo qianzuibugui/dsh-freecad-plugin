@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rpcCall, findPython } from '../lib/rpc.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript } from '../lib/scripts.js';
 
 const NL = String.fromCharCode(10);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -513,6 +513,65 @@ if (tdSvgInfo && Array.isArray(tdSvgInfo.views) && tdSvgInfo.views.length > 0) {
         expect('dxf.view.bytes', Number(dxf2Info.bytes) > 0, 'bytes=' + String(dxf2Info.bytes));
         expect('dxf.view.lines', Number(dxf2Info.lines) > 0, 'lines=' + String(dxf2Info.lines));
     }
+}
+
+// 9j) v0.13.0：网格体检 + 修复 —— 造坏网格（删一面）→ fc_audit_mesh FAIL → fc_mesh_repair → PASS
+const badMeshPy = [
+    'import FreeCAD, Mesh, MeshPart',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'm = MeshPart.meshFromShape(Shape=d.getObject("Box203040").Shape, LinearDeflection=0.1, AngularDeflection=0.5, Relative=False)',
+    'm.removeFacets([0])',
+    'o = d.addObject("Mesh::Feature", "E2EBadMesh")',
+    'o.Mesh = m',
+    'd.recompute()',
+    'print("BADMESH_READY", o.Name, o.Mesh.CountFacets, o.Mesh.isSolid())',
+].join(NL);
+const bmR = await rpcCall('execute_code', [badMeshPy, null, false], { timeoutMs: 60000 });
+const bmTxt = execTextOf(bmR);
+say('bad_mesh_setup', bmTxt.slice(0, 200));
+expect('mesh.bad_setup', /BADMESH_READY E2EBadMesh 11 False/.test(bmTxt), bmTxt.slice(0, 200));
+
+const parseMeshAudit = (txt) => {
+    const i = txt.indexOf('FC_MESHAUDIT_JSON');
+    if (i < 0) return null;
+    try { return JSON.parse(txt.slice(i + 'FC_MESHAUDIT_JSON'.length).split(NL)[0]); } catch { return null; }
+};
+
+const audBadR = await rpcCall('execute_code', [meshAuditScript({ docName, objName: 'E2EBadMesh' }), null, false], { timeoutMs: 60000 });
+const audBadTxt = execTextOf(audBadR);
+const audBad = parseMeshAudit(audBadTxt);
+say('mesh_audit_bad', audBad ? { verdict: audBad[0] && audBad[0].verdict, solid: audBad[0] && audBad[0].solid, facets: audBad[0] && audBad[0].facets } : audBadTxt.slice(0, 200));
+expect('mesh.audit.bad.receipt', audBad !== null, '没有 FC_MESHAUDIT_JSON: ' + audBadTxt.slice(0, 200));
+if (audBad && audBad.length) {
+    expect('mesh.audit.bad.verdict', audBad[0].verdict === 'FAIL', 'verdict=' + String(audBad[0].verdict));
+    expect('mesh.audit.bad.solid', audBad[0].solid === false, 'solid=' + String(audBad[0].solid));
+    expect('mesh.audit.bad.facets', Number(audBad[0].facets) === 11, 'facets=' + String(audBad[0].facets));
+}
+
+// 正常件：Box203040 网格 → PASS
+const audGoodR = await rpcCall('execute_code', [meshAuditScript({ docName, objName: 'Box203040' }), null, false], { timeoutMs: 60000 });
+const audGood = parseMeshAudit(execTextOf(audGoodR));
+say('mesh_audit_good', audGood ? { verdict: audGood[0] && audGood[0].verdict, solid: audGood[0] && audGood[0].solid } : 'null');
+expect('mesh.audit.good.verdict', audGood !== null && audGood[0] && audGood[0].verdict === 'PASS', JSON.stringify(audGood).slice(0, 200));
+
+// 修复 → 新 Mesh::Feature → after PASS → 复核
+const repR = await rpcCall('execute_code', [meshRepairScript({ docName, objName: 'E2EBadMesh' }), null, false], { timeoutMs: 60000 });
+const repTxt = execTextOf(repR);
+const repJ = repTxt.indexOf('FC_MESHREPAIR_JSON');
+let repInfo = null;
+if (repJ >= 0) {
+    try { repInfo = JSON.parse(repTxt.slice(repJ + 'FC_MESHREPAIR_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
+}
+say('mesh_repair', repInfo ? { name: repInfo.name, before: repInfo.before && repInfo.before.verdict, after: repInfo.after && repInfo.after.verdict } : repTxt.slice(0, 200));
+expect('mesh.repair.receipt', repInfo !== null, '没有 FC_MESHREPAIR_JSON: ' + repTxt.slice(0, 200));
+if (repInfo) {
+    expect('mesh.repair.before_fail', repInfo.before && repInfo.before.verdict === 'FAIL', 'before=' + JSON.stringify(repInfo.before).slice(0, 100));
+    expect('mesh.repair.after_pass', repInfo.after && repInfo.after.verdict === 'PASS', 'after=' + JSON.stringify(repInfo.after).slice(0, 100));
+    expect('mesh.repair.name', typeof repInfo.name === 'string' && repInfo.name.length > 0, 'name=' + String(repInfo.name));
+    const audAfterR = await rpcCall('execute_code', [meshAuditScript({ docName, objName: String(repInfo.name) }), null, false], { timeoutMs: 60000 });
+    const audAfter = parseMeshAudit(execTextOf(audAfterR));
+    say('mesh_audit_after', audAfter ? { verdict: audAfter[0] && audAfter[0].verdict } : 'null');
+    expect('mesh.repair.audit_pass', audAfter !== null && audAfter[0] && audAfter[0].verdict === 'PASS', JSON.stringify(audAfter).slice(0, 200));
 }
 
 // 10) 快照：saveAs 到 tests/out/snapshots → 回执可解析 + 文件落盘 bytes>0

@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript, activate3DViewScript, techDrawDimensionScript, dxfExportScript, meshAuditScript, meshRepairScript } from '../lib/scripts.js';
 import { parseSkillFrontmatter } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute } from '../lib/sanitize.js';
 
@@ -181,6 +181,41 @@ t('dxf: viewName 透传（2D 可见边分支）', () => {
 });
 t('dxf: outPath 透传', () => {
     assert.ok(dxfExportScript({ outPath: '/tmp/x.dxf' }).includes('out = "/tmp/x.dxf"'));
+});
+
+// ── scripts.js: meshAuditScript / meshRepairScript ──
+t('mesh audit: 标记 + 检查项齐全', () => {
+    const s = meshAuditScript({});
+    assert.ok(s.includes('FC_MESHAUDIT_JSON'));
+    assert.ok(s.includes('FC_MESHAUDIT_ERR'));
+    assert.ok(s.includes('isSolid()'));
+    assert.ok(s.includes('hasNonManifolds()'));
+    assert.ok(s.includes('hasSelfIntersections()'));
+});
+t('mesh audit: object / stl path / 精度透传', () => {
+    const s = meshAuditScript({ objName: 'Box' });
+    assert.ok(s.includes('obj_name = "Box"'));
+    assert.ok(s.includes('stl_path = None'));
+    assert.ok(meshAuditScript({ stlPath: '/tmp/x.stl' }).includes('stl_path = "/tmp/x.stl"'));
+    const s2 = meshAuditScript({ ld: 0.05, ad: 0.2 });
+    assert.ok(s2.includes('ld = 0.05'));
+    assert.ok(s2.includes('ad = 0.2'));
+});
+t('mesh repair: 标记 + 修复步骤 + 默认新名', () => {
+    const s = meshRepairScript({ objName: 'Bad' });
+    assert.ok(s.includes('FC_MESHREPAIR_JSON'));
+    assert.ok(s.includes('FC_MESHREPAIR_ERR'));
+    assert.ok(s.includes('removeDuplicatedPoints'));
+    assert.ok(s.includes('harmonizeNormals'));
+    assert.ok(s.includes('fillupHoles'));
+    assert.ok(s.includes('new_name = None'));
+    assert.ok(s.includes('obj_name = "Bad"'));
+});
+t('mesh repair: newName / stlOut / holeLength 透传', () => {
+    const s = meshRepairScript({ objName: 'Bad', newName: 'Good', stlOutPath: '/tmp/x.stl', holeLength: 50 });
+    assert.ok(s.includes('new_name = "Good"'));
+    assert.ok(s.includes('stl_out = "/tmp/x.stl"'));
+    assert.ok(s.includes('hole_length = 50'));
 });
 
 // ── skill.js: parseSkillFrontmatter ──

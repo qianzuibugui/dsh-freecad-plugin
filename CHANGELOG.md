@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-19
+
+### Added
+- `fc_audit_mesh` (read-only): mesh quality gate for 3D printing — meshes a Part Shape (or reads a
+  Mesh::Feature's `.Mesh`, or an STL path) and reports solid (watertight) / non-manifold /
+  self-intersections / invalid points / corrupted facets / invalid neighbourhood / non-uniform
+  orientation / components / facets / points / edges / volume / area / avg_wall_mm → verdict
+  PASS / FAIL / ERROR. `object` (default all Shape/Mesh objects), `path` (STL), linear/angular deflection.
+- `fc_mesh_repair` (write): repairs a Part Shape / Mesh::Feature mesh (removeDuplicatedPoints →
+  removeInvalidPoints → removeNonManifolds → fixSelfIntersections → harmonizeNormals → fillupHoles →
+  removeDuplicatedFacets) and stores the result as a new Mesh::Feature (default `<object>_repaired`);
+  before/after audit in the receipt; optional `path` writes an STL. Tool count 28 → 29.
+- `lib/scripts.js`: `meshAuditScript`, `meshRepairScript`, shared `MESH_SNAPSHOT_PY`.
+- Tests: unit 44 → 48; e2e adds 9j (bad mesh: removeFacets → FAIL → repair → PASS → audit PASS).
+- Docs: README/DETAIL/SKILL/new `references/mesh-audit.md`/ROADMAP/PLAN/BEHAVIOR_MATRIX/locale.
+- `docs/PLAN.md`: P3 marked done.
+
+### Notes (FreeCAD 26.3)
+- `MeshPart.meshFromShape(...)` returns a `Mesh.MeshObject`; checks: `isSolid()`,
+  `hasNonManifolds()`, `hasSelfIntersections()`, `hasInvalidPoints()`, `hasCorruptedFacets()`,
+  `hasInvalidNeighbourhood()`, `hasNonUniformOrientedFacets()`, `countComponents()`.
+- A broken mesh: `removeFacets([0])` → `isSolid()` False, facets 11; `fillupHoles(1000, 0)` restores
+  12 facets / `isSolid()` True.
+- `Mesh::Feature` has no `.Shape` (only `.Mesh`); read STL via `Mesh.Mesh(path)`.
+- Thin-wall: no reliable automatic check; `avg_wall_mm = 2V/A` is a heuristic only (not in verdict).
+
 ## [0.12.0] - 2026-12-19
 
 ### Added
