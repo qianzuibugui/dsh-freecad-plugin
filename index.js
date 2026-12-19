@@ -16,6 +16,8 @@
  * fc_export（v0.7.0）：加 3mf 格式 + STL 网格精度参数（linear/angular deflection）。
  * 空间注释（v0.8.0）：补上 addon 已有但插件没包装的 5 个 spatial-comment RPC 方法。
  * TechDraw 工程图（v0.9.0）：fc_techdraw_export——3D 模型出 2D 工程图（PDF/SVG）。
+ * 工程加固（v0.10.0）：返回出口门（losslessSanitize，lib/sanitize.js）+ daemon 看护（pingDaemons，每 30s）
+ *   + 按工具注册隔离 + __internals 测试接缝；宿主集成契约见 docs/INTEGRATION.md。
  * 通道升级（v0.4.0）：优先走持久 daemon（runtime/fc_rpc_daemon.py，行 JSON 协议），
  *   daemon 起不来时回退一次性 spawn（fc_rpc.py）——每调省 ~200-400ms 解释器启动。
  * 通道升级（v0.6.0）：daemon 每请求一线程并发（addon 是 ThreadingMixIn），非 GUI 方法
@@ -29,14 +31,15 @@
  */
 import { createHash } from 'node:crypto';
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { rpcCall, findPython, channelStatus } from './lib/rpc.js';
+import { rpcCall, findPython, channelStatus, pingDaemons } from './lib/rpc.js';
 import { registerBundledSkill } from './lib/skill.js';
+import { losslessSanitize, guardToolExecute } from './lib/sanitize.js';
 import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript, techDrawScript } from './lib/scripts.js';
 
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
 
-const VERSION = '0.9.0';
+const VERSION = '0.10.0';
 const NL = String.fromCharCode(10);
 const T = {
     health: 15000,
@@ -254,8 +257,32 @@ export function apply(ctx, config) {
 
     // fc_rt_see 帧去重：上一次截图的 hash（同画面不重复附附件；force=true 强制）
     let lastSeeHash = null;
-    const reg = (key, spec) =>
-        ctx.effect(() => ctx.tools.register(defineTool(spec)), 'dsh-freecad-plugin: ' + key);
+    // v0.10.0：统一注册助手——一处做三件事，26 个工具全受益：
+    //   ① 出口门：execute 返回体一律过 losslessSanitize（宿主门拒收 undefined/NaN/Infinity/-0），
+    //      消毒了就附注 + warn——"一个字段写错"不该让整条回执通道不可用；
+    //   ② 兜底：execute 抛异常被接住、折成可读回执（指引先 fc_health），不上抛打断通道；
+    //   ③ 隔离：单个工具 defineTool/register 失败只记日志，不连累其余工具（降级而非消失）。
+    const reg = (key, spec) => {
+        const wrapped = { ...spec, execute: guardToolExecute(key, spec.execute) };
+        try {
+            ctx.effect(() => ctx.tools.register(defineTool(wrapped)), 'dsh-freecad-plugin: ' + key);
+        }
+        catch (e) {
+            console.error('[dsh-freecad] tool registration failed (' + key + '): ' +
+                (e instanceof Error ? e.message : String(e)));
+        }
+    };
+
+    // v0.10.0：主动看护——每 30s 探活已存在的 daemon，挂起的退役（下次调用自动重建）。
+    // 只探 map 里已有的（懒重建语义不变）；addon 不可达但 daemon 活着不算挂起（pingDaemons 会区分）。
+    ctx.effect(() => {
+        const wd = setInterval(() => {
+            pingDaemons().catch(() => {
+                /* 看护失败静默，下一轮再试 */
+            });
+        }, 30000);
+        return () => clearInterval(wd);
+    }, 'dsh-freecad-plugin: daemon-watchdog');
 
     // ─────────────────────────── 1) fc_health ───────────────────────────
     reg('fc-health', {
@@ -1511,4 +1538,6 @@ export function apply(ctx, config) {
     });
 }
 
-export const __internals = { VERSION, T };
+// v0.10.0：测试接缝——导出内部件，让单测能 import 真实的出口门 / 回执映射并用宿主真校验器
+// 断言"本插件任何一个回执都过得了 lossless-JSON 门"（对齐 dsh-blender-plugin 的 __internals 语义）。
+export const __internals = { VERSION, T, losslessSanitize, capText, renderOne, asRecord };

@@ -1,4 +1,4 @@
-# dsh-freecad-plugin 详情（v0.9.0）
+# dsh-freecad-plugin 详情（v0.10.0）
 
 DSH × FreeCAD 直连插件：让 AI agent 通过 26 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
 

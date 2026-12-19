@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditScript, exportScript, snapshotScript, restoreScript, femProbeScript } from '../lib/scripts.js';
 import { parseSkillFrontmatter } from '../lib/skill.js';
+import { losslessSanitize, guardToolExecute } from '../lib/sanitize.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -137,6 +138,117 @@ t('skill: 真实 SKILL.md frontmatter 合法', () => {
     assert.equal(meta.name, 'freecad-modeling');
     assert.ok(meta.description && meta.description.length > 0);
 });
+
+// ── sanitize.js: losslessSanitize 出口门（同步）──
+t('sanitize: NaN→null + fix 记录', () => {
+    const { value, fixes } = losslessSanitize({ text: 'x', m: NaN });
+    assert.equal(value.m, null);
+    assert.ok(fixes.some((f) => f.includes('NaN')));
+});
+t('sanitize: undefined→null', () => {
+    const { value } = losslessSanitize({ a: undefined });
+    assert.equal(value.a, null);
+});
+t('sanitize: -0→0', () => {
+    const { value, fixes } = losslessSanitize({ z: -0 });
+    assert.equal(Object.is(value.z, -0), false);
+    assert.equal(value.z, 0);
+    assert.ok(fixes.some((f) => f.includes('-0')));
+});
+t('sanitize: ±Infinity→null', () => {
+    const { value } = losslessSanitize({ i: Infinity, j: -Infinity });
+    assert.equal(value.i, null);
+    assert.equal(value.j, null);
+});
+t('sanitize: 良构回执原样透传 + 无 fix', () => {
+    const receipt = { text: '✓ done', image: { attachmentId: 'a1', mediaType: 'image/png', bytes: 123, width: 10, height: 20 } };
+    const { value, fixes } = losslessSanitize(receipt);
+    assert.equal(value.text, '✓ done');
+    assert.deepEqual(value.image, receipt.image);
+    assert.equal(fixes.length, 0);
+});
+t('sanitize: 嵌套 + 数组消毒', () => {
+    const { value, fixes } = losslessSanitize({ box: { w: NaN }, list: [1, Infinity, 3] });
+    assert.equal(value.box.w, null);
+    assert.equal(value.list[1], null);
+    assert.equal(value.list[0], 1);
+    assert.ok(fixes.length >= 2);
+});
+t('sanitize: bigint→string, function→null', () => {
+    const { value } = losslessSanitize({ b: 10n, f: () => {} });
+    assert.equal(value.b, '10');
+    assert.equal(value.f, null);
+});
+t('sanitize: 循环引用→null 不死循环', () => {
+    const o = { name: 'x' };
+    o.self = o;
+    const { value } = losslessSanitize(o);
+    assert.equal(value.name, 'x');
+    assert.equal(value.self, null);
+});
+
+// ── sanitize.js: guardToolExecute 包装（异步，收集后统一 await）──
+const asyncQueue = [];
+const ta = (name, fn) => asyncQueue.push([name, fn]);
+ta('guard: 良构回执原样透传（不附注）', async () => {
+    const origWarn = console.warn;
+    let warned = false;
+    console.warn = () => { warned = true; };
+    try {
+        const receipt = { text: '✓ ok', image: { attachmentId: 'a', mediaType: 'image/png', bytes: 5, width: 1, height: 1 } };
+        const wrapped = guardToolExecute('fc-ok', async () => receipt);
+        const value = await wrapped({}, {});
+        assert.equal(value.text, '✓ ok');
+        assert.deepEqual(value.image, receipt.image);
+        assert.equal(warned, false);
+    }
+    finally {
+        console.warn = origWarn;
+    }
+});
+ta('guard: 消毒并附注到 text', async () => {
+    const origWarn = console.warn, origErr = console.error;
+    let warned = '';
+    console.warn = (s) => { warned = String(s); };
+    console.error = () => {};
+    try {
+        const wrapped = guardToolExecute('fc-test', async () => ({ text: 'hello', m: NaN }));
+        const value = await wrapped({}, {});
+        assert.ok(value.text.startsWith('hello'));
+        assert.ok(value.text.includes('回执已消毒'));
+        assert.equal(value.m, null);
+        assert.ok(warned.includes('fc-test'));
+    }
+    finally {
+        console.warn = origWarn;
+        console.error = origErr;
+    }
+});
+ta('guard: 异常折成可读回执', async () => {
+    const origErr = console.error;
+    console.error = () => {};
+    try {
+        const wrapped = guardToolExecute('fc-boom', async () => { throw new Error('kaboom'); });
+        const value = await wrapped({}, {});
+        assert.ok(value.text.includes('✗'));
+        assert.ok(value.text.includes('kaboom'));
+        assert.ok(value.text.includes('fc_health'));
+    }
+    finally {
+        console.error = origErr;
+    }
+});
+for (const [name, fn] of asyncQueue) {
+    try {
+        await fn();
+        passed++;
+        console.error('✓ ' + name);
+    }
+    catch (e) {
+        failures.push(name + ': ' + (e && e.message ? e.message : String(e)));
+        console.error('✗ ' + name);
+    }
+}
 
 // ── 汇总 ──
 console.log('');

@@ -5,15 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-19
+
+Engineering-hardening release (no new tools; count stays 26), borrowing patterns from
+dsh-blender-plugin.
+
+### Added
+- **Return-channel lossless-JSON gate**: every `fc_*` tool's execute now passes through
+  `losslessSanitize` at a single exit (`lib/sanitize.js`, wrapped by `reg()`). Non-lossless values
+  (undefined / NaN / Infinity / -0 / function / symbol / bigint) are sanitized with an annotation
+  on `text` + `console.warn`, so one bad field can't make the whole tool channel unusable.
+  Exceptions are caught and folded into a readable receipt (pointing at `fc_health`).
+- **Daemon watchdog**: every 30s probe existing persistent daemons (`pingDaemons` in `lib/rpc.js`);
+  a hung daemon (no response in 3s) is retired for lazy rebuild. Addon-unreachable-but-daemon-alive
+  is not mistaken for hung.
+- **Per-tool registration isolation**: a single tool's `defineTool` / register failure is logged,
+  not fatal to the remaining tools (degrade rather than disappear).
+- `docs/AI-INSTALL.md` (AI install prompt) + `docs/INTEGRATION.md` (host-integration contract).
 
 ### Changed
+- `__internals` test seam expanded (`losslessSanitize` / `capText` / `renderOne` / `asRecord`) so
+  unit tests can assert "every receipt passes the host lossless-JSON gate".
 - `freecad-modeling` skill: restructured for progressive disclosure — the core pipeline stays in
   `SKILL.md`; the deep branch-specific content (FEM recipe, TechDraw lessons, spatial-comment
   lifecycle, async `commit(fn)` contract) moved to `skills/freecad-modeling/references/` and is
   read on demand, cutting the always-loaded skill body. Description sharpened (one trigger per
   branch); pipeline steps now carry explicit completion criteria; guardrail wording flipped to
-  positive instructions. No tool / behaviour change.
+  positive instructions.
 - `docs/ROADMAP.md`: added an engineering-discipline subsection (TDD seams, tight debug loop,
   two-axis review) to the dev/test flow, adapted from mattpocock/skills.
 
