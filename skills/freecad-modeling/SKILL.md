@@ -1,11 +1,11 @@
 ---
 name: freecad-modeling
-description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，33 个 fc_* 工具）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/DXF、做 FEM 仿真或 TechDraw 工程图、给模型加空间注释时用。
+description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，30 个 fc_* 工具）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/3mf、做 FEM 仿真、给模型加空间注释时用。
 ---
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-用 33 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
+用 30 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（`Part.makeBox` 等）一律毫米，文档的单位显示设置不影响 API；用户说 cm 就 ×10。
@@ -16,7 +16,7 @@ description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，33 �
 
 ### 1. 任务卡（动手前跟用户确认）
 
-- 零件名 / 文档名；关键尺寸与公差；用途（3D 打印 → stl；工程交换 → step；渲染展示 → glb；2D 图 → pdf/svg）。
+- 零件名 / 文档名；关键尺寸与公差；用途（3D 打印 → stl；工程交换 → step；渲染展示 → glb / 3mf）。
 - FreeCAD 文档是工作单元：一个零件一个文档。
 - **完成判据**：用户确认了任务卡——名称 / 尺寸 / 用途 / 导出格式都定下来。
 
@@ -123,8 +123,8 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 - **命名空间持久**：`_EXEC_NAMESPACE` 是 addon 模块级字典，跨所有 `fc_rt_do`/`fc_rt_do_async` 调用存活——变量不用每次重取；给变量加任务前缀（如 `flange_shape`），避免短名字覆盖别的任务的变量。
 - **文档名净化**：`newDocument("My Doc")` 实际叫 `My_Doc`；重名自动加后缀。一切后续调用用返回体里的实际名。
 - **rollback 的边界**：`fc_rt_do rollback=true` 只恢复 undo 可记录的改动；Boolean / 删面这类拓扑改动回不去。risky 操作前先 `fc_rt_see` 截图存证 / `fc_snapshot`。
-- **STL 导出是网格化**：LinearDeflection=0.1mm 默认精度，打印够用；要更细在 fc_export 里说明（后续版本开放参数）。
-- **截图需要可见视口**：FreeCAD 最小化到无显示时 `fc_rt_see` 会返回空。活动子窗口是 TechDraw 图纸页时也会空——v0.10.1 起 TechDraw 导出 / reload 后自动切回 3D 视图，`fc_rt_see` 空回执也会自动 heal 重试一次。
+- **STL 导出是网格化**：LinearDeflection=0.1mm 默认精度，打印够用；要更细用 fc_export 的 linear_deflection / angular_deflection（默认 0.1 / 0.5）。
+- **截图需要可见视口**：FreeCAD 最小化到无显示时 `fc_rt_see` 会返回空。活动子窗口不是 3D 视图（图纸页 / 表格页 / Start 页）时也会空——v0.10.1 起 reload 后自动切回 3D 视图，`fc_rt_see` 空回执也会自动 heal 重试一次。
 
 ## 工具速查
 
@@ -155,9 +155,6 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 | `fc_comment_update` | 改注释（status 只能 open/resolution_proposed） | 写 |
 | `fc_comment_delete` | 删注释（标记 + sidecar 一并移除） | 写 |
 | `fc_comment_confirm` | 确认解决（须先 resolution_proposed；本意用户确认） | 写 |
-| `fc_techdraw_export` | TechDraw 工程图导出（建页 + 投影视图 → PDF/SVG） | 写 |
-| `fc_techdraw_dimension` | TechDraw 尺寸标注（给页面投影视图加 DrawViewDimension；refs 0 基 Edge0/Vertex0） | 写 |
-| `fc_export_dxf` | DXF 导出（对象 Shape 边 或 TechDraw 视图 2D 可见边；use_polyline） | 写 |
 | `fc_audit_mesh` | 网格体检（solid / 非流形 / 自交 / 非法点 / 朝向 → PASS/FAIL；object 或 STL path） | 读 |
 | `fc_mesh_repair` | 网格修复（补洞 / 去重 / 法线 → 新 Mesh::Feature） | 写 |
 | `fc_sketch` | Sketcher 约束草图（create / add 几何·约束 / set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突索引 + 面积） | 写 |
@@ -169,7 +166,6 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 本技能随包一个 `references/` 目录。**走到对应分支再读相应文件**，其余时候不必读（省上下文）：
 
 - **FEM 仿真**——做结构仿真（应力 / 位移），`fc_fem_run` CalculiX 求解 → `references/fem-simulation.md`：完整配方（试件 → 分析 → 材料 → 网格 → 约束 → 求解）+ ConstraintForce 三件套 + 单位字符串 + Face 编号。
-- **TechDraw 工程图**——3D 出 2D，`fc_techdraw_export` 出 PDF/SVG，`fc_techdraw_dimension` 加尺寸标注（`page` 参数复导出），`fc_export_dxf` 出 DXF → `references/techdraw.md`：参数说明 + 尺寸标注 + DXF + ISO 模板标题栏回填 + 实测坑。
 - **空间注释**——模型里做标记（干涉 / 待修），`fc_comment_*` → `references/spatial-comments.md`：锚点四种给法 + open→proposed→resolved 生命周期 + confirm 留给用户。
 - **异步执行**——重活超出 GUI 耐心或 `fc_rt_do` 已超时，`fc_rt_do_async` + `fc_rt_job` → `references/async-execution.md`：`commit(fn)` 线程安全契约 + 持久命名空间 + SOP。
 - **网格体检 + 修复**——3D 打印前（导出 STL 前）跑网格质量门 → `references/mesh-audit.md`：`fc_audit_mesh`（solid / 非流形 / 自交 → PASS/FAIL）+ `fc_mesh_repair`（补洞 / 去重 / 法线）。

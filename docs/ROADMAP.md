@@ -14,13 +14,13 @@
 
 ## 一、项目定位与大方向
 
-**一句话**：让 AI agent 直接驱动本机 FreeCAD，走通「参数化建模 → 核对 → 几何体检 → 仿真 → 3D/2D 工程交付」的完整闭环；体验对齐 `dsh-blender-plugin`。
+**一句话**：让 AI agent 直接驱动本机 FreeCAD，走通「参数化建模 → 核对 → 几何体检 → 仿真 → 3D 工程交付」的完整闭环；体验对齐 `dsh-blender-plugin`。
 
 **为什么是 FreeCAD**（差异化价值，也是路线图的依据）：
 
 - 参数化 + 特征树（Part / PartDesign / Sketcher / Spreadsheet）——可复算。
 - **FEM 仿真**（CalculiX，FreeCAD 自带 `ccx` / `gmsh`）——多数轻量 CAD 桥没有。
-- **TechDraw 工程图**（PDF / SVG）——工程交付的 2D 一环。
+- **工程图**（TechDraw，PDF / SVG）——曾是工程交付的 2D 一环；**v2.0.0 已彻底移除**，当前工具面不含 2D 出图。
 - 零件库、Mesh 修复、CAM、Assembly、BIM——制造链路全。
 - 开源免费、Python 脚本驱动、XML-RPC 可直连。
 
@@ -28,35 +28,36 @@
 
 **让 AI 从一句需求出发，独立交付一个可制造、可复算的机械零件工程包。**
 
-判据不是「工具能跑」，而是**端到端交付包能过**（v1.0 验收场景：法兰盘）：
+判据不是「工具能跑」，而是**端到端交付包能过**（v1.0 验收场景：法兰盘；v2.0.0 工具面 30 个）：
 
 1. **参数化建模**：Sketcher 约束草图 + PartDesign 特征（Pad / Pocket）或 Spreadsheet 参数表驱动；
    改一个参数 → 重算 → 体积 / bbox 断言一致（可复算）。
 2. **质量门**：`fc_audit` solid-ok；网格体检（自交 / 非流形 / 薄壁）PASS。
-3. **工程图**：`fc_techdraw_export` 产出带尺寸标注 + 标题栏的 PDF。
-4. **制造文件**：STEP + DXF + STL 三件套，回执含 path / bytes / md5。
-5. **一条 e2e 断言覆盖整个场景，全绿**；`BEHAVIOR_MATRIX` 无未覆盖工具。
+3. **制造文件**：STEP + STL 两件套，回执含 path / bytes / md5。
+4. **一条 e2e 断言覆盖整个场景，全绿**；`BEHAVIOR_MATRIX` 无未覆盖工具。
+
+> v1.0 时判据还有「工程图：TechDraw PDF + 尺寸标注」与「DXF」；v2.0.0 决定彻底移除 TechDraw/DXF 工具（见 CHANGELOG 2.0.0），当前不再承诺 2D 出图。
 
 **工程底线**（贯穿始终，不是一次性工作）：
 
 - **结构化**：操作带事务回滚 / 有效性校验 / 受限模式策略，而不是裸脚本。
 - **安全**：受限模式 + IP 过滤；写操作可追溯（快照 / 回滚 / 空间注释）。
 - **质量门**：导出前体检、e2e 全绿、行为矩阵追溯。
-- **打通制造**：2D 工程图、DXF、网格修复、FEM、CAM。
+- **打通制造**：网格修复、FEM、CAM（2D 工程图 / DXF 已移除）。
 
 **里程碑阶梯**（按 §三 路线图的 ★ 优先级推进）：
 
-TechDraw 尺寸标注 → DXF / 网格体检修复 → Sketcher / Spreadsheet / PartDesign →
-Assembly → **v1.0 端到端交付包验收 + npm 发布**。
+网格体检修复 → Sketcher / Spreadsheet / PartDesign → Assembly →
+**v1.0 端到端交付包验收 + npm 发布** → **v2.0.0 移除 TechDraw/DXF（30 工具）**。
 
 **非目标**：不做 FreeCAD 全 API 的机械封装（按场景挑工具）；不做没有真实场景的 BIM / CAM 深水；
 不为「看起来全」堆工具。
 
-**当前状态**：**v1.0.0** · 33 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通 5 条判据：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 工程图（TechDraw PDF + 尺寸标注 + 标题栏）→ 制造文件（STEP + DXF + STL 三件套）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。闭环：3D（GLB / STEP / STL / 3MF）；2D（带标题栏 + 尺寸标注的 PDF / SVG 工程图；DXF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）。
+**当前状态**：**v2.0.0** · 30 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 制造文件（STEP + STL 两件套）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。**v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**；闭环：3D（GLB / STEP / STL / 3MF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）。
 
 ---
 
-## 二、已完成（v0.1.0 → v1.0.0）
+## 二、已完成（v0.1.0 → v2.0.0）
 
 逐版细节见 [`CHANGELOG.md`](../CHANGELOG.md)，这里只列能力里程碑：
 
@@ -80,6 +81,7 @@ Assembly → **v1.0 端到端交付包验收 + npm 发布**。
 | v0.15.0 | Spreadsheet 参数表：`fc_spreadsheet`（create / set cells+alias+公式 / status / bind 对象属性←表达式 / unbind → 每格值 + state + errors + 引用清单） | 32 |
 | v0.16.0 | PartDesign 特征树：`fc_partdesign`（create_body / add_feature pad·pocket·fillet·chamfer·pattern / status → valid·solids·volume·area·bbox·tip·group；失败事务回滚无残留） | 33 |
 | v1.0.0 | **端到端交付包验收**：法兰盘任务卡 → Spreadsheet 驱动 PartDesign 参数化建模 → 改参数重算体积断言 → fc_audit solid-ok + 网格体检 PASS → TechDraw PDF（尺寸标注 + 标题栏）→ STEP + DXF + STL 三件套 → 一条 e2e 全绿（段 12）。不新增工具。 | 33 |
+| v2.0.0 | **彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**（33 → 30 工具）；补工具面注册测试 + 文档一致性测试 + 生成脚本 py_compile 门；restore/reload 数据安全；pattern spacing 修正；losslessSanitize 共享引用修复；超时预算对齐；sketch/spreadsheet 事务化；统一 capText；P2 清理 | 30 |
 
 **通道架构**（贯穿各版本）：
 
@@ -91,10 +93,10 @@ DSH host（Node，index.js）
   → FreeCADMCP addon（FreeCAD 26.x 内，GUI 线程分发）
 ```
 
-**33 个工具**（按读 / 写）：
+**30 个工具**（按读 / 写）：
 
 - **只读（11）**：`fc_health` · `fc_scene_info` · `fc_rt_see` · `fc_audit` · `fc_audit_mesh` · `fc_obj_get` · `fc_selection` · `fc_task_status` · `fc_rt_job` · `fc_parts_list` · `fc_comment_list`
-- **写（22）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_techdraw_export` · `fc_techdraw_dimension` · `fc_export_dxf` · `fc_mesh_repair` · `fc_sketch` · `fc_spreadsheet` · `fc_partdesign`
+- **写（19）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_mesh_repair` · `fc_sketch` · `fc_spreadsheet` · `fc_partdesign`
 
 ---
 
@@ -104,11 +106,11 @@ DSH host（Node，index.js）
 
 按「价值 / 可行性」排序，★★★ 最该先做。可行性依据是 FreeCAD 26.3 实装的工作台（`Assembly` `BIM` `CAM` `Sketcher` `Spreadsheet` `PartDesign` `Mesh` `MeshPart` `TechDraw` `FEM` …，见安装目录 `Mod\`）。
 
-> v0.11.0 已完成 **TechDraw 尺寸标注**（`fc_techdraw_dimension`）；v0.12.0 已完成 **DXF 导出**（`fc_export_dxf`，走 `Import.writeDXFShape`）；v0.13.0 已完成 **网格体检 + 修复**（`fc_audit_mesh` / `fc_mesh_repair`）；v0.14.0 已完成 **Sketcher 约束草图**（`fc_sketch`）；v0.15.0 已完成 **Spreadsheet 参数表**（`fc_spreadsheet`）；v0.16.0 已完成 **PartDesign 特征树**（`fc_partdesign`）。已从下面列表移入 §二。
+> v0.13.0 已完成 **网格体检 + 修复**（`fc_audit_mesh` / `fc_mesh_repair`）；v0.14.0 已完成 **Sketcher 约束草图**（`fc_sketch`）；v0.15.0 已完成 **Spreadsheet 参数表**（`fc_spreadsheet`）；v0.16.0 已完成 **PartDesign 特征树**（`fc_partdesign`）。v0.11.0 / v0.12.0 曾交付 TechDraw 尺寸标注与 DXF，**v2.0.0 已彻底移除**（见 §二）。
 
-### ★★★ 交付闭环补强（已完成）
+### ★★★ 交付闭环补强（已完成 / 部分已下线）
 
-- v0.11.0 尺寸标注 · v0.12.0 DXF · v0.13.0 网格体检 + 修复 · v0.14.0 Sketcher 约束草图 · v0.15.0 Spreadsheet 参数表 · v0.16.0 PartDesign 特征树 —— 六项均已完成，见 §二。
+- v0.13.0 网格体检 + 修复 · v0.14.0 Sketcher 约束草图 · v0.15.0 Spreadsheet 参数表 · v0.16.0 PartDesign 特征树 —— 均已完成，见 §二；v0.11.0 尺寸标注 / v0.12.0 DXF 已于 v2.0.0 下线。
 
 ### ★★ 参数化建模入口（让 AI 建复杂模型，不只素几何）
 
@@ -143,23 +145,6 @@ DSH host（Node，index.js）
 
 - 后台线程**不得直接碰文档 / 视图**——赋 `obj.Shape`、`doc.recompute()`、`addObject`、`save`、`ViewObject` 都会与 GUI 线程竞争。写文档唯一正确方式是注入的 `commit(fn)`（`fn` 跑在 GUI 线程）。违反会卡死 FreeCAD、RPC 随之失联。
 
-**TechDraw 三坑**（v0.9.0 实测）
-
-- 导出前必须在 GUI 里打开页（`ViewObject.doubleClicked()`）+ `Gui.updateGui()` 刷场景——否则 **PDF 报 `OSError Access violation`、SVG 的 `DrawingContent` 为空**。
-- 视图 `X` / `Y` 要在 `addView` **之后**设——否则所有视图叠在页面中心。
-- 标题栏 `EditableTexts` **读取**报 `UnicodeError UTF8 conversion failure`（这批 ISO 模板的坑），但**赋值可用**——直接赋 FC-Title / FC-Date / FC-SC，不读。
-- **导出后活动子窗口停在图纸页**（`TechDrawGui::MDIViewPage`，无 `saveImage`）→ `fc_rt_see` 空回执。
-  v0.10.1 已修：导出 / reload 后 `FreeCADGui.activateView("Gui::View3DInventor", False)` 切回 3D；
-  `fc_rt_see` 空回执时也会自动 heal 重试一次。reload 同样会恢复上次的活动页（同源问题）。
-
-**DXF 导出（v0.12.0 spike 结论，FreeCAD 26.3 实测）**
-
-- `TechDrawGui` **没有** DXF 导出（只有 `exportPageAsPdf` / `exportPageAsSvg`）。
-- `Import.export(objs, "x.dxf")` → `FileNotFoundError`（走外部转换器，不可用）。
-- 可用：`Import.writeDXFShape(shapes, path, 14, usePolyline)` → AC1014 DXF；**只接受位置参数**（关键字 `usePolyline=` 会 `TypeError: takes no keyword arguments`）。
-  3D：传对象的 Shape；2D：传 TechDraw 视图的 `getVisibleEdges()`（页面需在 GUI 打开）。`Import.writeDXFObject(objs, path)` 也可用。
-- `usePolyline=True` 时连续边写 LWPOLYLINE，默认 LINE。
-
 **网格体检（v0.13.0，FreeCAD 26.3 实测）**
 
 - `MeshPart.meshFromShape(Shape=…, LinearDeflection=0.1, AngularDeflection=0.5, Relative=False)` 返回 `Mesh.MeshObject`。
@@ -182,7 +167,7 @@ DSH host（Node，index.js）
 - **`sk.Shape` 是 Wire 不是 Face** → `Shape.Area == 0`；面积要 `Part.Face(wire).Area`（对每条闭合 wire 求和）。
   `addGeometry`/`addConstraint` 之后要 `doc.recompute()` 才拿到 `Shape`（否则 isNull）。
 - 空草图：solve 0 / DoF 0 / FullyConstrained True（回执单独标「空草图」）。
-- `setDatum(index, value)` 接受索引或名字；float 线性尺寸按 mm、角度按 rad；也可传 `App.Units.Quantity("30 mm")` / `"45 deg"`。
+- `setDatum(index, value)` 接受索引或名字；float 线性尺寸按 mm、角度按 rad；也可传 `FreeCAD.Units.Quantity("30 mm")` / `"45 deg"`。
 
 **PartDesign 特征树（v0.16.0，FreeCAD 26.3 实测）**
 
@@ -190,7 +175,9 @@ DSH host（Node，index.js）
   `body.Tip` 跟随最后一个特征，`body.Group` 是特征链。空 Body 的 `Shape.isNull()` 为 True（回执标「空 Body」，不是错误）。
 - **Pocket 方向**：XY（底面）草图 + 材料在上方 → 要 `Reversed=True` 才切进材料（ThroughAll 否则切空气 / 切离材料，体积不变或切穿）。
 - **Fillet / Chamfer**：`Base = (feature, ["Edge1", …])` 或 `UseAllEdges = True`（不给 base）；边名在**上一个特征**的 Shape 上。
-- **LinearPattern**：`Originals = [features]`、`Direction = (axisObj, [""])`、`Length` = 间距、`Occurrences`。
+- **LinearPattern**：`Originals = [features]`、`Direction = (axisObj, [""])`、`Occurrences`；
+  `Mode="Spacing"` 时 `Spacings = [间距] * (occurrences - 1)`（推荐，语义 = 相邻副本间距）；
+  默认 `Mode="Extent"` 时 `Length` 是**总跨度**（实测 Length=30 / Occurrences=4 → Offset=10），不是间距。
   阵列的副本落在实体外时是 no-op（valid、体积不变）——预期行为，不是 bug。
 - **事务回滚**：`doc.openTransaction()` → 建特征 → 失败 `doc.abortTransaction()` + `doc.recompute()`；
   失败特征对象被移除、体积 / Tip 不变。前置检查失败（profile 不存在 / 参数缺）在开事务**之前**抛。
@@ -224,10 +211,12 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 
 `application: applied` = 生效，无需重启 DSH。
 
-**两套互补测试**（任何断言失败 `exit 1`，绿灯 = 全链路绿）：
+**四层验证**（任何断言失败 `exit 1`，绿灯 = 全链路绿）：
 
-- `tests/unit.mjs`——**纯函数层**（无需 FreeCAD，秒级）：`lib/scripts.js` 各脚本生成器的字符串正确性 + skill frontmatter 解析。
-- `tests/e2e.mjs`——**通道 + 脚本层**（需 FreeCAD + addon RPC，约 2–4 分钟含 FEM 求解）：建模 / 体检 / 四格式导出 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 / 注释 / TechDraw / DXF / 网格体检修复 / 草图的端到端行为。
+- `tests/unit.mjs`——**纯函数层**（无需 FreeCAD，秒级）：`lib/scripts.js` 各脚本生成器的字符串正确性 + skill frontmatter 解析 + 出口消毒门 + 生成脚本 `python -m py_compile` 语法门，78 断言。
+- `tests/host.mjs`——**工具面层**（无需 FreeCAD）：`createToolSpecs` 的 30 个工具注册契约、参数校验、超时预算，11 断言。
+- `tests/docs.mjs`——**文档一致性**（无需 FreeCAD）：README / SKILL / locale / package / 矩阵与工具面一致，11 断言。
+- `tests/e2e.mjs`——**通道 + 脚本层**（需 FreeCAD + addon RPC，约 2–4 分钟含 FEM 求解）：建模 / 体检 / 四格式导出 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 / 注释 / 网格体检修复 / 草图 / 参数表 / 特征树（含 pattern 间距 / chamfer）/ 法兰盘整包验收（走工具层）的端到端行为。
 
 **跑法**（本机无 node on PATH，用 DSH 捆绑 node）：
 
@@ -235,24 +224,28 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 $node = "C:\Users\wy\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\node\bin\node.exe"
 $base = "<本目录绝对路径>"
 & $node "$base\tests\unit.mjs"   # 纯函数单测
+& $node "$base\tests\host.mjs"   # 工具面注册 / 参数 / 超时预算
+& $node "$base\tests\docs.mjs"   # 文档与工具清单一致性
 & $node "$base\tests\e2e.mjs"    # 端到端联调（需 FreeCAD 启动）
 ```
 
-**加新工具的套路**（对齐现有 33 个）：
+也可以用 `npm test`（unit + host + docs，无需 FreeCAD）和 `npm run test:e2e`（端到端）；CI 见 `.github/workflows/ci.yml`。
+
+**加新工具的套路**（对齐现有 30 个）：
 
 1. 脚本生成器进 `lib/scripts.js`（结果用 `FC_XXX_JSON` / `FC_XXX_ERR` 标记行回传）。
-2. 工具注册进 `index.js`（`defineTool` + `output.render` + 超时表 `T`）。
-3. e2e 加一段断言；`tests/BEHAVIOR_MATRIX.md` 加一行追溯。
-4. 同步 `README.md` / `docs/DETAIL.md` / `CHANGELOG.md` / `locale/zh+en.json` / `SKILL.md` 的工具数与清单。
+2. 工具规格进 `lib/tool-specs.js`（`reg` + `output.render` + 超时表 `T`；`index.js` 负责 `defineTool` / `ctx.tools.register`）。
+3. `tests/host.mjs` 更新工具 manifest（数量 / 名称 / 参数 / 超时预算）；e2e 加一段断言；`tests/BEHAVIOR_MATRIX.md` 加一行追溯。
+4. 同步 `README.md` / `README.en.md` / `docs/DETAIL.md` / `docs/LIMITATIONS.md` / `CHANGELOG.md` / `locale/zh+en.json` / `SKILL.md` / `docs/ROADMAP.md` 的工具数与清单（`tests/docs.mjs` 会校验）。
 
 **工程纪律**（借鉴 [mattpocock/skills](https://github.com/mattpocock/skills)，在本插件实测有效）：
 
 - **TDD 接缝**（加新工具 / 修 bug）：先在工具接缝（e2e 的断言段）写一条**会红的** e2e → 再写 `lib/scripts.js` 脚本 → 变绿。一次一个垂直切片，别先写全测试再批量实现；期望值要来自独立真源（已知正确的字面量 / 规格），别让断言用和代码相同的方式重算（同义反复测试）。
-- **调试环**（遇到 FreeCAD 坑 / 回归）：先建一个**能变红的紧反馈环**（一条命令：一段 e2e、或一次 `fc_rt_do` 调用，断言到具体症状）——**环没红之前不提假设**。红了再最小化到最小复现；列 3–5 个可证伪假设并排序；一次只改一个变量；调试日志打 `[DEBUG-xxx]` 标签便于 grep 清理；修复前先用回归测试锁住。TechDraw 三坑就是这样挖出来的。
+- **调试环**（遇到 FreeCAD 坑 / 回归）：先建一个**能变红的紧反馈环**（一条命令：一段 e2e、或一次 `fc_rt_do` 调用，断言到具体症状）——**环没红之前不提假设**。红了再最小化到最小复现；列 3–5 个可证伪假设并排序；一次只改一个变量；调试日志打 `[DEBUG-xxx]` 标签便于 grep 清理；修复前先用回归测试锁住。FreeCAD 的很多坑就是这样挖出来的。
 - **双轴评审**（push / 发布前）：并行开两个子代理审 fixed point 以来的 diff——一轴 **Standards**（仓库规范 + Fowler 异味基线），一轴 **Spec**（是否忠实于 ROADMAP / issue 的意图）。两轴分开报，不混排（一轴过不代表另一轴过）。
 
 **前置条件**（e2e 需要）：FreeCAD 26.x 启动 + FreeCADMCP addon RPC 在 9875（`auto_start_rpc`）+ Python 3.10+。`fc_health` 一次定位是哪层断了。
 
 ---
 
-*最后更新：2026-12-19 · v1.0.0 · 33 工具*
+*最后更新：2026-12-19 · v2.0.0 · 30 工具*

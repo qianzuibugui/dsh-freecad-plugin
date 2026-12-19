@@ -1,6 +1,7 @@
-# dsh-freecad-plugin 详情（v0.15.0）
+# dsh-freecad-plugin 详情（v2.0.0）
 
-DSH × FreeCAD 直连插件：让 AI agent 通过 33 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
+DSH × FreeCAD 直连插件：让 AI agent 通过 30 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
+v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出（原 33 工具 → 30）。
 
 ## 架构
 
@@ -62,9 +63,6 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 | `fc_comment_update` | 改注释正文/类别/状态/解决备注（status 只能 open/resolution_proposed） | 写 |
 | `fc_comment_delete` | 删注释（视口标记 + sidecar 记录一并移除） | 写 |
 | `fc_comment_confirm` | 确认解决（标记 resolved；须先 resolution_proposed；addon 本意是用户确认） | 写 |
-| `fc_techdraw_export` | TechDraw 工程图导出（建页 + 投影视图 → PDF/SVG；补工程交付闭环） | 写 |
-| `fc_techdraw_dimension` | TechDraw 尺寸标注：给页面投影视图加 DrawViewDimension（Distance / DistanceX / DistanceY / Radius / Diameter / Angle / Angle3Pt；refs 0 基 Edge0/Vertex0；x/y 自动或给定） | 写 |
-| `fc_export_dxf` | DXF 导出（AC1014）：对象 Shape 边 或 TechDraw 视图的 2D 可见边 → DXF（给 CAM / 激光切割）；`use_polyline` 可选 | 写 |
 | `fc_audit_mesh` | 网格体检（3D 打印前质量门）：solid(watertight) / 非流形 / 自交 / 非法点 / 邻接 / 朝向 / 分量 / facets / volume / area → PASS / FAIL；object 或 STL path | 读 |
 | `fc_mesh_repair` | 网格修复：去重去非法点 → removeNonManifolds → fixSelfIntersections → harmonizeNormals → fillupHoles → 新 Mesh::Feature（before/after 体检回执） | 写 |
 | `fc_sketch` | Sketcher 约束草图：create / add（geometry: line·rect·circle·arc·point·polyline + constraints）/ set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突·冗余索引 + closed + area（Wire→Part.Face）+ bbox + 清单 | 写 |
@@ -85,8 +83,8 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 - **fc_health 报 connection refused**：FreeCAD 没开，或 addon 没起 RPC。启动 FreeCAD；
   检查 `freecad_mcp_settings.json` 的 `auto_start_rpc`。
 - **fc_health 报无法启动 Python**：设置 config.python 为绝对路径，或设环境变量 FC_PYTHON。
-- **fc_rt_see 返回空**：先看活动子窗口——TechDraw 导出 / 重载后它可能停在图纸页
-  （`TechDrawGui::MDIViewPage`，无 `saveImage`），不是「没文档」。v0.10.1 起：TechDraw 导出 /
+- **fc_rt_see 返回空**：先看活动子窗口——重载后它可能停在图纸页
+  （`TechDrawGui::MDIViewPage`，无 `saveImage`），不是「没文档」。v0.10.1 起：
   `fc_reload_document` 后自动切回 3D 视图；`fc_rt_see` 空回执时也会自动 heal
   （`FreeCADGui.activateView("Gui::View3DInventor", False)`）重试一次。仍失败才考虑：
   文档没打开 / FreeCAD 最小化无显示视口 / `doc_name` 不是当前活动文档。
@@ -94,12 +92,18 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 
 ## 测试
 
-两套互补测试（任何断言失败都 `exit 1`，绿灯 = 全链路绿）：
+四层验证（任何断言失败都 `exit 1`，绿灯 = 全链路绿）：
 
 - `tests/unit.mjs` —— **纯函数层**（无需 FreeCAD，秒级）：scripts.js 各脚本生成器的字符串正确性
-  （pyLit / 格式分支 / 精度注入 / 标记行）+ skill.js frontmatter 解析，61 断言。
+  （pyLit / 格式分支 / 精度注入 / 标记行）+ skill.js frontmatter 解析 + 出口消毒门 + 生成脚本
+  `python -m py_compile` 语法门，**78 断言**。
+- `tests/host.mjs` —— **工具面层**（无需 FreeCAD）：`createToolSpecs` 的 30 个工具注册契约、参数校验、
+  超时预算，**11 断言**。
+- `tests/docs.mjs` —— **文档一致性**（无需 FreeCAD）：README / SKILL / locale / package / 矩阵
+  与工具面一致，**11 断言**。
 - `tests/e2e.mjs` —— **通道 + 脚本层**（需 FreeCAD + addon RPC，约 2-4 分钟含 FEM 求解）：
-  建模 / 体检 / 四格式导出 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 的端到端行为。
+  建模 / 体检 / 四格式导出 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 / 注释 / 网格 /
+  草图 / 参数表 / 特征树（含 pattern 间距 / chamfer）/ 法兰盘整包验收（走工具层）。
 
 跑法（本机无 node on PATH，用 DSH 的 Electron 当 node）：
 
@@ -107,8 +111,12 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 $env:ELECTRON_RUN_AS_NODE=1
 $exe = 'C:\Users\wy\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe'
 & $exe tests\unit.mjs   # 纯函数单测
+& $exe tests\host.mjs   # 工具面注册 / 参数 / 超时预算
+& $exe tests\docs.mjs   # 文档与工具清单一致性
 & $exe tests\e2e.mjs    # 端到端联调
 ```
+
+也可以用 `npm test`（unit + host + docs，无需 FreeCAD）和 `npm run test:e2e`（端到端）。
 
 覆盖追溯见 `tests/BEHAVIOR_MATRIX.md`（工具 → addon 方法 → e2e/unit 覆盖 + 已知边界）。
 

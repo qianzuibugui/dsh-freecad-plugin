@@ -5,6 +5,76 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-19
+
+**v2.0.0 —— 彻底移除 TechDraw/DXF，工具面 33 → 30；补工具面 / 文档测试，修数据安全与正确性。**
+
+### Removed (breaking)
+- 彻底移除 TechDraw 工程图导出 `fc_techdraw_export`、尺寸标注 `fc_techdraw_dimension`、DXF 导出
+  `fc_export_dxf`：
+  - `index.js` 不再注册这三个工具（30 个工具：11 读 + 19 写）。
+  - `lib/scripts.js` 删除 `techDrawScript` / `techDrawDimensionScript` / `dxfExportScript`（约 500 行
+    死代码）与 `T.techdraw`。
+  - 删除 `skills/freecad-modeling/references/techdraw.md`。
+  - 测试、README / README.en / SKILL / DETAIL / LIMITATIONS / PLAN / ROADMAP / locale / market-entry /
+    BEHAVIOR_MATRIX 全部同步移除相关描述。
+- npm 上 `1.0.0` 仍为 33 工具版；`2.0.0` 为本地新版本（**未发布**，需用户确认后手动 npm publish）。
+
+### Added
+- `tests/host.mjs`（11 断言）：`createToolSpecs` 工具面注册契约（30 工具名 / 唯一 key / 参数 /
+  output.render / timeoutMs / isConcurrencySafe / 参数校验 / 超时预算）。
+- `tests/docs.mjs`（11 断言）：README / README.en / SKILL / locale / DETAIL / LIMITATIONS / package /
+  BEHAVIOR_MATRIX / ROADMAP / PLAN / CHANGELOG 与工具面一致性。
+- `tests/unit.mjs` 新增生成脚本 `python -m py_compile` 语法门（全部 14 个生成脚本），以及共享引用
+  DAG、capText 幂等、guard 长回执截断、restore force / 安全守卫、reloadSafety、pattern spacing、
+  unique name、FreeCAD.Units.Quantity 等断言；unit **78 断言**。
+- `package.json` scripts：`npm test`（unit + host + docs，无需 FreeCAD）、`npm run test:e2e`、
+  `npm run test:all`；`tests/BEHAVIOR_MATRIX.md` 纳入 npm files；`.github/workflows/ci.yml`
+  （windows-latest，Node 24 + Python 3.12，跑 `npm test`）。
+- 文档：`docs/LIMITATIONS.md`（用户向已知限制 + 安全边界）、`README.en.md`（英文 README）——
+  之前未提交的文档工作一并纳入 2.0.0。
+- 安全边界文档：`fc_rt_do` / `fc_rt_do_async` 是任意 Python 执行（非沙箱）；非 loopback `rpcHost` 警告。
+
+### Fixed
+- **数据安全**：`fc_restore` 在安全快照失败（未存盘且无 saveCopy / saveCopy 异常 / 快照为空）时默认
+  中止，不关闭当前文档；新增 `force=true` 可显式跳过；`open(snap)` 失败时尝试重开安全快照。
+  `fc_reload_document` 重载前自动 `saveCopy` 到 `pre_reload` 快照，失败则中止（`force=true` 可跳过），
+  回执给出安全快照路径。
+- **pattern spacing**：`fc_partdesign` 的 `pattern` 改用 `Mode="Spacing"` +
+  `Spacings=[spacing]*(occurrences-1)`（相邻副本间距），不再把 `spacing` 当 Extent 总跨度
+  （旧实现 spacing=20 / occurrences=3 实际 pitch=10，体积断言会错）。
+- **losslessSanitize**：只把当前递归路径当环检测（`finally` 里 `seen.delete`）；共享引用（DAG）
+  不再被误判为循环引用置 null。
+- **超时预算**：`fc_rt_do` / `fc_export` 的 RPC 超时上限从 600s 提到 `HOST_MAX=1830000ms`
+  （addon 1800s + 15s 余量）；`fc_fem_run` 上限对齐；`fc_health` 15s→40s、`fc_scene_info` 30s→90s、
+  `fc_rt_see` 60s→150s（覆盖 heal 重试）、`fc_reload_document` 60s→100s（覆盖 pre_reload 快照）；
+  内部默认 RPC 超时与宿主预算分离（`DO_RPC_TIMEOUT` / `EXPORT_RPC_TIMEOUT` / `FEM_RPC_TIMEOUT` /
+  `SEE_RPC_TIMEOUT` / `RELOAD_RPC_TIMEOUT`）。
+- **事务**：`fc_sketch` / `fc_spreadsheet` 的写操作全部包 `openTransaction` / `commitTransaction` /
+  `abortTransaction`（失败回滚，和 `fc_partdesign` 一致）；`bind` 失败不再留下无效表达式。
+- **统一出口截断**：`capText` 移到 `lib/sanitize.js` 并在 `guardToolExecute` 统一应用
+  （sketch / spreadsheet / partdesign 的格式化回执也受 16K 上限保护）；`fc_obj_get` 超长时自动降级为
+  摘要，不再截坏 JSON；新增 `properties` / `summary` 参数。
+- **fc_audit**：忽略草图 / 基准 / Origin 辅助对象（PartDesign 文档不再因这些对象被误报 WARN），
+  并对 `Shape.isNull()` 做异常容错（避免某些对象上 AttributeError 使整个审计失败）。
+- `_pd_unique_name` 重名从 `Pad001` 开始（不再跳号到 `Pad002`）；`sketchScript` 改用
+  `FreeCAD.Units.Quantity`（不依赖未声明的全局 `App`）。
+- `fc_rt_see` 帧去重按 doc/view/focus 分 key；`isConcurrencySafe` 改为 false（heal 会切活动视图）。
+- **daemon 生命周期**：新增 `disposeDaemons()`，`index.js` 通过 `ctx.effect` 在插件卸载 / 热重载时
+  退役全部 daemon（避免孤儿进程）；daemon 线程数上限 `MAX_WORKERS=16`（背压）；
+  `fc_rpc.py` / `fc_rpc_daemon.py` 的 `_call` 抽到 `runtime/fc_rpc_common.py`，消除重复。
+
+### Changed
+- `VERSION` 单一真源：`lib/tool-specs.js` 读 `package.json` 的 version（2.0.0），host 测试校验一致。
+- `index.js` 拆分为薄入口（defineTool / ctx.tools.register / skill 注册 / watchdog / dispose）+
+  `lib/tool-specs.js`（工具规格 / 回执格式化 / 参数校验）。
+- `docs/market-entry.json` 同步到 2.0.0 / 30 工具；关键词移除 techdraw / dxf / engineering-drawing。
+- e2e 法兰盘验收段改走工具包装层（`createToolSpecs` + `execute`）：fc_spreadsheet → fc_sketch →
+  fc_partdesign Pad/Pocket → fc_rt_do PolarPattern → fc_spreadsheet 改参数 → fc_audit / fc_audit_mesh →
+  fc_export STEP + STL；新增 pattern 间距 + chamfer 真实 e2e 断言。
+- README / README.en / SKILL / DETAIL / LIMITATIONS / ROADMAP / PLAN / BEHAVIOR_MATRIX 更新到
+  30 工具、v2.0.0。
+
 ## [1.0.0] - 2026-12-19
 
 **v1.0 —— 端到端交付包验收通过。** ROADMAP §一 的 5 条 North Star 判据全部由一条 e2e（`tests/e2e.mjs` 段 12）跑通：

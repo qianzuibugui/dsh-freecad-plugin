@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "FreeCAD 直连插件",
-    "description": "33 个工具直接驱动本机 FreeCAD：健康检查 / 场景信息 / GUI 线程执行 Python / 视口截图 / 几何体检 / GLB·STEP·STL·3mf 导出（STL 精度可调）/ 后台异步执行 / 任务轮询 / 结构化对象操作（建改查删）/ 选择读取 / 同步任务状态 / 文档快照与回滚 / CalculiX FEM 求解 / 零件库浏览与插入 / 文档重载 / 空间注释（建/列/改/删/确认解决）/ TechDraw 工程图导出（PDF/SVG）/ TechDraw 尺寸标注（Distance/DistanceX/DistanceY/Radius/Diameter/Angle）/ DXF 导出（对象 Shape 边 或 TechDraw 视图 2D 可见边）/ 网格体检（watertight·非流形·自交）/ 网格修复（补洞·去重·法线）/ Sketcher 约束草图（fc_sketch：画几何 + 加约束 + solve/DoF 全约束校验 + 改约束值 + 面积）/ Spreadsheet 参数表（fc_spreadsheet：cells + 公式 + alias → 对象属性表达式绑定 + 改单元格重算）/ PartDesign 特征树（fc_partdesign：Pad / Pocket / Fillet / Chamfer / Pattern 结构化封装 + 事务回滚）。需要 FreeCAD 已启动且 FreeCADMCP addon 的 RPC 服务已运行（已配置自动启动）。随包 freecad-modeling 建模技能。",
+    "description": "30 个工具直接驱动本机 FreeCAD：健康检查 / 场景信息 / GUI 线程执行 Python / 视口截图 / 几何体检 / GLB·STEP·STL·3mf 导出（STL 精度可调）/ 后台异步执行 / 任务轮询 / 结构化对象操作（建改查删）/ 选择读取 / 同步任务状态 / 文档快照与回滚 / CalculiX FEM 求解 / 零件库浏览与插入 / 文档重载 / 空间注释（建/列/改/删/确认解决）/ 网格体检（watertight·非流形·自交）/ 网格修复（补洞·去重·法线）/ Sketcher 约束草图（fc_sketch：画几何 + 加约束 + solve/DoF 全约束校验 + 改约束值 + 面积）/ Spreadsheet 参数表（fc_spreadsheet：cells + 公式 + alias → 对象属性表达式绑定 + 改单元格重算）/ PartDesign 特征树（fc_partdesign：Pad / Pocket / Fillet / Chamfer / Pattern 结构化封装 + 事务回滚）。需要 FreeCAD 已启动且 FreeCADMCP addon 的 RPC 服务已运行（已配置自动启动）。随包 freecad-modeling 建模技能。",
     "detail": "docs/DETAIL.md"
   }
 }

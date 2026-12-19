@@ -34,7 +34,7 @@ fc_partdesign: doc=flange, action=status, body=Body
 | `pocket` | `profile` + `type`（Length 默认 / ThroughAll / UpToFace / UpToFirst）+ `length`（type=Length 时） | `reversed` / `midplane` |
 | `fillet` | `radius`（mm） | `base`（`[特征名, [边名…]]`；不给 = UseAllEdges） |
 | `chamfer` | `size`（mm） | `angle`（度）/ `base`（同 fillet） |
-| `pattern` | `originals`（`[特征名…]`）+ `spacing`（mm） | `occurrences`（默认 2）/ `direction`（轴对象名，默认 Body X 轴）/ `reversed` |
+| `pattern` | `originals`（`[特征名…]`）+ `spacing`（相邻副本间距 mm） | `occurrences`（默认 2）/ `direction`（轴对象名，默认 Body X 轴）/ `reversed` |
 
 - `profile` 必须是 `Sketcher::SketchObject`（用 `fc_sketch` 建，或 `fc_rt_do` 里 `addObject` + `addGeometry` + 约束）。
 - `base` 的边名在**上一个特征**的 Shape 上（`Edge1` / `Edge3` …，0 基还是 1 基看 FreeCAD 的边命名——PartDesign 用 `Edge1` 起）。
@@ -53,6 +53,7 @@ fc_partdesign: doc=flange, action=status, body=Body
 - **Pocket 方向**：XY（底面）草图 + 材料在上方 → 要 `reversed=true` 才切进材料；`ThroughAll` 不反转会切空气（体积不变）或切穿。
 - **Fillet / Chamfer**：`base` 不给 = `UseAllEdges=True`（所有边倒角 / 倒角）；给 `base` 只倒指定边。边名在上一特征的 Shape 上。
 - **LinearPattern**：阵列副本落在实体外时是 **no-op**（valid、体积不变）——预期，不是 bug。要切出第二个孔，`spacing` 要让副本落在材料内。
+  工具用 `Mode="Spacing"` + `Spacings=[spacing]*(occurrences-1)` 实现「相邻副本间距」；FreeCAD 默认 `Mode="Extent"` 时 `Length` 是总跨度，不是间距。
 - **空 Body** 的 `Shape.isNull()` 为 True；**空 Shape 的 BoundBox 是 ±Infinity** → 回执折成 `null`（JSON 不接受 Infinity）。
 - **事务回滚**：前置检查失败（profile 不存在 / 参数缺）在开事务**之前**抛；特征计算失败（State 含 Invalid）在事务内 `abortTransaction()`。
 - **宿主把 `json` 型数组参数（`originals` / `base`）传成 JSON 字符串** → `index.js` 先折成数组再给脚本。

@@ -3,6 +3,9 @@
 依据 [`ROADMAP.md`](ROADMAP.md) 的「长远目标（North Star）」与 §三 路线图。
 把「接下来做什么」变成可执行的分阶段计划：每阶段有目标、交付物、**机器可验的验收判据**、规模、依赖。
 
+> **v2.0.0 更新（2026-12-19）**：TechDraw 工程图导出 / 尺寸标注 / DXF 导出已彻底移除（P1、P2 下线），
+> 工具面 33 → 30。本文件保留 v0.11 → v1.0 的历史计划；当前状态见 README / ROADMAP。
+
 ---
 
 ## 0. 总目标
@@ -14,7 +17,7 @@
 1. 参数化建模——Sketcher 约束草图 + PartDesign 特征或 Spreadsheet 参数表驱动；改一个参数重算，体积 / bbox 断言一致
 2. 质量门——`fc_audit` solid-ok + 网格体检 PASS
 3. 工程图——带尺寸标注 + 标题栏的 PDF
-4. 制造文件——STEP + DXF + STL 三件套（path / bytes / md5 回执）
+4. 制造文件——STEP + STL 两件套（v1.0 当时含 DXF；v2.0.0 起移除 DXF）
 5. 一条 e2e 覆盖整个场景，全绿；`BEHAVIOR_MATRIX` 无未覆盖工具
 
 ---
@@ -44,7 +47,7 @@
 
 ### P1 · v0.11 · TechDraw 尺寸标注
 
-**状态**：✅ 已完成（v0.11.0）
+**状态**：⛔ 已下线（v2.0.0 移除 TechDraw 工具；历史实现见 v0.11.0）
 
 **目标**：工程图从「能看」到「能用」——给投影视图加尺寸标注（距离 / 半径 / 直径 / 角度）。
 
@@ -69,7 +72,7 @@
 
 ### P2 · v0.12 · DXF 导出（先 spike）
 
-**状态**：✅ 已完成（v0.12.0）
+**状态**：⛔ 已下线（v2.0.0 移除 DXF 工具；历史实现见 v0.12.0）
 
 **目标**：制造 / CAM 要的 DXF。
 
@@ -143,7 +146,7 @@
 **状态**：✅ 已完成（v1.0.0）——法兰盘端到端 e2e（段 12）全绿；**npm 已发布**（`dsh-freecad-plugin@1.0.0`，2026-12-19）。
 
 **验收**（= ROADMAP §一 的 5 条）：
-- 法兰盘任务卡 → 参数化建模 → 改参数重算断言 → `fc_audit` solid-ok + 网格体检 PASS → 带尺寸标注 + 标题栏的 PDF → STEP + DXF + STL → 一条 e2e 全绿、BEHAVIOR_MATRIX 无未覆盖。
+- 法兰盘任务卡 → 参数化建模 → 改参数重算断言 → `fc_audit` solid-ok + 网格体检 PASS → STEP + STL → 一条 e2e 全绿、BEHAVIOR_MATRIX 无未覆盖（v1.0 当时还含 TechDraw PDF / DXF，v2.0.0 已移除）。
 - 文档：README / DETAIL / SKILL / ROADMAP / CHANGELOG 同步，version = 1.0.0。
 - ~~npm 发布（需用户确认）~~ → ✅ 已发布（`dsh-freecad-plugin@1.0.0`）。
 
@@ -186,8 +189,8 @@
 
 | 阶段 | 状态 |
 |---|---|
-| P1 TechDraw 尺寸标注 | ✅ 已完成（v0.11.0） |
-| P2 DXF | ✅ 已完成（v0.12.0） |
+| P1 TechDraw 尺寸标注 | ⛔ 已下线（v2.0.0 移除） |
+| P2 DXF | ⛔ 已下线（v2.0.0 移除） |
 | P3 网格体检 + 修复 | ✅ 已完成（v0.13.0） |
 | P4 Sketcher | ✅ 已完成（v0.14.0） |
 | P5 Spreadsheet | ✅ 已完成（v0.15.0） |
@@ -197,4 +200,4 @@
 
 ---
 
-*最后更新：2026-12-19 · 依据 ROADMAP e74e0fd*
+*最后更新：2026-12-19 · v2.0.0（移除 TechDraw/DXF）· 历史计划依据 ROADMAP e74e0fd*
