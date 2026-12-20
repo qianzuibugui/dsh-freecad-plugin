@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { auditScript, exportScript, snapshotScript, restoreScript, reloadSafetyScript, femProbeScript, activate3DViewScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript, measureScript } from '../lib/scripts.js';
 import { parseSkillFrontmatter } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute, capText } from '../lib/sanitize.js';
-import { findPython } from '../lib/rpc.js';
+import { findPython, pingDaemons, __test as rpcTest } from '../lib/rpc.js';
 import { probePort, freecadExeCandidates, findFreeCADExe, formatLaunchReport } from '../lib/launch.js';
 import { applyEnvelope, classifyReceipt, CODES, isKnownCode } from '../lib/envelope.js';
 import { createToolSpecs, __internals } from '../lib/tool-specs.js';
@@ -822,6 +822,20 @@ t('measure: 四种 action + 引用解析 + 标记', () => {
     assert.ok(measureScript({ action: 'interference', objects: ['A', 'B'], tolerance: 0.01 }).includes('object_specs = ["A","B"]'));
     assert.ok(measureScript({ action: 'interference', tolerance: 0.01 }).includes('tolerance = 0.01'));
 });
+t('measure: timeout 预算——默认 300s、显式放宽、上限 1800s、非法值拦截', () => {
+    assert.equal(__internals.T.measure, 1830000);
+    const d = __internals.resolveMeasureTimeout(undefined);
+    assert.equal(d.seconds, 300);
+    assert.equal(d.rpcMs, 315000);
+    const m = __internals.resolveMeasureTimeout(600);
+    assert.equal(m.seconds, 600);
+    assert.equal(m.rpcMs, 615000);
+    const hi = __internals.resolveMeasureTimeout(99999);
+    assert.equal(hi.seconds, 1800);
+    assert.equal(hi.rpcMs, 1815000);
+    assert.ok(__internals.resolveMeasureTimeout(0).error.includes('timeout'));
+    assert.ok(__internals.resolveMeasureTimeout('abc').error.includes('timeout'));
+});
 t('capabilities: 全绿矩阵 + 工具状态', () => {
     const m = buildCapabilityMatrix({
         rpcOk: true,
@@ -913,6 +927,69 @@ t('render: 导出回读 / 测量 / dry-run 文案', () => {
         tip: 'Pad', group: ['Pad'], dry_run: true,
     });
     assert.ok(dry.includes('dry_run: true'));
+});
+
+// ── rpc.js: daemon 看护（v2.1.1 长任务误杀修复）──
+ta('watchdog: 有在途请求时跳过探活，不误杀 daemon', async () => {
+    const writes = [];
+    const state = {
+        key: 'unit-busy:1', alive: true, pending: new Map([[99, () => {}]]), nextId: 100,
+        child: { stdin: { write: (s) => writes.push(s) }, kill: () => { throw new Error('不应 kill'); } },
+    };
+    rpcTest.daemons.set(state.key, state);
+    try {
+        const out = await pingDaemons(30);
+        assert.equal(out.length, 1);
+        assert.equal(out[0].skipped, 'busy');
+        assert.equal(out[0].responsive, null);
+        assert.equal(out[0].alive, true);
+        assert.equal(writes.length, 0, 'busy 时不应发 ping');
+        assert.equal(state.alive, true);
+        assert.equal(rpcTest.daemons.get(state.key), state);
+    }
+    finally {
+        rpcTest.daemons.delete(state.key);
+    }
+});
+ta('watchdog: 探活期间变成 busy → 超时不退役', async () => {
+    const pending = new Map();
+    let killed = false;
+    const state = {
+        key: 'unit-busy:2', alive: true, pending, nextId: 1,
+        child: {
+            stdin: { write: () => { pending.set(999, () => {}); } }, // 模拟探活期间来了新请求
+            kill: () => { killed = true; },
+        },
+    };
+    rpcTest.daemons.set(state.key, state);
+    try {
+        const out = await pingDaemons(30);
+        assert.equal(killed, false);
+        assert.equal(state.alive, true);
+        assert.equal(out[0].skipped, 'busy');
+        assert.equal(rpcTest.daemons.get(state.key), state);
+    }
+    finally {
+        rpcTest.daemons.delete(state.key);
+    }
+});
+ta('watchdog: 空闲 daemon 探活超时仍退役（回归）', async () => {
+    let killed = false;
+    const state = {
+        key: 'unit-idle:3', alive: true, pending: new Map(), nextId: 1,
+        child: { stdin: { write: () => {} }, kill: () => { killed = true; } },
+    };
+    rpcTest.daemons.set(state.key, state);
+    try {
+        const out = await pingDaemons(30);
+        assert.equal(killed, true);
+        assert.equal(state.alive, false);
+        assert.equal(out[0].responsive, false);
+        assert.equal(rpcTest.daemons.has(state.key), false);
+    }
+    finally {
+        rpcTest.daemons.delete(state.key);
+    }
 });
 
 for (const [name, fn] of asyncQueue) {

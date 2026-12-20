@@ -58,14 +58,14 @@ $base = '<本目录绝对路径>'
 | `fc_comment_delete` | delete_spatial_comment | ✓ comment_delete | 删除后列表不再出现 |
 | `fc_comment_confirm` | confirm_spatial_comment_resolution | ✓ comment_confirm | 须先 resolution_proposed |
 | `fc_audit_mesh` | execute_code（meshAuditScript） | ✓ mesh_audit_bad / mesh_audit_good / mesh_audit_after | 坏网格 FAIL（solid false, facets 11）；正常 PASS |
-| `fc_measure` | execute_code（measureScript） | ✓ measure_setup / measure_distance / measure_angle / measure_diameter / measure_interference_hit / measure_interference_nohit | 距离 / 角度 / 直径 / 干涉；干涉命中 `INTERFERENCE_FOUND` |
+| `fc_measure` | execute_code（measureScript） | ✓ measure_setup / measure_distance / measure_angle / measure_diameter / measure_interference_hit / measure_interference_nohit | 距离 / 角度 / 直径 / 干涉；干涉命中 `INTERFERENCE_FOUND`；`timeout` 默认 300s / 上限 1800s，非法值拦截 |
 | `fc_mesh_repair` | execute_code（meshRepairScript） | ✓ mesh_repair | before FAIL → after PASS；新 Mesh::Feature |
 | `fc_sketch` | execute_code（sketchScript） | ✓ sketch_create / sketch_geometry / sketch_constrained / sketch_set_datum / sketch_under / sketch_over / sketch_recover | rect 4 线 → 11 约束 → solve 0 / DoF 0 → set_datum → 面积 600↔1200；欠约束 DoF 1；冲突 solve -4（0 基 conflicting [9,11]）→ 删约束恢复 |
 | `fc_spreadsheet` | execute_code（spreadsheetScript） | ✓ sheet_create / sheet_set / sheet_bind / sheet_status / sheet_change / sheet_unbind | create Params → set 3 cells+alias → bind ParamBox（alias 回退 + 显式表达式）→ status 3 条引用 → 改 width 20→50 → recompute → 体积 60000 → unbind |
 | `fc_partdesign` | execute_code（partDesignScript） | ✓ pd_create_body / pd_pad / pd_pocket / pd_fillet / pd_bad_pad / pd_rollback / pd_pattern_sketch / pd_pattern_pad / pd_pattern_pocket / pd_pattern / pd_pattern_props / pd_chamfer_sketch / pd_chamfer_pad / pd_chamfer / pd_extra_cleanup | create_body → rect 草图 → pad 6000 → pocket ThroughAll ≈5214.6 → fillet UseAllEdges（变小仍 valid）→ open-wire pad 失败 → 事务回滚无残留；pattern spacing=20/occurrences=3 体积 5748.67（只切 2 孔，x=70 副本落板外 no-op）且 Spacings=[20,20]；chamfer size=1 valid 且体积变小 |
 | （端到端）法兰盘验收 | 多工具组合（spreadsheet + sketch + partdesign + rt_do + audit + audit_mesh + export） | ✓ flange_build / flange_change / flange_audit / flange_mesh_audit / flange_step / flange_stl | 参数化建模 + 改参数重算体积断言 + solid-ok + 网格 PASS + STEP/STL 两件套 md5；v2.0.0 起走工具包装层 |
 
-## unit.mjs 覆盖（104 断言）
+## unit.mjs 覆盖（108 断言）
 
 - **auditScript**：FC_AUDIT_JSON 标记 / 遍历文档对象 / 无实体体积 None / 忽略草图·基准·Origin 辅助对象 / isNull 容错
 - **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记 / **默认回读校验 + verify=false 跳过**
@@ -86,8 +86,10 @@ $base = '<本目录绝对路径>'
 - **envelope.js（统一回执信封，v2.1.0）**：classifyReceipt 各码分类（OK / INVALID_ARGS / RPC_UNREACHABLE / RPC_FAILED / EXEC_FAILED / NO_RECEIPT / RECEIPT_PARSE_FAILED / TIMEOUT_STILL_RUNNING / RESTRICTED_MODE / TRANSACTION_BLOCKED / AUDIT_PASS·WARN·FAIL / MESH_PASS·FAIL / SKETCH_* / LAUNCH_* / NO_* 空状态 / COMMENT_FAILED / OBJECT_FAILED / EXPORT_FAILED / FEM_FAILED / SHAPE_INVALID / SPREADSHEET_FAILED）/ 分类结果都在 CODES 目录且 ok 一致 / applyEnvelope 不改 text·不改入参·保留 image·失败带 error / details 抠 task_id·solve·dof·mutation / 非回执值原样返回 / override 优先；guard 套信封（成功·失败·异常 TOOL_INTERNAL_ERROR）；renderOne 追加 `envelope: ok=… · code=…` 行
 - **dry_run**：sketch / spreadsheet / partdesign 注入 `dry_run=True` + 克隆回滚（`saveCopy` + `FreeCAD.open` + close + setActiveDocument）；默认 false
 - **measureScript**：四种 action + 引用解析 + `distToShape` / `tangentAt` / `normalAt` / `_ms_diam_edge` / `_ms_diam_face` / `common(shb)` / tolerance 透传
+- **fc_measure timeout 预算**：默认 300s → rpc 315000ms · 显式 600s → 615000ms · 超大值钳到 1800s · 0 / 非数字拦截
 - **capabilities.js**：全绿矩阵 / 工具状态 / FEM 缺失降级 / 零件库空降级 / launch 不可用 / 受限模式写工具降级 / RPC 不可达时工具不可用 + fc_health 仍可用
 - **新码与文案**：EXPORT_VERIFY_FAILED / INTERFERENCE_FOUND / MEASURE_FAILED 分类；导出回读 / 测量 / dry-run 文案
+- **daemon 看护（rpc.js，v2.1.1）**：有在途请求时跳过探活（不发 ping / 不 kill）· 探活期间变 busy 不退役 · 空闲超时仍退役（回归）
 
 ## 已知边界（诚实标注）
 

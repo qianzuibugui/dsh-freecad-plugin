@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1] - 2026-12-20
+
+### Fixed
+- **daemon 看护误杀长任务**（做行星齿轮箱演示时暴露）：`pingDaemons()` 每 30s 发一个 3s 超时的 ping；
+  长 `execute_code` 占着 GIL → ping 回不来 → `retireDaemon()` 把还活着的 daemon 退役 →
+  正在等结果的调用收到 `RPC_FAILED`，而 addon 里的任务其实继续跑并成功（可从 `fc_task_status` 取回结果）。
+  - 现在 `lib/rpc.js` 的 `pingDaemons()` 遇到 `state.pending.size > 0`（有在途请求）就**跳过这一轮探活**；
+    探活发出后若有新请求进来（pending 又非空）同样不退役——交给 `daemonCall` 自己的
+    `timeoutMs + 8s` 兜底闸。空闲 daemon 探活超时退役的语义不变。
+  - 复现路径：`fc_measure interference` 10 个实体 45 对（约 30s）→ `RPC_FAILED`
+    （任务 779 实际 `interferes=false`，45 对 0 命中）；`fc_export format=glb` → `RPC_FAILED`
+    （任务 786 实际 `verify.ok=true`，文件 2.66 MB 已写出）。
+  - `tests/unit.mjs` 新增 3 条断言（104 → **107**）：busy 时跳过探活（不发 ping / 不 kill）·
+    探活期间变 busy 不退役 · 空闲超时仍退役（回归）；`lib/rpc.js` 导出 `__test.daemons` 供假 state 注入。
+  - 文档同步：INTEGRATION 看护契约 / ROADMAP / DETAIL / PLAN / README 断言数 / BEHAVIOR_MATRIX。
+  - **同场景补强（实测暴露）**：`fc_measure` 原来把 `timeout=null` 传给 addon（默认 90s）、宿主预算也是 90s；
+    45 对干涉实测 **121s** 才跑完 → 任务 `done` 但调用方 90s 就被截断。现在 `fc_measure` 新增 `timeout`
+    参数（秒，默认 **300**、上限 1800），RPC 预算 = addon 超时 + 15s，宿主 `T.measure` = `HOST_MAX`；
+    默认值即覆盖实测耗时，非法 timeout 直接拦截。`tests/unit.mjs` +1（107 → **108**）、
+    `tests/host.mjs` +1（14 → **15**）。
+  - 实测复验：看护修复后同一 45 对干涉（任务 800）**121s 跑完**、`interferes=false`、45 对 0 错误，
+    daemon 存活（无 `RPC_FAILED`，但 `caller_timed_out=true`——被 90s 预算截断）；
+    timeout 预算修复后重跑（任务 801）**126s 直接返回完整回执**，`caller_timed_out=false`、
+    `interferes=false`、45 对 0 错误、daemon 存活、`fc_health` `quiescent=true`。
+
 ## [2.1.0] - 2026-12-20
 
 ### Added

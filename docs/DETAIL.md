@@ -1,7 +1,7 @@
-# dsh-freecad-plugin 详情（v2.1.0）
+# dsh-freecad-plugin 详情（v2.1.1）
 
 DSH × FreeCAD 直连插件：让 AI agent 通过 32 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
-v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出（原 33 工具 → 30），并新增 fc_launch 启动诊断 / 拉起（→ 31）；v2.1.0 新增 fc_measure 测量 / 干涉检查（→ 32）。
+v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出（原 33 工具 → 30），并新增 fc_launch 启动诊断 / 拉起（→ 31）；v2.1.0 新增 fc_measure 测量 / 干涉检查（→ 32）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）。
 
 ## 架构
 
@@ -65,7 +65,7 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 | `fc_comment_delete` | 删注释（视口标记 + sidecar 记录一并移除） | 写 |
 | `fc_comment_confirm` | 确认解决（标记 resolved；须先 resolution_proposed；addon 本意是用户确认） | 写 |
 | `fc_audit_mesh` | 网格体检（3D 打印前质量门）：solid(watertight) / 非流形 / 自交 / 非法点 / 邻接 / 朝向 / 分量 / facets / volume / area → PASS / FAIL；object 或 STL path | 读 |
-| `fc_measure` | 测量 / 干涉检查：`distance`（对象或 Face/Edge/Vertex 最短距离）· `angle`（边/面夹角 + 锐角）· `diameter`（圆边/圆弧/圆柱面）· `interference`（a+b 或 objects 两两重叠体积，默认 tolerance 1e-6 mm³） | 读 |
+| `fc_measure` | 测量 / 干涉检查：`distance`（对象或 Face/Edge/Vertex 最短距离）· `angle`（边/面夹角 + 锐角）· `diameter`（圆边/圆弧/圆柱面）· `interference`（a+b 或 objects 两两重叠体积，默认 tolerance 1e-6 mm³）；`timeout` 秒（默认 300，上限 1800） | 读 |
 | `fc_mesh_repair` | 网格修复：去重去非法点 → removeNonManifolds → fixSelfIntersections → harmonizeNormals → fillupHoles → 新 Mesh::Feature（before/after 体检回执） | 写 |
 | `fc_sketch` | Sketcher 约束草图：create / add（geometry: line·rect·circle·arc·point·polyline + constraints）/ set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突·冗余索引 + closed + area（Wire→Part.Face）+ bbox + 清单；`dry_run=true` 预检回滚 | 写 |
 | `fc_spreadsheet` | Spreadsheet 参数表：create / set（cells + alias + 公式）/ status / bind（对象属性 ← 表达式）/ unbind → 每格 contents/value/alias + used_range + state + errors + 表达式引用清单；`dry_run=true` 预检回滚 | 写 |
@@ -115,7 +115,8 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
   `fc_reload_document` 后自动切回 3D 视图；`fc_rt_see` 空回执时也会自动 heal
   （`FreeCADGui.activateView("Gui::View3DInventor", False)`）重试一次。仍失败才考虑：
   文档没打开 / FreeCAD 最小化无显示视口 / `doc_name` 不是当前活动文档。
-- **execute_code 超时**：任务可能仍在 GUI 线程跑——回执带 task_id，`fc_health` 看 quiescent，别堆积重试；重活改 `fc_rt_do_async`。
+- **execute_code 超时**：任务可能仍在 GUI 线程跑——回执带 task_id，`fc_health` 看 quiescent，别堆积重试；重活改 `fc_rt_do_async`。`fc_measure` 可传 `timeout`（秒，默认 300，上限 1800）放宽预算（45 对齿轮干涉实测 121s）。
+- **长任务报 RPC_FAILED 但任务其实成功**（v2.1.1 已修）：旧版 30s 看护的 3s ping 会被长 execute_code 占着的 GIL 挡住 → daemon 被误退役 → 等结果的调用报 `RPC_FAILED`（任务仍在 addon 里跑完）。现在 `pingDaemons()` 遇到有在途请求就跳过这一轮探活；若在旧版仍遇到，用 `fc_task_status` 按 task_id 取回结果，别重跑。
 
 ## 测试
 
@@ -124,11 +125,11 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 - `tests/unit.mjs` —— **纯函数层**（无需 FreeCAD，秒级）：scripts.js 各脚本生成器的字符串正确性
   （pyLit / 格式分支 / 精度注入 / 标记行）+ skill.js frontmatter 解析 + 出口消毒门 + 生成脚本
   `python -m py_compile` 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+
-  统一回执信封分类（`lib/envelope.js`）、导出回读 / dry_run / 测量 / 能力矩阵，**104 断言**。
+  统一回执信封分类（`lib/envelope.js`）、导出回读 / dry_run / 测量 / 能力矩阵、daemon 看护（busy 跳过 / 不误杀）、fc_measure timeout 预算，**108 断言**。
 - `tests/host.mjs` —— **工具面层**（无需 FreeCAD）：`createToolSpecs` 的 32 个工具注册契约、参数校验、
-  超时预算，**14 断言**。
+  超时预算，**15 断言**。
 - `tests/docs.mjs` —— **文档一致性**（无需 FreeCAD）：README / SKILL / locale / package / 矩阵
-  与工具面一致，**11 断言**。
+  与工具面一致，**12 断言**。
 - `tests/e2e.mjs` —— **通道 + 脚本层**（需 FreeCAD + addon RPC，约 2-4 分钟含 FEM 求解）：
   建模 / 体检 / 四格式导出（含回读校验）/ 测量 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 / 注释 / 网格 /
   草图 / 参数表 / 特征树（含 pattern 间距 / chamfer）/ 法兰盘整包验收（走工具层）。

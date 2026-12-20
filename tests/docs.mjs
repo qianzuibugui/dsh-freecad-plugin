@@ -122,6 +122,12 @@ t('docs: CHANGELOG 有 2.1.0 / 2.0.0 条目', () => {
     assert.ok(s.includes('TechDraw'), 'CHANGELOG 2.0.0 应说明移除 TechDraw');
 });
 
+t('docs: CHANGELOG / ROADMAP 有 2.1.1（daemon 看护误杀修复）', () => {
+    assert.ok(read('CHANGELOG.md').includes('## [2.1.1]'), 'CHANGELOG 缺 [2.1.1]');
+    assert.ok(read('CHANGELOG.md').includes('pending.size'), 'CHANGELOG 2.1.1 应说明 busy 跳过探活');
+    assert.ok(read('docs/ROADMAP.md').includes('v2.1.1'), 'ROADMAP 当前状态应为 v2.1.1');
+});
+
 t('docs: index.js 已拆分为薄入口，工具面在 lib/tool-specs.js', () => {
     const s = read('index.js');
     assert.ok(s.includes('createToolSpecs'), 'index.js 应使用 createToolSpecs');

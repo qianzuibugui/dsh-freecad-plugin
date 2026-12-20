@@ -123,8 +123,8 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 
 | Layer | File | Verifies | Needs FreeCAD? |
 |---|---|---|---|
-| Pure functions | `tests/unit.mjs` | **104 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix | No, seconds |
-| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **14 + 11 assertions**: 32-tool registration contract / argument validation / timeout budgets; README / SKILL / locale / package / matrix consistent with the tool surface | No, seconds |
+| Pure functions | `tests/unit.mjs` | **108 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget | No, seconds |
+| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **15 + 12 assertions**: 32-tool registration contract / argument validation / timeout budgets; README / SKILL / locale / package / matrix consistent with the tool surface | No, seconds |
 | End-to-end | `tests/e2e.mjs` | **Full flow** against a real FreeCAD: modeling / audit / four-format export (with readback verification) / measurement / async / object CRUD / FEM / snapshot restore / comments / mesh / sketch / parameter table / feature tree / pattern+chamfer / **full flange-package acceptance (through the tool layer)** | Yes, 2–4 minutes |
 | Behavior matrix | `tests/BEHAVIOR_MATRIX.md` | One table tracing "every tool → underlying method → which tests cover it"; **no uncovered tool allowed** | — |
 
@@ -165,7 +165,8 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 - **Measurement / interference checks**: `fc_measure` supports `distance` (objects or
   Face/Edge/Vertex), `angle` (edges/faces), `diameter` (circular edges / arcs / cylindrical
   faces), and `interference` (a+b or pairwise `objects` overlap volume); a hit returns
-  `INTERFERENCE_FOUND`.
+  `INTERFERENCE_FOUND`. The `timeout` argument (seconds) defaults to 300 and caps at 1800 —
+  a 45-pair gear interference check took 121s in practice, beyond the addon's 90s default.
 
 ---
 
@@ -181,7 +182,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `fc_rt_see` | Active-viewport screenshot (standard views / focus object) → image attachment; frame dedup |
 | `fc_audit` | Shape-object audit: valid / solids / volume / area / bounding box / face count → solid-ok / shell / invalid |
 | `fc_audit_mesh` | Mesh audit (quality gate before 3D printing): watertight / non-manifold / self-intersection / bad points / orientation → PASS / FAIL |
-| `fc_measure` | Measurement / interference checks: `distance` (shortest distance between objects or Face/Edge/Vertex) · `angle` (edge/face angle + acute) · `diameter` (circular edges / arcs / cylindrical faces) · `interference` (a+b or pairwise `objects` overlap volume) |
+| `fc_measure` | Measurement / interference checks: `distance` (shortest distance between objects or Face/Edge/Vertex) · `angle` (edge/face angle + acute) · `diameter` (circular edges / arcs / cylindrical faces) · `interference` (a+b or pairwise `objects` overlap volume); `timeout` (seconds, default 300, max 1800) |
 | `fc_obj_get` | Full object serialization (all properties / Placement / Shape / ViewObject) |
 | `fc_selection` | Read your GUI selection anchor (object + subelement + pick point) |
 | `fc_task_status` | Sync GUI-task polling (fetch the final result by task_id after an `fc_rt_do` timeout) |
@@ -231,7 +232,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | [`docs/DETAIL.md`](docs/DETAIL.md) | Architecture, prerequisites, troubleshooting, tools and configuration |
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | Host integration contract (egress sanitization gate / daemon supervision / registration isolation) |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | Install guide written for AI |
-| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.1.0) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.1.1) |
 | `skills/freecad-modeling/SKILL.md` | Modeling / FEM / delivery SOP (the AI's operations manual) |
 | `tests/BEHAVIOR_MATRIX.md` | Test-coverage traceability |
 

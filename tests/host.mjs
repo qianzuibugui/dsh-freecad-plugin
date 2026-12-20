@@ -73,9 +73,9 @@ t('host: 已移除的 TechDraw/DXF 工具不在工具面', () => {
         assert.equal(names.includes(name), false, name + ' 仍被注册');
     assert.equal('techdraw' in T, false);
 });
-t('host: VERSION 与 package.json 一致且为 2.1.0', () => {
+t('host: VERSION 与 package.json 一致且为 2.1.1', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
-    assert.equal(VERSION, '2.1.0');
+    assert.equal(VERSION, '2.1.1');
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {
@@ -85,7 +85,7 @@ t('host: 超时预算覆盖内部最坏值', () => {
     assert.ok(T.do >= 1815000, 'do=' + T.do);
     assert.ok(T.export >= 1815000, 'export=' + T.export);
     assert.ok(T.fem >= 1815000, 'fem=' + T.fem);
-    assert.ok(T.measure >= 85000, 'measure=' + T.measure);
+    assert.ok(T.measure >= 1815000, 'measure=' + T.measure);
     assert.ok(T.reload >= 90000, 'reload=' + T.reload);
 });
 
@@ -118,16 +118,21 @@ t('host: fc_launch 参数契约（launch 布尔 + wait；默认不 spawn）', ()
     // 默认诊断：描述里必须写明 launch 缺省 = 只诊断、绝不 spawn。
     assert.ok(spec.description.includes('只诊断'), 'fc_launch 描述应说明默认只诊断');
 });
-t('host: fc_measure 参数契约（四种 action + a/b/objects/tolerance）', () => {
+t('host: fc_measure 参数契约（四种 action + a/b/objects/tolerance/timeout）', () => {
     const spec = byName('fc_measure').spec;
     assert.equal(spec.parameters.action.type, 'string');
     assert.equal(spec.parameters.a.type, 'string');
     assert.equal(spec.parameters.b.type, 'string');
     assert.equal(spec.parameters.objects.type, 'json');
     assert.equal(spec.parameters.tolerance.type, 'number');
+    assert.equal(spec.parameters.timeout.type, 'number');
     assert.ok(spec.description.includes('distance') && spec.description.includes('angle') &&
         spec.description.includes('diameter') && spec.description.includes('interference'));
     assert.equal(spec.isConcurrencySafe(), true);
+});
+ta('host: fc_measure 非法 timeout 被拦截（不发起 RPC）', async () => {
+    const r = await byName('fc_measure').spec.execute({ action: 'distance', a: 'A', b: 'B', timeout: 0 });
+    assert.ok(String(r.text).includes('timeout'), String(r.text));
 });
 t('host: 写工具的 dry_run / 导出的 verify 参数契约', () => {
     for (const name of ['fc_sketch', 'fc_spreadsheet', 'fc_partdesign'])

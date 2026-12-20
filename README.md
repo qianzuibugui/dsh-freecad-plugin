@@ -116,8 +116,8 @@ fc_scene_info      # 看现在开着什么文档
 
 | 层 | 文件 | 验证什么 | 要开 FreeCAD？ |
 |---|---|---|---|
-| 纯函数 | `tests/unit.mjs` | **104 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 | 否，秒级 |
-| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **14 + 11 条断言**：32 个工具注册契约 / 参数校验 / 超时预算；README / SKILL / locale / package / 矩阵与工具面一致 | 否，秒级 |
+| 纯函数 | `tests/unit.mjs` | **108 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 | 否，秒级 |
+| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **15 + 12 条断言**：32 个工具注册契约 / 参数校验 / 超时预算；README / SKILL / locale / package / 矩阵与工具面一致 | 否，秒级 |
 | 端到端 | `tests/e2e.mjs` | **全流程**真连 FreeCAD 跑：建模 / 体检 / 四格式导出（含回读校验）/ 测量 / 异步 / 对象 CRUD / FEM / 快照恢复 / 注释 / 网格 / 草图 / 参数表 / 特征树 / pattern+chamfer / **法兰盘整包验收（走工具层）** | 是，2–4 分钟 |
 | 行为矩阵 | `tests/BEHAVIOR_MATRIX.md` | 一张表追溯「每个工具 → 底层方法 → 哪些测试覆盖」，**不允许有没覆盖的工具** | — |
 
@@ -148,6 +148,7 @@ fc_scene_info      # 看现在开着什么文档
   在文档的临时副本上真实执行并校验，原文档不动；回执标 `dry_run: true · 已回滚`。
 - **测量 / 干涉检查**：`fc_measure` 支持 `distance`（对象或 Face/Edge/Vertex 最短距离）、`angle`（边/面夹角）、
   `diameter`（圆边 / 圆弧 / 圆柱面）、`interference`（a+b 或 objects 两两重叠体积）；干涉命中返回 `INTERFERENCE_FOUND`。
+  `timeout` 参数（秒）默认 300、上限 1800——45 对齿轮干涉实测 121s，默认 90s 的 addon 超时会截断回执。
 
 ---
 
@@ -163,7 +164,7 @@ fc_scene_info      # 看现在开着什么文档
 | `fc_rt_see` | 活动视口截图（标准视角 / 对焦对象）→ 图像附件；帧去重 |
 | `fc_audit` | 带 Shape 对象体检：valid / 实体 / 体积 / 面积 / 包围盒 / 面数 → solid-ok / shell / invalid |
 | `fc_audit_mesh` | 网格体检（3D 打印前质量门）：水密 / 非 manifold / 自交 / 非法点 / 朝向 → PASS / FAIL |
-| `fc_measure` | 测量 / 干涉检查：`distance`（对象或 Face/Edge/Vertex 最短距离）· `angle`（边/面夹角 + 锐角）· `diameter`（圆边/圆弧/圆柱面）· `interference`（a+b 或 objects 两两查重叠体积） |
+| `fc_measure` | 测量 / 干涉检查：`distance`（对象或 Face/Edge/Vertex 最短距离）· `angle`（边/面夹角 + 锐角）· `diameter`（圆边/圆弧/圆柱面）· `interference`（a+b 或 objects 两两查重叠体积）；`timeout`（秒，默认 300，上限 1800） |
 | `fc_obj_get` | 对象完整序列化（全属性 / Placement / Shape / ViewObject） |
 | `fc_selection` | 读你在 GUI 里的选择锚点（对象 + 子元素 + 拾取点） |
 | `fc_task_status` | 同步 GUI 任务轮询（`fc_rt_do` 超时后按 task_id 取最终结果） |
@@ -213,7 +214,7 @@ fc_scene_info      # 看现在开着什么文档
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | 宿主集成契约（出口消毒门 / daemon 看护 / 注册隔离） |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | 给 AI 看的安装指引 |
 | [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) | **已知限制与「它不是什么」**——报 bug / 评估场景前先读 |
-| [`CHANGELOG.md`](CHANGELOG.md) | 逐版变更（v0.1.0 → v2.1.0） |
+| [`CHANGELOG.md`](CHANGELOG.md) | 逐版变更（v0.1.0 → v2.1.1） |
 | `skills/freecad-modeling/SKILL.md` | 建模 / FEM / 交付 SOP（AI 的操作手册） |
 | `tests/BEHAVIOR_MATRIX.md` | 测试覆盖追溯 |
 

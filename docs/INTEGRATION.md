@@ -21,6 +21,7 @@
 
 - 持久 daemon **懒重建**：死了 / 挂了 → retire → 下次调用自动重建。
 - **主动看护（v0.10.0）**：每 30s 探活已存在的 daemon（`pingDaemons`），3s 无响应即视为挂起、退役待重建；addon 不可达但 daemon 活着**不算**挂起（ping 会快速返回 error，不误杀）。
+- **看护不碰在途请求（v2.1.1）**：`pingDaemons()` 遇到 `state.pending.size > 0`（有在途请求）就跳过这一轮探活；探活发出后若有新请求进来（pending 又非空）同样不退役。长 `execute_code` 占着 GIL 时 3s ping 回不来，旧版会把还活着的 daemon 误退役 → 调用报 `RPC_FAILED`（任务其实跑完）。在途请求由 `daemonCall` 的 `timeoutMs + 8s` 兜底闸管；空闲 daemon 超时退役语义不变。
 - daemon 随宿主进程退出（stdin EOF）+ `process.on('exit')` 兜底 kill，双保险。
 - **视口自愈（v0.10.1）**：reload 后自动切回 3D 视图（`FreeCADGui.activateView("Gui::View3DInventor", False)`）；`fc_rt_see` 空回执时自动 heal 重试一次，仍失败给明确原因（活动子窗口是图纸页 / 文档没打开 / `doc_name` 不是活动文档）。
 
@@ -28,6 +29,7 @@
 
 - 非 GUI 方法（ping / get_rpc_status / get_async_status / get_task_status / get_parts_list）由 daemon **每请求一线程**处理，不被长 execute_code 阻塞（v0.6.0）；线程数上限 `MAX_WORKERS=16`，满载时读取 stdin 阻塞（背压），不会无限起线程。
 - 每个工具有 `isConcurrencySafe` 标记 + 独立超时（`lib/tool-specs.js` 的 `T` 表）；execute_code 族另支持单次 `timeout` 参数（addon 默认 90s，上限 1800s；FEM 默认 600s）。v2.0.0 起宿主调用预算覆盖内部最坏值，RPC 预算 = addon 超时 + 15s 余量（`HOST_MAX=1830000`）。
+- **fc_measure 的超时预算（v2.1.1）**：`timeout` 参数（秒）默认 **300**、上限 1800，宿主 `T.measure=HOST_MAX` 覆盖最坏值；RPC 预算 = addon 超时 + 15s。原因：45 对齿轮干涉实测 121s，旧版固定 90s 会在任务成功前截断回执。非法 timeout（≤0 / 非数字）直接拦截。
 - GUI 线程超时返回 `task_id` + `mutation_outcome=still_running`（任务仍在跑、并非失败），用 `fc_task_status` 按 task_id 取结果，别堆积重试。
 
 ## 5. 随包 skill 契约
@@ -44,4 +46,4 @@
 
 ## 版本
 
-本契约自 **v0.10.0** 起成立（返回通道门 + 看护 + 注册隔离 + 测试接缝）；v0.10.1 增补视口自愈；**v2.0.0** 移除 TechDraw/DXF 工具并增补工具面注册测试与数据安全约束。逐版变更见 [`CHANGELOG.md`](../CHANGELOG.md)。
+本契约自 **v0.10.0** 起成立（返回通道门 + 看护 + 注册隔离 + 测试接缝）；v0.10.1 增补视口自愈；**v2.0.0** 移除 TechDraw/DXF 工具并增补工具面注册测试与数据安全约束；**v2.1.1** 看护跳过在途请求，修长任务误杀。逐版变更见 [`CHANGELOG.md`](../CHANGELOG.md)。

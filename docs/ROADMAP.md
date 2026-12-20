@@ -50,15 +50,16 @@
 网格体检修复 → Sketcher / Spreadsheet / PartDesign → Assembly →
 **v1.0 端到端交付包验收 + npm 发布** → **v2.0.0 移除 TechDraw/DXF + 新增 fc_launch（31 工具）**。
 → **v2.1.0 导出回读校验 + 能力矩阵 + fc_measure + dry_run 预检（32 工具）**。
+→ **v2.1.1 daemon 看护误杀长任务修复（有在途请求时跳过探活）**。
 
 **非目标**：不做 FreeCAD 全 API 的机械封装（按场景挑工具）；不做没有真实场景的 BIM / CAM 深水；
 不为「看起来全」堆工具。
 
-**当前状态**：**v2.1.0** · 32 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 制造文件（STEP + STL 两件套，默认回读校验）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。**v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**；v2.1.0 新增导出回读、`fc_health` 能力矩阵、`fc_measure` 测量/干涉、写工具 `dry_run` 预检。闭环：3D（GLB / STEP / STL / 3MF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）。
+**当前状态**：**v2.1.1** · 32 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 制造文件（STEP + STL 两件套，默认回读校验）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。**v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**；v2.1.0 新增导出回读、`fc_health` 能力矩阵、`fc_measure` 测量/干涉、写工具 `dry_run` 预检。闭环：3D（GLB / STEP / STL / 3MF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）。
 
 ---
 
-## 二、已完成（v0.1.0 → v2.1.0）
+## 二、已完成（v0.1.0 → v2.1.1）
 
 逐版细节见 [`CHANGELOG.md`](../CHANGELOG.md)，这里只列能力里程碑：
 
@@ -84,6 +85,7 @@
 | v1.0.0 | **端到端交付包验收**：法兰盘任务卡 → Spreadsheet 驱动 PartDesign 参数化建模 → 改参数重算体积断言 → fc_audit solid-ok + 网格体检 PASS → TechDraw PDF（尺寸标注 + 标题栏）→ STEP + DXF + STL 三件套 → 一条 e2e 全绿（段 12）。不新增工具。 | 33 |
 | v2.0.0 | **彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**（33 → 30 工具）+ **新增 fc_launch 启动诊断 / 拉起**（30 → 31）；补工具面注册测试 + 文档一致性测试 + 生成脚本 py_compile 门；restore/reload 数据安全；pattern spacing 修正；losslessSanitize 共享引用修复；超时预算对齐；sketch/spreadsheet 事务化；统一 capText；P2 清理 | 31 |
 | v2.1.0 | **导出回读校验**（STEP/STL/3MF/GLB 重开并比对）+ **fc_health 能力矩阵** + **fc_measure 测量/干涉** + 写工具 **dry_run 预检**（在临时文档副本执行，原文档不动）；工具面 31 → 32（13 读 + 19 写） | 32 |
+| v2.1.1 | 修复 daemon 看护误杀长任务：`pingDaemons()` 在有在途请求（`pending.size > 0`）时跳过探活，探活期间变 busy 也不退役；空闲超时退役语义不变；补 3 条单测（104 → 107）。同场景补强：`fc_measure` 加 `timeout` 参数（默认 300s / 上限 1800s），宿主 `T.measure=HOST_MAX`——45 对干涉实测 121s 不再被 90s 预算截断；单测 108 / host 15 | 32 |
 
 **通道架构**（贯穿各版本）：
 
@@ -226,11 +228,16 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 
 `application: applied` = 生效，无需重启 DSH。
 
+⚠ 两个本机实测的坑（2026-12-20）：
+
+- **按名字装会装到 npm 上的旧版**：`install_bundle target=dsh-freecad-plugin` 解析的是 registry（当时是 1.0.0，缺 `@deepseek-ai/dsh-tools`）→ 必须传**本目录绝对路径**才是 `link:` 源。
+- **remove_bundle 留下 junction → 下次 install EPERM**：`node_modules\dsh-freecad-plugin` 是指向本目录的 junction，remove 后残留，pnpm 重命名覆盖失败。确认 `LinkType=Junction` 且 Target 是本目录后，用 `cmd /c rmdir <junction>` 只删链接（不动源码），再 install。
+
 **四层验证**（任何断言失败 `exit 1`，绿灯 = 全链路绿）：
 
-- `tests/unit.mjs`——**纯函数层**（无需 FreeCAD，秒级）：`lib/scripts.js` 各脚本生成器的字符串正确性 + skill frontmatter 解析 + 出口消毒门 + 生成脚本 `python -m py_compile` 语法门 + 导出回读 / dry_run / 测量 / 能力矩阵，104 断言。
-- `tests/host.mjs`——**工具面层**（无需 FreeCAD）：`createToolSpecs` 的 32 个工具注册契约、参数校验、超时预算，14 断言。
-- `tests/docs.mjs`——**文档一致性**（无需 FreeCAD）：README / SKILL / locale / package / 矩阵与工具面一致，11 断言。
+- `tests/unit.mjs`——**纯函数层**（无需 FreeCAD，秒级）：`lib/scripts.js` 各脚本生成器的字符串正确性 + skill frontmatter 解析 + 出口消毒门 + 生成脚本 `python -m py_compile` 语法门 + 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护，108 断言。
+- `tests/host.mjs`——**工具面层**（无需 FreeCAD）：`createToolSpecs` 的 32 个工具注册契约、参数校验、超时预算，15 断言。
+- `tests/docs.mjs`——**文档一致性**（无需 FreeCAD）：README / SKILL / locale / package / 矩阵与工具面一致，12 断言。
 - `tests/e2e.mjs`——**通道 + 脚本层**（需 FreeCAD + addon RPC，约 2–4 分钟含 FEM 求解）：建模 / 体检 / 四格式导出（含回读校验）/ 测量 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 / 注释 / 网格体检修复 / 草图 / 参数表 / 特征树（含 pattern 间距 / chamfer）/ 法兰盘整包验收（走工具层）的端到端行为。
 
 **跑法**（本机无 node on PATH，用 DSH 捆绑 node）：
@@ -263,4 +270,4 @@ $base = "<本目录绝对路径>"
 
 ---
 
-*最后更新：2026-12-20 · v2.1.0 · 32 工具*
+*最后更新：2026-12-20 · v2.1.1 · 32 工具*
