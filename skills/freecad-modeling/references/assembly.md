@@ -90,6 +90,9 @@ radius / pitch 参数，用 `fc_rt_do` 手写 JointObject 兜底。
   所以先 `ground` 一个零件是必须的。
 - 反复 `drive` 用**绝对值**（不是增量）。`release` 还原到 drive 之前（原类型 + 原 Placement）。
 - 驱动后回执带 `achieved`（实测相对值）。`achieved ≠ value` → `ok=false · code=ASSEMBLY_DRIVE_FAILED`。
+- **角度按模 360 比较**（v2.2.1）：FreeCAD 的 `getYawPitchRoll()` 把 yaw 折到 (−180, 180]，
+  drive 195° 读回来是 −165°。`_asm_err()` 取最短角差，`achieved` 报成与目标等价的角（195° 报 195，不报 −165）；
+  Slider 的 mm 仍是线性差。整圈旋转可以直接 drive 0 → 15 → … → 360。
 
 ### 实测数值（曲柄滑块：θ → 滑块销 x）
 

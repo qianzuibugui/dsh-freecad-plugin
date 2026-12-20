@@ -885,6 +885,15 @@ t('assembly: drive 保存基态（动态属性）+ Fixed + 绕/沿 JCS 自身 Z 
         'asm.isPartGrounded(j.Reference1[0])', '_asm_value'])
         assert.ok(s.includes(k), k);
 });
+t('assembly: drive 角度回绕 —— Revolute yaw 按模 360 比较（195° 读回 −165° 不算失败）', () => {
+    const s = assemblyScript({ action: 'drive', jointName: 'J1', value: 195 });
+    assert.ok(s.includes('def _asm_err(got, v, bt):'));
+    assert.ok(s.includes('return ((got - v + 180.0) % 360.0) - 180.0'));
+    assert.ok(s.includes('if rc == 0 and abs(_asm_err(got, v, bt)) > 1e-3:'));
+    assert.ok(s.includes('"achieved": round(v + err, 4)'));
+    assert.ok(s.includes('if abs(err) > 1e-3:'));
+    assert.ok(s.includes('return got - v'));
+});
 t('assembly: heal 重开后 ViewObject.Proxy 损坏 + 无 ground 提示 + solve 码', () => {
     const s = assemblyScript({ action: 'solve' });
     assert.ok(s.includes('redrawJointPlacements'));

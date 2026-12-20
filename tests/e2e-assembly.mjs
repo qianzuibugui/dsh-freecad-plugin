@@ -224,6 +224,16 @@ slider = (resOf(r).components || []).find((c) => c.name === 'Slider') || {};
 expect('B.drive30.back', r.ok === true && Math.abs(Number(resOf(r).achieved) - 30) < 1e-3 &&
     Math.abs(Number(slider.pos && slider.pos[0]) - (pinX30 - 20)) < 1e-2, String(r.text).slice(0, 200));
 
+// 195° → yaw 读回 −165°（回绕）。v2.2.1：按模 360 比较，不能误判 ASSEMBLY_DRIVE_FAILED。
+r = await call({ action: 'drive', doc_name: docB, joint: 'J1_BaseCrank', value: 195 });
+comps = resOf(r).components || [];
+crank = comps.find((c) => c.name === 'Crank') || {};
+expect('B.drive195.wrap', r.ok === true && resOf(r).solve === 0 && Math.abs(Number(resOf(r).achieved) - 195) < 1e-3,
+    String(r.text).slice(0, 300));
+expect('B.drive195.yaw', Math.abs(Number(crank.yaw) + 165) < 1e-2, JSON.stringify(crank));
+r = await call({ action: 'drive', doc_name: docB, joint: 'J1_BaseCrank', value: 30 });
+expect('B.drive30.after195', r.ok === true && Math.abs(Number(resOf(r).achieved) - 30) < 1e-3, String(r.text).slice(0, 200));
+
 r = await call({ action: 'release', doc_name: docB, joint: 'J1_BaseCrank' });
 j1 = (resOf(r).joints || []).find((j) => j.name === 'J1_BaseCrank') || {};
 expect('B.release', r.ok === true && resOf(r).solve === 0 && j1.type === 'Revolute' && j1.driven === false, JSON.stringify(j1));

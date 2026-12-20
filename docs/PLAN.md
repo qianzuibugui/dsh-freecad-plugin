@@ -13,6 +13,8 @@
 > 同场景补强：`fc_measure` 加 `timeout` 参数（默认 300s / 上限 1800s）、宿主 `T.measure=HOST_MAX`——45 对干涉实测 121s 不再被 90s 预算截断；单测 108 / host 15。
 >
 > **v2.2.0 更新（2026-12-20）**：新增原生装配 `fc_assembly`（第 33 个工具，写）——create / add_part / ground / add_joint（9 种关节，显式 JCS）/ solve / status / drive / release / suppress / delete / explode / resume；自动 heal 重开后损坏的关节 ViewObject.Proxy；工具面 32 → 33（13 读 + 20 写）；单测 116 / host 17 / docs 13 / 新增 `tests/e2e-assembly.mjs`。
+>
+> **v2.2.1 更新（2026-12-20）**：修 `fc_assembly drive` 的 Revolute 角度回绕误判（yaw ∈ (−180, 180]，drive 195° 读回 −165° 被误判失败）——`_asm_err()` 按模 360 取最短差，`achieved` 报等价角；单测 117。
 
 ---
 
@@ -208,4 +210,4 @@
 
 ---
 
-*最后更新：2026-12-20 · v2.2.0（原生装配 fc_assembly）· 历史计划依据 ROADMAP e74e0fd*
+*最后更新：2026-12-20 · v2.2.1（fc_assembly drive 角度回绕修复）· 历史计划依据 ROADMAP e74e0fd*

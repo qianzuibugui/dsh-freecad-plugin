@@ -27,6 +27,29 @@ This chain is not a demo script — it is a real end-to-end test (segment 12) in
 run on every release; all green means it passes. Volume assertions are precise to two decimal places
 of the analytic value (π·(R²−r²)·t).
 
+Multi-part mechanisms work the same way — `fc_assembly` drives FreeCAD's built-in Assembly
+workbench (Ondsel solver) with joint constraints + solving + driving, not manual placement:
+
+```
+You: "Assemble a crank-slider mechanism: base plate, crank, connecting rod, slider,
+      revolute joints at the hinges, and a slide rail for the slider."
+
+The AI calls, in order:
+  fc_rt_do            Build the 4 part shapes (base / crank / rod / slider, with hinge holes)
+  fc_assembly         create      → new Assembly + JointGroup
+  fc_assembly         add_part ×4 → move the parts into the assembly
+  fc_assembly         ground      → fix the base plate (otherwise solve returns 0 but nothing moves)
+  fc_assembly         add_joint ×4 → J1..J3 revolute (hinges) + J4 slider (rail), explicit JCS
+  fc_assembly         solve       → return code 0, the solver pulls the parts into place
+  fc_assembly         drive       → drive J1 to 60° → crank yaw 60°, slider pin x=186.9151 (matches analytic)
+  fc_assembly         explode / resume → exploded view → solve again to reassemble automatically
+
+You get: an assembly document with joints (.FCStd) + STEP (4 solids, read-back verified).
+```
+
+This assembly chain is a real test too — `tests/e2e-assembly.mjs` assembles the crank-slider from
+scratch and asserts the analytic value after driving; any break means it doesn't pass.
+
 ---
 
 ## What it can do for you
@@ -124,7 +147,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 
 | Layer | File | Verifies | Needs FreeCAD? |
 |---|---|---|---|
-| Pure functions | `tests/unit.mjs` | **116 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) | No, seconds |
+| Pure functions | `tests/unit.mjs` | **117 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) | No, seconds |
 | Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **17 + 13 assertions**: 33-tool registration contract / argument validation / timeout budgets; README / SKILL / locale / package / matrix consistent with the tool surface | No, seconds |
 | End-to-end | `tests/e2e.mjs` | **Full flow** against a real FreeCAD: modeling / audit / four-format export (with readback verification) / measurement / async / object CRUD / FEM / snapshot restore / comments / mesh / sketch / parameter table / feature tree / pattern+chamfer / **full flange-package acceptance (through the tool layer)** / **assembly e2e (`tests/e2e-assembly.mjs`: create → ground → add_joint → drive → release → explode → resume)** | Yes, 2–4 minutes |
 | Behavior matrix | `tests/BEHAVIOR_MATRIX.md` | One table tracing "every tool → underlying method → which tests cover it"; **no uncovered tool allowed** | — |
@@ -234,7 +257,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | [`docs/DETAIL.md`](docs/DETAIL.md) | Architecture, prerequisites, troubleshooting, tools and configuration |
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | Host integration contract (egress sanitization gate / daemon supervision / registration isolation) |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | Install guide written for AI |
-| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.1.1) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.2.1) |
 | `skills/freecad-modeling/SKILL.md` | Modeling / FEM / delivery SOP (the AI's operations manual) |
 | `tests/BEHAVIOR_MATRIX.md` | Test-coverage traceability |
 

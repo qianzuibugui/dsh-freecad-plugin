@@ -26,6 +26,28 @@ AI 依次调用：
 这条链路不是演示脚本——它是 `tests/e2e.mjs` 里一条真实的端到端测试（段 12），
 每次发版都跑，全绿才算过。体积断言精确到解析值小数点后两位（π·(R²−r²)·t）。
 
+多零件机构也一样——用 `fc_assembly` 走 FreeCAD 自带 Assembly 工作台（Ondsel 求解器），
+关节约束 + 求解 + 驱动，不是手工摆位：
+
+```
+你说：「装一个曲柄滑块机构：底板、曲柄、连杆、滑块，铰链处转动副，滑块走滑轨。」
+
+AI 依次调用：
+  fc_rt_do         建 4 个零件形状（底板 / 曲柄 / 连杆 / 滑块，带铰链孔）
+  fc_assembly      create     → 新建 Assembly + JointGroup
+  fc_assembly      add_part ×4 → 把零件移入装配
+  fc_assembly      ground     → 固定底板（不固定的话 solve 返回 0 但机构不会动）
+  fc_assembly      add_joint ×4 → J1..J3 转动副（铰链）+ J4 滑动副（滑轨），显式给 JCS
+  fc_assembly      solve      → 返回码 0，求解器把零件拉到装配位
+  fc_assembly      drive      → 驱动 J1 到 60° → 曲柄 yaw 60°、滑块销 x=186.9151（解析式对得上）
+  fc_assembly      explode / resume → 爆炸图 → 再 solve 自动装回
+
+你拿到：带关节的装配文档（.FCStd）+ STEP（4 solids，回读校验通过）。
+```
+
+这条装配链路也是真测试——`tests/e2e-assembly.mjs` 从零装配曲柄滑块并断言 drive 后的解析值，
+任何一条断了都不放行。
+
 ---
 
 ## 它能帮你做什么
@@ -117,7 +139,7 @@ fc_scene_info      # 看现在开着什么文档
 
 | 层 | 文件 | 验证什么 | 要开 FreeCAD？ |
 |---|---|---|---|
-| 纯函数 | `tests/unit.mjs` | **116 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码） | 否，秒级 |
+| 纯函数 | `tests/unit.mjs` | **117 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码） | 否，秒级 |
 | 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **17 + 13 条断言**：33 个工具注册契约 / 参数校验 / 超时预算；README / SKILL / locale / package / 矩阵与工具面一致 | 否，秒级 |
 | 端到端 | `tests/e2e.mjs` | **全流程**真连 FreeCAD 跑：建模 / 体检 / 四格式导出（含回读校验）/ 测量 / 异步 / 对象 CRUD / FEM / 快照恢复 / 注释 / 网格 / 草图 / 参数表 / 特征树 / pattern+chamfer / **法兰盘整包验收（走工具层）** / **装配 e2e（`tests/e2e-assembly.mjs`：create → ground → add_joint → drive → release → explode → resume）** | 是，2–4 分钟 |
 | 行为矩阵 | `tests/BEHAVIOR_MATRIX.md` | 一张表追溯「每个工具 → 底层方法 → 哪些测试覆盖」，**不允许有没覆盖的工具** | — |
@@ -216,7 +238,7 @@ fc_scene_info      # 看现在开着什么文档
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | 宿主集成契约（出口消毒门 / daemon 看护 / 注册隔离） |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | 给 AI 看的安装指引 |
 | [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) | **已知限制与「它不是什么」**——报 bug / 评估场景前先读 |
-| [`CHANGELOG.md`](CHANGELOG.md) | 逐版变更（v0.1.0 → v2.1.1） |
+| [`CHANGELOG.md`](CHANGELOG.md) | 逐版变更（v0.1.0 → v2.2.1） |
 | `skills/freecad-modeling/SKILL.md` | 建模 / FEM / 交付 SOP（AI 的操作手册） |
 | `tests/BEHAVIOR_MATRIX.md` | 测试覆盖追溯 |
 

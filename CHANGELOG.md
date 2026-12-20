@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.1] - 2026-12-20
+
+### Fixed
+- **`fc_assembly drive` 的 Revolute 角度回绕误判**（整圈旋转演示时暴露）：FreeCAD 的 `getYawPitchRoll()` 把 yaw 折到 (−180, 180]，
+  drive 195° 实际到位却读回 −165° → `abs(got − v) = 360` 被误判成 `ASSEMBLY_DRIVE_FAILED`。
+  新增 `_asm_err()`：Revolute 按模 360 取最短差，`achieved` 报成与目标等价的角（`value + err`，195° 报 195）；Slider 仍线性相减。
+  补 1 条单测（116 → 117）；`tests/e2e-assembly.mjs` 加 drive 195° 断言（Crank yaw −165°、solve 0、achieved 195）。
+
 ## [2.2.0] - 2026-12-20
 
 ### Added
