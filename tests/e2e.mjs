@@ -80,6 +80,17 @@ say('ping', ping);
 if (!ping.ok)
     die('ping 失败: ' + String(ping.error));
 
+// 1b) v2.1.0：fc_health 能力矩阵（结构化 capabilities + 文本矩阵 + 32 工具）
+const health = await e2eTool('fc_health').execute({}, {});
+say('health', { ok: health.ok, code: health.code, summary: health.capabilities && health.capabilities.summary });
+expect('health.ok', health.ok === true, health.text.slice(0, 200));
+expect('health.matrix', health.capabilities && health.capabilities.rpc.state === 'ok' &&
+    health.capabilities.summary && health.capabilities.summary.registered === 32 &&
+    Array.isArray(health.capabilities.tools) && health.capabilities.tools.length === 32,
+    'capabilities=' + JSON.stringify(health.capabilities && health.capabilities.summary));
+expect('health.matrix.text', String(health.text).includes('能力矩阵:') && String(health.text).includes('tools: 32 已注册'),
+    String(health.text).slice(-300));
+
 // 2) 清掉旧测试文档（软失败：不阻断，但重名导致 create 失败会被下面的断言抓到）
 const cleanupPy =
     'import FreeCAD\nfor n in list(FreeCAD.listDocuments()):\n    if n.startswith("fc_plugin_test"):\n        FreeCAD.closeDocument(n)';
@@ -153,8 +164,87 @@ for (const fmt of ['stl', 'glb', 'step', '3mf']) {
         }
         catch { /* 断言会抓到 */ }
         expect('export_' + fmt + '.file', onDisk, '文件不在盘上或为空: ' + String(info.path));
+        expect('export_' + fmt + '.verify', info.verify && info.verify.ok === true,
+            'verify=' + JSON.stringify(info.verify ?? null).slice(0, 200));
+        expect('export_' + fmt + '.verify.valid', info.verify && info.verify.valid === true,
+            'valid=' + String(info.verify && info.verify.valid));
+        expect('export_' + fmt + '.verify.bytes', info.verify && Number(info.verify.bytes) === Number(info.bytes),
+            'verify.bytes=' + String(info.verify && info.verify.bytes) + ' bytes=' + String(info.bytes));
     }
 }
+
+// 6b) v2.1.0：fc_measure（distance / angle / diameter / interference） + dry_run 预检
+const measureDoc = 'fc_measure_probe';
+const measureSetupPy = [
+    'import FreeCAD',
+    'if "fc_measure_probe" in FreeCAD.listDocuments():',
+    '    FreeCAD.closeDocument("fc_measure_probe")',
+    'd = FreeCAD.newDocument("fc_measure_probe")',
+    'b = d.addObject("Part::Box", "MBox"); b.Length = 20; b.Width = 10; b.Height = 5',
+    'b2 = d.addObject("Part::Box", "MBox2"); b2.Length = 20; b2.Width = 10; b2.Height = 5; b2.Placement.Base = FreeCAD.Vector(50, 0, 0)',
+    'c = d.addObject("Part::Cylinder", "MCyl"); c.Radius = 3; c.Height = 10',
+    'd.recompute()',
+    'print("MEASURE_DOC", d.Name, b.Shape.Volume, c.Shape.Volume)',
+].join(NL);
+const measureSetup = await rpcCall('execute_code', [measureSetupPy, null, false], { timeoutMs: 30000 });
+const measureSetupTxt = execTextOf(measureSetup);
+say('measure_setup', measureSetupTxt.slice(0, 200));
+expect('measure.setup', measureSetupTxt.includes('MEASURE_DOC fc_measure_probe'), measureSetupTxt.slice(0, 200));
+const measureDist = await e2eTool('fc_measure').execute({ action: 'distance', doc_name: measureDoc, a: 'MBox.Face1', b: 'MBox.Face2' }, {});
+say('measure_distance', measureDist.text.slice(0, 220));
+expect('measure.distance', measureDist.ok === true && measureDist.result &&
+    Math.abs(Number(measureDist.result.distance_mm) - 20) < 0.01,
+    'distance=' + String(measureDist.result && measureDist.result.distance_mm) + ' text=' + measureDist.text.slice(0, 180));
+const measureAngle = await e2eTool('fc_measure').execute({ action: 'angle', doc_name: measureDoc, a: 'MBox.Edge1', b: 'MBox.Edge2' }, {});
+say('measure_angle', measureAngle.text.slice(0, 180));
+expect('measure.angle', measureAngle.ok === true && measureAngle.result &&
+    Math.abs(Number(measureAngle.result.acute_deg) - 90) < 0.01,
+    'angle=' + String(measureAngle.result && measureAngle.result.acute_deg));
+const measureDiam = await e2eTool('fc_measure').execute({ action: 'diameter', doc_name: measureDoc, a: 'MCyl' }, {});
+say('measure_diameter', measureDiam.text.slice(0, 180));
+expect('measure.diameter', measureDiam.ok === true && measureDiam.result &&
+    Array.isArray(measureDiam.result.diameters) &&
+    measureDiam.result.diameters.some((d) => Math.abs(Number(d.diameter) - 6) < 0.01),
+    'diameters=' + JSON.stringify(measureDiam.result && measureDiam.result.diameters));
+const measureHit = await e2eTool('fc_measure').execute({ action: 'interference', doc_name: measureDoc, a: 'MBox', b: 'MBox' }, {});
+say('measure_interference_hit', measureHit.text.slice(0, 180));
+expect('measure.interference.hit', measureHit.ok === false && measureHit.code === 'INTERFERENCE_FOUND' &&
+    measureHit.result && measureHit.result.interferes === true,
+    'code=' + measureHit.code + ' text=' + measureHit.text.slice(0, 180));
+const measureNoHit = await e2eTool('fc_measure').execute({ action: 'interference', doc_name: measureDoc, objects: ['MBox', 'MBox2'] }, {});
+say('measure_interference_nohit', measureNoHit.text.slice(0, 180));
+expect('measure.interference.nohit', measureNoHit.ok === true && measureNoHit.result &&
+    measureNoHit.result.interferes === false,
+    'code=' + measureNoHit.code + ' text=' + measureNoHit.text.slice(0, 180));
+const measureClosePy = [
+    'import FreeCAD',
+    'if "fc_measure_probe" in FreeCAD.listDocuments():',
+    '    FreeCAD.closeDocument("fc_measure_probe")',
+    'FreeCAD.setActiveDocument(' + JSON.stringify(docName) + ')',
+    'print("MEASURE_CLEAN", list(FreeCAD.listDocuments().keys()))',
+].join(NL);
+const measureClose = await rpcCall('execute_code', [measureClosePy, null, false], { timeoutMs: 30000 });
+expect('measure.cleanup', execTextOf(measureClose).includes('MEASURE_CLEAN'), execTextOf(measureClose).slice(0, 180));
+
+const drySketch = await e2eTool('fc_sketch').execute({ action: 'create', doc_name: docName, sketch: 'E2EDrySketch', dry_run: true }, {});
+const drySheet = await e2eTool('fc_spreadsheet').execute({ action: 'create', doc_name: docName, sheet: 'E2EDrySheet', dry_run: true }, {});
+const dryBody = await e2eTool('fc_partdesign').execute({ action: 'create_body', doc_name: docName, body: 'E2EDryBody', dry_run: true }, {});
+say('dry_run', { sketch: drySketch.ok, sheet: drySheet.ok, body: dryBody.ok });
+expect('dry_run.sketch', drySketch.ok === true && drySketch.text.includes('dry_run: true') && drySketch.text.includes('已回滚'),
+    drySketch.text.slice(0, 200));
+expect('dry_run.sheet', drySheet.ok === true && drySheet.text.includes('dry_run: true') && drySheet.text.includes('已回滚'),
+    drySheet.text.slice(0, 200));
+expect('dry_run.body', dryBody.ok === true && dryBody.text.includes('dry_run: true') && dryBody.text.includes('已回滚'),
+    dryBody.text.slice(0, 200));
+const dryCheckPy = [
+    'import FreeCAD',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'print("DRY_ABSENT", d.getObject("E2EDrySketch") is None, d.getObject("E2EDrySheet") is None, d.getObject("E2EDryBody") is None)',
+].join(NL);
+const dryCheck = await rpcCall('execute_code', [dryCheckPy, null, false], { timeoutMs: 30000 });
+const dryCheckTxt = execTextOf(dryCheck);
+say('dry_check', dryCheckTxt.slice(0, 180));
+expect('dry_run.absent', /DRY_ABSENT True True True/.test(dryCheckTxt), dryCheckTxt.slice(0, 180));
 
 // 7) 截图：断言 b64 非空
 const shot = await rpcCall('get_active_screenshot', ['Isometric', 480, 270, null, docName], { timeoutMs: 60000 });
@@ -315,6 +405,33 @@ expect('reload.unsaved_not_closed', /RL_UNSAVED_STILL_OPEN True/.test(execTextOf
 await rpcCall('execute_code', ['import FreeCAD\nFreeCAD.closeDocument("fc_reload_unsaved")\nprint("RL_UNSAVED_CLOSED")'], { timeoutMs: 15000 });
 // 清理：关 fc_reload_probe（重载后文档名按文件干命名，前缀匹配关闭）
 await rpcCall('execute_code', ['import FreeCAD\nfor n in list(FreeCAD.listDocuments()):\n    if n.startswith("fc_reload_probe"): FreeCAD.closeDocument(n)'], { timeoutMs: 15000 });
+
+// 9g-0) 邻接回归：delete_object → 立刻 create_spatial_comment（中间不隔任何操作）。
+//       FreeCAD 26.3：事务外裸 removeObject() 留下粘性 HasPendingTransaction（commit/abort 清不掉），
+//       阻塞注释写入（报 "Finish the current document transaction"）；addon _delete_object_gui 已于
+//       2026-12-20 补丁（删除包事务）。本节是回归门：addon 回归时 comment.adj_create 变红。
+//       注意：9g 注释段的删除与注释创建之间隔着 5 个 FEM 对象创建 + 求解，恰好会冲掉粘性态，
+//       覆盖不了这条真实失败路径——测试要覆盖真实调用邻接，不只是各步功能。
+const adjBox = await rpcCall('create_object', [docName, { Name: 'CommentAdjBox', Type: 'Part::Box', Properties: { Length: 5 } }], { timeoutMs: 30000 });
+expect('comment.adj_setup', adjBox.ok && resOf(adjBox).success === true,
+    adjBox.ok ? String(resOf(adjBox).error ?? '') : String(adjBox.error));
+if (adjBox.ok && resOf(adjBox).success === true) {
+    const adjName = String(resOf(adjBox).object_name);
+    const adjDel = await rpcCall('delete_object', [docName, adjName], { timeoutMs: 30000 });
+    expect('comment.adj_delete', adjDel.ok && resOf(adjDel).success === true,
+        adjDel.ok ? String(resOf(adjDel).error ?? '') : String(adjDel.error));
+    // 中间不隔任何操作——紧接着的注释创建必须成功（粘性态存在时会报 "Finish the current document transaction"）
+    const adjCm = await rpcCall('create_spatial_comment', [docName, {
+        text: 'E2E 邻接回归：删除后立刻注释',
+        anchor: { type: 'point', position: { x: 0, y: 0, z: 0 } },
+        kind: 'edit_request',
+    }], { timeoutMs: 20000 });
+    expect('comment.adj_create', adjCm.ok && resOf(adjCm).success === true,
+        adjCm.ok ? String(resOf(adjCm).error ?? '无回执') : String(adjCm.error));
+    if (adjCm.ok && resOf(adjCm).comment) {
+        await rpcCall('delete_spatial_comment', [docName, String(resOf(adjCm).comment.id)], { timeoutMs: 15000 });
+    }
+}
 
 // 9g) 空间注释生命周期：create → list → update(propose) → 拒直设 resolved → confirm → 点注释 → delete
 //     锚在 Box203040（对象级）；sidecar 对未存盘文档落在 appdata/freecad_mcp_comments/{uid}。
@@ -1090,8 +1207,12 @@ expect('flange.mesh_audit.pass', flMeshText.includes('网格体检 PASS') && flM
 
 // ④ 制造文件：STEP + STL 两件套（path / bytes / md5）
 const flStepPath = path.join(outDir, 'fc_flange_e2e.step');
-const flStepText = await runTool('fc_export', { format: 'step', doc_name: docName, objects: flangeName, path: flStepPath });
+const flStepRes = await e2eTool('fc_export').execute({ format: 'step', doc_name: docName, objects: flangeName, path: flStepPath }, {});
+const flStepText = String(flStepRes.text ?? '');
 say('flange_step', flStepText.slice(0, 200));
+say('flange_step_verify', JSON.stringify(flStepRes.verify ?? null).slice(0, 350));
+expect('flange.step.verify', flStepRes.verify && flStepRes.verify.ok === true,
+    'verify=' + JSON.stringify(flStepRes.verify ?? null).slice(0, 300));
 const flStepM = flStepText.match(/path: (.+)\r?\nbytes: (\d+) · md5: ([0-9a-f]{32})/);
 expect('flange.step', flStepM !== null && Number(flStepM[2]) > 0 && flStepM[3].length === 32, flStepText.slice(0, 240));
 if (flStepM) {
@@ -1101,8 +1222,11 @@ if (flStepM) {
 }
 
 const flStlPath = path.join(outDir, 'fc_flange_e2e.stl');
-const flStlText = await runTool('fc_export', { format: 'stl', doc_name: docName, objects: flangeName, path: flStlPath, linear_deflection: 0.1, angular_deflection: 0.5 });
+const flStlRes = await e2eTool('fc_export').execute({ format: 'stl', doc_name: docName, objects: flangeName, path: flStlPath, linear_deflection: 0.1, angular_deflection: 0.5 }, {});
+const flStlText = String(flStlRes.text ?? '');
 say('flange_stl', flStlText.slice(0, 200));
+expect('flange.stl.verify', flStlRes.verify && flStlRes.verify.ok === true,
+    'verify=' + JSON.stringify(flStlRes.verify ?? null).slice(0, 300));
 const flStlM = flStlText.match(/path: (.+)\r?\nbytes: (\d+) · md5: ([0-9a-f]{32})/);
 expect('flange.stl', flStlM !== null && Number(flStlM[2]) > 0 && flStlM[3].length === 32, flStlText.slice(0, 240));
 if (flStlM) {

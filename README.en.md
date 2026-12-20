@@ -36,6 +36,7 @@ Grouped by what you want to do, not by tool-name piles:
 | If you want to… | Use |
 |---|---|
 | **See what state FreeCAD is in** | `fc_health` (connectivity self-check) · `fc_scene_info` (open documents) · `fc_obj_get` (dimensions of a part) · `fc_selection` (what you selected) · `fc_rt_see` (screenshot to see how it looks) |
+| **FreeCAD isn't running / want it started** | `fc_launch`: diagnose RPC reachability + detect FreeCAD.exe; with explicit `launch=true` it launches the GUI for you |
 | **Draw constrained sketches** (the foundation of parametric design) | `fc_sketch`: draw geometry + add constraints + solve; the receipt tells you DoF / fully-constrained / which constraints conflict |
 | **Build a parameter table; change one number to drive the whole model** | `fc_spreadsheet`: cells + alias + formulas; bind object properties to aliases |
 | **Solid modeling** (pad / pocket / fillet / chamfer / pattern) | `fc_partdesign`: Pad / Pocket / Fillet / Chamfer / Pattern; failures roll back the transaction automatically, leaving no garbage |
@@ -86,14 +87,14 @@ fc_scene_info      # See what documents are open
 ```
 
 After that, just state your request. The AI uses the bundled `freecad-modeling` skill
-to know how these 30 tools work, in which order, and which pitfalls to avoid (see below).
+to know how these 32 tools work, in which order, and which pitfalls to avoid (see below).
 
 ---
 
-## How the AI learns these 30 tools
+## How the AI learns these 32 tools
 
 The plugin ships one skill: **`freecad-modeling`**. It does not stuff full manuals of all
-30 tools into the AI's context (that would blow it up); it uses **progressive disclosure**:
+32 tools into the AI's context (that would blow it up); it uses **progressive disclosure**:
 
 - **SKILL.md** (always resident): four iron rules + the full pipeline SOP (health check → task card →
   mm units → modeling → viewport check → audit → FEM → export) + a tool quick-reference.
@@ -122,13 +123,22 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 
 | Layer | File | Verifies | Needs FreeCAD? |
 |---|---|---|---|
-| Pure functions | `tests/unit.mjs` | **78 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + a py_compile syntax gate for every generated script | No, seconds |
-| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **11 + 11 assertions**: 30-tool registration contract / argument validation / timeout budgets; README / SKILL / locale / package / matrix consistent with the tool surface | No, seconds |
-| End-to-end | `tests/e2e.mjs` | **Full flow** against a real FreeCAD: modeling / audit / four-format export / async / object CRUD / FEM / snapshot restore / comments / mesh / sketch / parameter table / feature tree / pattern+chamfer / **full flange-package acceptance (through the tool layer)** | Yes, 2–4 minutes |
+| Pure functions | `tests/unit.mjs` | **104 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix | No, seconds |
+| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **14 + 11 assertions**: 32-tool registration contract / argument validation / timeout budgets; README / SKILL / locale / package / matrix consistent with the tool surface | No, seconds |
+| End-to-end | `tests/e2e.mjs` | **Full flow** against a real FreeCAD: modeling / audit / four-format export (with readback verification) / measurement / async / object CRUD / FEM / snapshot restore / comments / mesh / sketch / parameter table / feature tree / pattern+chamfer / **full flange-package acceptance (through the tool layer)** | Yes, 2–4 minutes |
 | Behavior matrix | `tests/BEHAVIOR_MATRIX.md` | One table tracing "every tool → underlying method → which tests cover it"; **no uncovered tool allowed** | — |
 
 **A few engineering details:**
 
+- **Unified receipt envelope (ok / code / error.code)**: every tool's `execute` value carries `ok`
+  (did this call succeed) and `code` (a stable upper-snake outcome code such as `INVALID_ARGS` /
+  `RPC_UNREACHABLE` / `AUDIT_FAIL`); on failure it also carries `error: { code, message, details? }`
+  (details may hold `task_id` / `solve` / `dof` / `mutation_outcome`). `text` is unchanged, and
+  `output.render` appends one line to the model-visible text: `envelope: ok=… · code=…` —
+  **prompts branch on the code instead of matching Chinese text**. The code table lives in
+  `lib/envelope.js` (`CODES`; success sub-codes include `AUDIT_PASS` / `AUDIT_WARN` / `MESH_PASS` /
+  `SKETCH_UNDERCONSTRAINED` / `LAUNCH_READY`). Query tools that successfully report a failed
+  target still return `ok: true` — read `code` / `text` for the verdict.
 - **Egress sanitization gate**: if a receipt handed to the AI contains `NaN` / `Infinity` /
   `undefined`, the whole communication channel crashes. The plugin folds them into safe values
   at the exit and marks them "sanitized" — one bad field must not take down the channel.
@@ -140,20 +150,38 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
   Every write must queue to the main thread via `commit(fn)` — a contract written into code and docs.
 - **Transaction rollback**: every feature of `fc_partdesign` and every change of `fc_obj_*` is
   wrapped in a transaction; failures `abortTransaction` automatically, leaving no half-made garbage.
+- **Export readback verification**: `fc_export` reopens the file it wrote (STEP via `Part.read`,
+  STL/3MF via `Mesh.Mesh`, GLB via `Import.insert` into a temporary document) and reports
+  `exists / bytes / valid / solids / faces / volume / bbox`, comparing volume and bounding box
+  against the source objects; failure returns `ok=false` + `EXPORT_VERIFY_FAILED`. `verify=false`
+  skips it, but delivery should pass by default.
+- **Capability matrix**: `fc_health` reports rpc / gui_dispatch / sync_exec / async_jobs /
+  viewport / fem / parts / launch / export / access and every tool as `ok / degraded /
+  unavailable / unknown`, with detail + fix when missing — explicit unsupported rather than
+  failing halfway.
+- **dry_run preflight**: write actions of `fc_sketch` / `fc_spreadsheet` / `fc_partdesign` accept
+  `dry_run=true`: they run and validate on a temporary document copy, leaving the original
+  untouched; the receipt says `dry_run: true · 已回滚`.
+- **Measurement / interference checks**: `fc_measure` supports `distance` (objects or
+  Face/Edge/Vertex), `angle` (edges/faces), `diameter` (circular edges / arcs / cylindrical
+  faces), and `interference` (a+b or pairwise `objects` overlap volume); a hit returns
+  `INTERFERENCE_FOUND`.
 
 ---
 
-## Tool list (30 = 11 read + 19 write)
+## Tool list (32 = 13 read + 19 write)
 
-### Diagnostics / read-only (11)
+### Diagnostics / read-only (13)
 
 | Tool | Description |
 |---|---|
-| `fc_health` | RPC reachability, addon/protocol version, daemon state, FEM toolchain, parts library, Python path — locates the broken layer in one call |
+| `fc_health` | RPC reachability, addon/protocol version, daemon state, FEM toolchain, parts library, Python path + **capability matrix** (per capability / per tool ok / degraded / unavailable / unknown, with detail + fix) |
+| `fc_launch` | Diagnose whether FreeCAD is running / addon RPC reachable + detect FreeCAD.exe; with explicit `launch=true` it launches the GUI for you (the process is not managed by the plugin) |
 | `fc_scene_info` | Open documents + per-document object counts / type distribution / first 15 names |
 | `fc_rt_see` | Active-viewport screenshot (standard views / focus object) → image attachment; frame dedup |
 | `fc_audit` | Shape-object audit: valid / solids / volume / area / bounding box / face count → solid-ok / shell / invalid |
 | `fc_audit_mesh` | Mesh audit (quality gate before 3D printing): watertight / non-manifold / self-intersection / bad points / orientation → PASS / FAIL |
+| `fc_measure` | Measurement / interference checks: `distance` (shortest distance between objects or Face/Edge/Vertex) · `angle` (edge/face angle + acute) · `diameter` (circular edges / arcs / cylindrical faces) · `interference` (a+b or pairwise `objects` overlap volume) |
 | `fc_obj_get` | Full object serialization (all properties / Placement / Shape / ViewObject) |
 | `fc_selection` | Read your GUI selection anchor (object + subelement + pick point) |
 | `fc_task_status` | Sync GUI-task polling (fetch the final result by task_id after an `fc_rt_do` timeout) |
@@ -168,16 +196,16 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `fc_rt_do` | Run Python on the GUI thread (print returned; optional timeout / rollback) |
 | `fc_rt_do_async` | Run heavy work on a background thread (returns job_id immediately; document writes go through `commit(fn)`) |
 | `fc_obj_create` / `fc_obj_edit` / `fc_obj_delete` | Structured create / edit / delete objects (transaction rollback + validity check + restricted-mode policy) |
-| `fc_export` | glb / step / stl / 3mf export (tunable STL precision); receipt includes path + bytes + md5 |
+| `fc_export` | glb / step / stl / 3mf export (tunable STL precision); receipt includes path + bytes + md5; **reopens the file by default** to verify exists / valid / solids / volume / bbox against the source (failure: `EXPORT_VERIFY_FAILED`) |
 | `fc_snapshot` / `fc_restore` | Document backup point / rollback (saveCopy + open) |
 | `fc_fem_run` | CalculiX FEM solve (vonMises / displacement summary) |
 | `fc_part_insert` | Insert a part from the library |
 | `fc_reload_document` | Reopen a document to pick up external changes |
 | `fc_comment_create` / `update` / `delete` / `confirm` | Spatial comments: 3D markers + sidecar persistence; open → proposed → resolved |
 | `fc_mesh_repair` | Mesh repair (fill holes / dedupe / normals → a new Mesh::Feature) |
-| `fc_sketch` | Sketcher constrained sketches: create / add (geometry + constraints) / set_datum / delete_constraint / status → solve code + DoF + fully-constrained check + area |
-| `fc_spreadsheet` | Parameter tables: create / set (cells + alias + formulas) / status / bind (object property ← expression) / unbind |
-| `fc_partdesign` | Feature tree: create_body / add_feature (pad / pocket / fillet / chamfer / pattern) / status; failures roll back the transaction |
+| `fc_sketch` | Sketcher constrained sketches: create / add (geometry + constraints) / set_datum / delete_constraint / status → solve code + DoF + fully-constrained check + area; `dry_run=true` preflights and rolls back |
+| `fc_spreadsheet` | Parameter tables: create / set (cells + alias + formulas) / status / bind (object property ← expression) / unbind; `dry_run=true` preflights and rolls back |
+| `fc_partdesign` | Feature tree: create_body / add_feature (pad / pocket / fillet / chamfer / pattern) / status; failures roll back the transaction; `dry_run=true` preflights and rolls back |
 
 ---
 
@@ -189,6 +217,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `rpcPort` | `9875` | Addon RPC port |
 | `python` | auto-detected | Absolute path of the Python interpreter (probe order: config.python → FC_PYTHON → common install paths → PATH) |
 | `exportsDir` | `~/Documents/freecad-exports` | Landing directory for `fc_export` when no path is given |
+| `freecadExe` | auto-scanned | Absolute path of FreeCAD.exe for `fc_launch` (defaults to scanning `FreeCAD*\bin\FreeCAD.exe` under Program Files, Program Files (x86), and `%LOCALAPPDATA%\Programs`) |
 
 ---
 
@@ -202,7 +231,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | [`docs/DETAIL.md`](docs/DETAIL.md) | Architecture, prerequisites, troubleshooting, tools and configuration |
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | Host integration contract (egress sanitization gate / daemon supervision / registration isolation) |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | Install guide written for AI |
-| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.0.0) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.1.0) |
 | `skills/freecad-modeling/SKILL.md` | Modeling / FEM / delivery SOP (the AI's operations manual) |
 | `tests/BEHAVIOR_MATRIX.md` | Test-coverage traceability |
 

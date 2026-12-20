@@ -5,14 +5,66 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-20
+
+### Added
+- **统一回执信封（ok / code / error.code）**（学自竞品 dsh-cad-studio / dsh-cad-freecad）：
+  新增 `lib/envelope.js`（纯函数、零依赖）——`classifyReceipt(key, text)` 把每个工具回执归到
+  稳定的机器码，`applyEnvelope` 在 `guardToolExecute` 统一出口套信封：
+  `{ ok, code, text, ...原字段, error?: { code, message, details? } }`。
+  - `CODES` 码表（45 个）：成功子状态 `AUDIT_PASS` / `AUDIT_WARN` / `MESH_PASS` /
+    `SKETCH_UNDERCONSTRAINED` / `LAUNCH_READY` / `LAUNCHED_READY` / `NO_DOCUMENTS` / `NO_SHAPES` /
+    `NO_MESH` / `NO_PARTS` / `NO_JOBS` / `NO_TASKS`；失败 `INVALID_ARGS` / `RPC_UNREACHABLE` /
+    `RPC_FAILED` / `EXEC_FAILED` / `NO_RECEIPT` / `RECEIPT_PARSE_FAILED` / `TIMEOUT_STILL_RUNNING` /
+    `RESTRICTED_MODE` / `TRANSACTION_BLOCKED` / `EXPORT_FAILED` / `EXPORT_VERIFY_FAILED` / `FEM_FAILED` / `AUDIT_FAIL` /
+    `MESH_FAIL` / `MEASURE_FAILED` / `INTERFERENCE_FOUND` / `SPREADSHEET_FAILED` / `SHAPE_INVALID` / `SKETCH_OVERCONSTRAINED` /
+    `SKETCH_CONFLICT` / `SKETCH_REDUNDANT` / `SKETCH_MALFORMED` / `SKETCH_SOLVE_ERROR` /
+    `LAUNCH_NOT_RUNNING` / `LAUNCH_PORT_SILENT` / `LAUNCH_EXE_NOT_FOUND` / `LAUNCH_SPAWN_FAILED` /
+    `LAUNCH_TIMEOUT` / `COMMENT_FAILED` / `OBJECT_FAILED` / `TOOL_INTERNAL_ERROR` / `TOOL_FAILED`。
+  - `error.details` 附 `task_id` / `job_id` / `solve` / `dof` / `mutation_outcome`（从文本抠出，有才带）。
+  - `output.render`（renderOne）在模型可见文本末尾追加一行 `envelope: ok=… · code=…`——
+    **提示词按 code 分支，不用匹配中文**（学 dsh-cad-studio 的「失败带机器可读 code」）。
+  - `text` 原样保留（向后兼容）；guard 的异常兜底也套信封（`ok=false · TOOL_INTERNAL_ERROR`）。
+  - `tests/unit.mjs` 新增 19 条断言（85 → **104**）：各码分类、码表一致性、applyEnvelope 不改入参 /
+    不改 text / 保留 image / details、guard 信封、renderOne 追加 envelope 行；以及导出回读 / dry_run /
+    测量 / 能力矩阵 / 新码分类 / 文案渲染。
+  - 文档同步：README / README.en / DETAIL（新「回执信封」节）/ SKILL（新「按 code 分支」节）。
+- **导出回读校验（fc_export 默认开启）**：写完文件后重开验证——STEP 用 `Part.read`、STL/3MF 用 `Mesh.Mesh`、
+  GLB 用临时文档 `Import.insert`；回执带 `verify: { ok, reopened, exists, bytes, valid, solids, faces, volume, bbox,
+  volume_delta, bbox_delta, source }`，体积 / 包围盒与导出前源对象比对（STEP 严格，STL/3MF 允许网格近似，GLB 不校验实体体积）。
+  校验失败返回 `ok=false` + `EXPORT_VERIFY_FAILED`；`verify=false` 可跳过（不推荐交付）。
+- **fc_health 能力矩阵**：新增 `lib/capabilities.js`（纯函数）——按 `ok / degraded / unavailable / unknown` 输出
+  rpc / gui_dispatch / sync_exec / async_jobs / viewport / fem / parts / launch / export / access + 每个已注册工具的状态；
+  缺失时给 detail + fix。`fc_health` 回执同时返回结构化 `capabilities`。
+- **fc_measure（第 32 个工具，只读）**：`distance`（对象或 Face/Edge/Vertex 最短距离）· `angle`（边/面夹角 + 锐角）·
+  `diameter`（圆边 / 圆弧 / 圆柱面）· `interference`（a+b 或 objects 两两重叠体积）；干涉命中返回 `ok=false` + `INTERFERENCE_FOUND`。
+- **写工具 dry_run 预检**：`fc_sketch` / `fc_spreadsheet` / `fc_partdesign` 的写 action 可传 `dry_run=true`：
+  在文档的临时副本（`saveCopy` + `FreeCAD.open`）上真实执行并校验，原文档不动；回执标 `dry_run: true · 已回滚（未写入文档）`。
+- **fc_launch 探测增强**：`freecadExeCandidates` 增加 `%LOCALAPPDATA%\Programs`（当前用户 / winget user scope 安装），
+  修复本地 `C:\Users\...\AppData\Local\Programs\FreeCAD 26.3` 探测不到导致能力矩阵误报 launch unavailable 的问题。
+
+### Fixed
+- **删除对象后空间注释被阻塞**（FreeCAD 26.3 实测，探针 9a/9b/10 定位）：文档有已提交事务历史时，
+  事务外裸 `removeObject()` 留下粘性 `HasPendingTransaction=True`（`commit`/`abort` 清不掉，abort 也不恢复
+  对象），addon `_apply_markers` 检查该标志拒写 → `fc_comment_create/update/delete` 全报
+  "Finish the current document transaction before changing comments"。
+  - **addon 根治**：`rpc_server.py::_delete_object_gui` 删除包事务（open → removeObject → recompute →
+    commit；失败 abort + recompute；UndoMode 临时启用并恢复——对齐 create/edit 路径）。粘性态不再产生，
+    删除成为单条干净 undo 条目。三份副本已同步：`%APPDATA%\FreeCAD\v26-3\Mod`（实际加载）/ 根 `Mod`
+    （不被扫描，同步防分叉）/ 源码树 `freecad-mcp-main/addon`（compileall 通过）。
+  - **插件回执提示**：`fc_comment_*` 识别该错误时追加恢复提示（先 `fc_reload_document` 重开文档）——
+    旧版 addon 或状态已产生时 agent 可自行绕过。
+- **e2e 邻接回归断言**（9g-0）：`create → delete_object → 立刻 create_spatial_comment`。旧注释段的删除与
+  注释之间隔着 5 个 FEM 对象创建 + 求解，恰好冲掉粘性态，未覆盖真实失败邻接路径。
+
 ## [2.0.0] - 2026-12-19
 
-**v2.0.0 —— 彻底移除 TechDraw/DXF，工具面 33 → 30；补工具面 / 文档测试，修数据安全与正确性。**
+**v2.0.0 —— 彻底移除 TechDraw/DXF（33 → 30）+ 新增 fc_launch 启动诊断 / 拉起（→ 31）；补工具面 / 文档测试，修数据安全与正确性。**
 
 ### Removed (breaking)
 - 彻底移除 TechDraw 工程图导出 `fc_techdraw_export`、尺寸标注 `fc_techdraw_dimension`、DXF 导出
   `fc_export_dxf`：
-  - `index.js` 不再注册这三个工具（30 个工具：11 读 + 19 写）。
+  - `index.js` 不再注册这三个工具（33 → 30；后新增 fc_launch → 31，最终 12 读 + 19 写）。
   - `lib/scripts.js` 删除 `techDrawScript` / `techDrawDimensionScript` / `dxfExportScript`（约 500 行
     死代码）与 `T.techdraw`。
   - 删除 `skills/freecad-modeling/references/techdraw.md`。
@@ -21,13 +73,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - npm 上 `1.0.0` 仍为 33 工具版；`2.0.0` 为本地新版本（**未发布**，需用户确认后手动 npm publish）。
 
 ### Added
-- `tests/host.mjs`（11 断言）：`createToolSpecs` 工具面注册契约（30 工具名 / 唯一 key / 参数 /
+- `fc_launch`（第 31 个工具，本版新增）：FreeCAD 启动诊断 / 拉起——默认只诊断（探 host:port + ping addon + FreeCAD.exe / addon 安装探测，绝不 spawn）；显式 `launch=true` detached spawn 拉起并等 addon 就绪，三态回执（就绪 / 端口开但 addon 不应答 / 端口没开）；拉起的进程不受插件管理（插件卸载不 kill）。支撑层 `lib/launch.js`，`config.freecadExe` 可指定 exe 路径。
+- `tests/host.mjs`（12 断言）：`createToolSpecs` 工具面注册契约（31 工具名 / 唯一 key / 参数 /
   output.render / timeoutMs / isConcurrencySafe / 参数校验 / 超时预算）。
 - `tests/docs.mjs`（11 断言）：README / README.en / SKILL / locale / DETAIL / LIMITATIONS / package /
   BEHAVIOR_MATRIX / ROADMAP / PLAN / CHANGELOG 与工具面一致性。
 - `tests/unit.mjs` 新增生成脚本 `python -m py_compile` 语法门（全部 14 个生成脚本），以及共享引用
   DAG、capText 幂等、guard 长回执截断、restore force / 安全守卫、reloadSafety、pattern spacing、
-  unique name、FreeCAD.Units.Quantity 等断言；unit **78 断言**。
+  unique name、FreeCAD.Units.Quantity 等断言；unit **85 断言**（新增 fc_launch 支撑层断言）。
 - `package.json` scripts：`npm test`（unit + host + docs，无需 FreeCAD）、`npm run test:e2e`、
   `npm run test:all`；`tests/BEHAVIOR_MATRIX.md` 纳入 npm files；`.github/workflows/ci.yml`
   （windows-latest，Node 24 + Python 3.12，跑 `npm test`）。

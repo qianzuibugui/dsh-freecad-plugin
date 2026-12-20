@@ -49,7 +49,7 @@ t('docs: package.json 版本 / 描述 / files 与工具面一致', () => {
 t('docs: README.md 工具数 / 清单同步，且不再宣传已移除工具', () => {
     const s = read('README.md');
     assert.ok(s.includes(names.length + ' 个'), 'README 应写 ' + names.length + ' 个');
-    assert.ok(s.includes(names.length + ' 个 = 11 读 + 19 写'), 'README 工具一览计数应为 30 = 11 读 + 19 写');
+    assert.ok(s.includes(names.length + ' 个 = 13 读 + 19 写'), 'README 工具一览计数应为 32 = 13 读 + 19 写');
     assert.equal(s.includes('33 个'), false, 'README 仍有 33 个');
     assert.equal(REMOVED_RE.test(s), false, 'README 仍提到已移除工具');
     assert.equal(TECH_RE.test(s), false, 'README 仍提到 techdraw / dxf');
@@ -59,7 +59,7 @@ t('docs: README.md 工具数 / 清单同步，且不再宣传已移除工具', (
 t('docs: README.en.md 同步', () => {
     const s = read('README.en.md');
     assert.ok(s.includes(names.length + ' tools'), 'README.en 应写 30 tools');
-    assert.ok(s.includes(names.length + ' = 11 read + 19 write'), 'README.en 工具一览计数应为 30 = 11 read + 19 write');
+    assert.ok(s.includes(names.length + ' = 13 read + 19 write'), 'README.en 工具一览计数应为 32 = 13 read + 19 write');
     assert.equal(s.includes('33'), false, 'README.en 仍有 33');
     assert.equal(REMOVED_RE.test(s), false, 'README.en 仍提到已移除工具');
     assert.equal(TECH_RE.test(s), false, 'README.en 仍提到 techdraw / dxf');
@@ -79,7 +79,7 @@ t('docs: locale zh/en 同步', () => {
     const zh = JSON.parse(read('locale/zh.json'));
     const en = JSON.parse(read('locale/en.json'));
     assert.ok(zh.meta.description.includes(names.length + ' 个工具'), 'zh 描述应写 30 个工具');
-    assert.ok(en.meta.description.includes('Thirty tools'), 'en 描述应以 Thirty tools 开头');
+    assert.ok(en.meta.description.includes('Thirty-two tools'), 'en 描述应以 Thirty-two tools 开头');
     for (const [label, s] of [['zh', zh.meta.description], ['en', en.meta.description]]) {
         assert.equal(REMOVED_RE.test(s), false, label + ' 仍提到已移除工具');
         assert.equal(TECH_RE.test(s), false, label + ' 仍提到 techdraw / dxf');
@@ -106,17 +106,18 @@ t('docs: BEHAVIOR_MATRIX 工具行与工具面完全一致', () => {
     assert.equal(REMOVED_RE.test(read('tests/BEHAVIOR_MATRIX.md')), false, '矩阵仍提到已移除工具');
 });
 
-t('docs: ROADMAP / PLAN 反映 2.0.0 与 30 工具', () => {
+t('docs: ROADMAP / PLAN 反映 2.1.0 与 32 工具', () => {
     for (const f of ['docs/ROADMAP.md', 'docs/PLAN.md']) {
         const s = read(f);
-        assert.ok(s.includes('2.0.0'), f + ' 应提到 2.0.0');
-        assert.ok(s.includes('30'), f + ' 应提到 30 工具');
+        assert.ok(s.includes('2.1.0'), f + ' 应提到 2.1.0');
+        assert.ok(s.includes('32'), f + ' 应提到 32 工具');
     }
-    assert.ok(read('docs/ROADMAP.md').includes('v2.0.0'), 'ROADMAP 当前状态应为 v2.0.0');
+    assert.ok(read('docs/ROADMAP.md').includes('v2.1.0'), 'ROADMAP 当前状态应为 v2.1.0');
 });
 
-t('docs: CHANGELOG 有 2.0.0 条目', () => {
+t('docs: CHANGELOG 有 2.1.0 / 2.0.0 条目', () => {
     const s = read('CHANGELOG.md');
+    assert.ok(s.includes('## [2.1.0]'), 'CHANGELOG 缺 [2.1.0]');
     assert.ok(s.includes('## [2.0.0]'), 'CHANGELOG 缺 [2.0.0]');
     assert.ok(s.includes('TechDraw'), 'CHANGELOG 2.0.0 应说明移除 TechDraw');
 });

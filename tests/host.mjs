@@ -21,7 +21,7 @@ const EXPECTED = [
     'fc_selection', 'fc_task_status', 'fc_snapshot', 'fc_restore', 'fc_fem_run', 'fc_parts_list',
     'fc_part_insert', 'fc_reload_document', 'fc_comment_create', 'fc_comment_list',
     'fc_comment_update', 'fc_comment_delete', 'fc_comment_confirm', 'fc_audit_mesh',
-    'fc_mesh_repair', 'fc_sketch', 'fc_spreadsheet', 'fc_partdesign',
+    'fc_mesh_repair', 'fc_sketch', 'fc_spreadsheet', 'fc_partdesign', 'fc_measure', 'fc_launch',
 ];
 const REMOVED = ['fc_techdraw_export', 'fc_techdraw_dimension', 'fc_export_dxf'];
 
@@ -46,8 +46,8 @@ const specs = createToolSpecs(fakeCtx, {});
 const names = specs.map((s) => s.spec.name);
 const byName = (name) => specs.find((s) => s.spec.name === name);
 
-t('host: 工具面 30 个，名字与 manifest 完全一致', () => {
-    assert.equal(specs.length, 30);
+t('host: 工具面 32 个，名字与 manifest 完全一致', () => {
+    assert.equal(specs.length, 32);
     assert.deepEqual([...names].sort(), [...EXPECTED].sort());
 });
 t('host: 工具名唯一、key 唯一', () => {
@@ -73,9 +73,9 @@ t('host: 已移除的 TechDraw/DXF 工具不在工具面', () => {
         assert.equal(names.includes(name), false, name + ' 仍被注册');
     assert.equal('techdraw' in T, false);
 });
-t('host: VERSION 与 package.json 一致且为 2.0.0', () => {
+t('host: VERSION 与 package.json 一致且为 2.1.0', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
-    assert.equal(VERSION, '2.0.0');
+    assert.equal(VERSION, '2.1.0');
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {
@@ -85,6 +85,7 @@ t('host: 超时预算覆盖内部最坏值', () => {
     assert.ok(T.do >= 1815000, 'do=' + T.do);
     assert.ok(T.export >= 1815000, 'export=' + T.export);
     assert.ok(T.fem >= 1815000, 'fem=' + T.fem);
+    assert.ok(T.measure >= 85000, 'measure=' + T.measure);
     assert.ok(T.reload >= 90000, 'reload=' + T.reload);
 });
 
@@ -109,6 +110,29 @@ ta('host: fc_partdesign 缺 profile / length 的校验', async () => {
 ta('host: fc_spreadsheet set 空 cells 被拦截', async () => {
     const r = await byName('fc_spreadsheet').spec.execute({ action: 'set' });
     assert.ok(String(r.text).includes('set 需要 cells'));
+});
+t('host: fc_launch 参数契约（launch 布尔 + wait；默认不 spawn）', () => {
+    const spec = byName('fc_launch').spec;
+    assert.equal(spec.parameters.launch.type, 'boolean');
+    assert.equal(spec.parameters.wait.type, 'number');
+    // 默认诊断：描述里必须写明 launch 缺省 = 只诊断、绝不 spawn。
+    assert.ok(spec.description.includes('只诊断'), 'fc_launch 描述应说明默认只诊断');
+});
+t('host: fc_measure 参数契约（四种 action + a/b/objects/tolerance）', () => {
+    const spec = byName('fc_measure').spec;
+    assert.equal(spec.parameters.action.type, 'string');
+    assert.equal(spec.parameters.a.type, 'string');
+    assert.equal(spec.parameters.b.type, 'string');
+    assert.equal(spec.parameters.objects.type, 'json');
+    assert.equal(spec.parameters.tolerance.type, 'number');
+    assert.ok(spec.description.includes('distance') && spec.description.includes('angle') &&
+        spec.description.includes('diameter') && spec.description.includes('interference'));
+    assert.equal(spec.isConcurrencySafe(), true);
+});
+t('host: 写工具的 dry_run / 导出的 verify 参数契约', () => {
+    for (const name of ['fc_sketch', 'fc_spreadsheet', 'fc_partdesign'])
+        assert.equal(byName(name).spec.parameters.dry_run.type, 'boolean', name + ' dry_run');
+    assert.equal(byName('fc_export').spec.parameters.verify.type, 'boolean');
 });
 
 for (const [name, fn] of asyncQueue) {

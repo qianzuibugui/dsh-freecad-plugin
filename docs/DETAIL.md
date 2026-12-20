@@ -1,7 +1,7 @@
-# dsh-freecad-plugin 详情（v2.0.0）
+# dsh-freecad-plugin 详情（v2.1.0）
 
-DSH × FreeCAD 直连插件：让 AI agent 通过 30 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
-v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出（原 33 工具 → 30）。
+DSH × FreeCAD 直连插件：让 AI agent 通过 32 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
+v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出（原 33 工具 → 30），并新增 fc_launch 启动诊断 / 拉起（→ 31）；v2.1.0 新增 fc_measure 测量 / 干涉检查（→ 32）。
 
 ## 架构
 
@@ -38,12 +38,13 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 
 | 工具 | 说明 | 读/写 |
 |---|---|---|
-| `fc_health` | RPC 可达性、addon/协议版本、持久 daemon 状态、GUI dispatch 状态、异步任务数、访问策略、配置是否需重启、FEM 工具链（ccx/gmsh）、零件库、超时上限、Python 路径 | 读 |
+| `fc_health` | RPC 可达性、addon/协议版本、持久 daemon 状态、GUI dispatch 状态、异步任务数、访问策略、配置是否需重启、FEM 工具链（ccx/gmsh）、零件库、超时上限、Python 路径 + **能力矩阵**（rpc / gui_dispatch / sync_exec / async_jobs / viewport / fem / parts / launch / export / access + 每工具 ok·degraded·unavailable·unknown，缺失给 detail+fix） | 读 |
+| `fc_launch` | FreeCAD 启动诊断 / 拉起：探 host:port + ping addon；launch=false 只诊断（FreeCAD.exe + addon 安装探测），launch=true detached 拉起并等就绪（就绪 / 端口开但 addon 不应答 / 端口没开 三态回执）；进程不受插件管理 | 读 |
 | `fc_scene_info` | 打开的文档 + 每文档对象数量/类型分布/前 15 个名字 | 读 |
 | `fc_rt_do` | GUI 线程执行 Python（print 回传；可选 timeout / rollback） | 写 |
 | `fc_rt_see` | 活动视口截图（标准视角/对焦对象/限定文档）→ 图像附件；帧去重（同画面不重复附，force=true 强制） | 读 |
 | `fc_audit` | 带 Shape 对象体检：valid/实体/体积/面积/包围盒/面数 + PASS/WARN/FAIL | 读 |
-| `fc_export` | glb / step / stl / 3mf 导出（STL 精度 linear/angular_deflection 可调），回执含绝对路径 + bytes + md5 | 写 |
+| `fc_export` | glb / step / stl / 3mf 导出（STL 精度 linear/angular_deflection 可调），回执含绝对路径 + bytes + md5；**默认回读校验**（重开文件报 exists/valid/solids/volume/bbox，与源比对；失败 `EXPORT_VERIFY_FAILED`；verify=false 可跳过） | 写 |
 | `fc_rt_do_async` | 后台线程执行重 OCCT 活（立即返回 job_id；写文档走 commit(fn)） | 写 |
 | `fc_rt_job` | 异步任务状态轮询（running/done/failed + traceback；不给 job_id = 列全部） | 读 |
 | `fc_obj_create` | 结构化建对象：TypeId + 属性字典（事务回滚 + 有效性校验 + 受限模式策略） | 写 |
@@ -64,10 +65,35 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 | `fc_comment_delete` | 删注释（视口标记 + sidecar 记录一并移除） | 写 |
 | `fc_comment_confirm` | 确认解决（标记 resolved；须先 resolution_proposed；addon 本意是用户确认） | 写 |
 | `fc_audit_mesh` | 网格体检（3D 打印前质量门）：solid(watertight) / 非流形 / 自交 / 非法点 / 邻接 / 朝向 / 分量 / facets / volume / area → PASS / FAIL；object 或 STL path | 读 |
+| `fc_measure` | 测量 / 干涉检查：`distance`（对象或 Face/Edge/Vertex 最短距离）· `angle`（边/面夹角 + 锐角）· `diameter`（圆边/圆弧/圆柱面）· `interference`（a+b 或 objects 两两重叠体积，默认 tolerance 1e-6 mm³） | 读 |
 | `fc_mesh_repair` | 网格修复：去重去非法点 → removeNonManifolds → fixSelfIntersections → harmonizeNormals → fillupHoles → 新 Mesh::Feature（before/after 体检回执） | 写 |
-| `fc_sketch` | Sketcher 约束草图：create / add（geometry: line·rect·circle·arc·point·polyline + constraints）/ set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突·冗余索引 + closed + area（Wire→Part.Face）+ bbox + 清单 | 写 |
-| `fc_spreadsheet` | Spreadsheet 参数表：create / set（cells + alias + 公式）/ status / bind（对象属性 ← 表达式）/ unbind → 每格 contents/value/alias + used_range + state + errors + 表达式引用清单 | 写 |
-| `fc_partdesign` | PartDesign 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ status → valid / solids / volume / area / bbox / tip / group；失败事务回滚（openTransaction → abortTransaction，无残留） | 写 |
+| `fc_sketch` | Sketcher 约束草图：create / add（geometry: line·rect·circle·arc·point·polyline + constraints）/ set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突·冗余索引 + closed + area（Wire→Part.Face）+ bbox + 清单；`dry_run=true` 预检回滚 | 写 |
+| `fc_spreadsheet` | Spreadsheet 参数表：create / set（cells + alias + 公式）/ status / bind（对象属性 ← 表达式）/ unbind → 每格 contents/value/alias + used_range + state + errors + 表达式引用清单；`dry_run=true` 预检回滚 | 写 |
+| `fc_partdesign` | PartDesign 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ status → valid / solids / volume / area / bbox / tip / group；失败事务回滚（openTransaction → abortTransaction，无残留）；`dry_run=true` 预检回滚 | 写 |
+
+## 回执信封（v2.1.0）
+
+每个 `fc_*` 工具的 `execute` 返回统一形状（不改原有 `text`）：
+
+```json
+{ "ok": true, "code": "OK", "text": "✓ …" }
+{ "ok": false, "code": "INVALID_ARGS", "text": "✗ format 只支持 …",
+  "error": { "code": "INVALID_ARGS", "message": "format 只支持 …", "details": {} } }
+```
+
+- `ok`：这次调用是否成功（能按结果继续）。参数错 / RPC 错 / 脚本错 / 质量门 FAIL → false。
+- `code`：稳定的大写蛇形结果码；失败时与 `error.code` 相同；成功是 `OK` 或子状态码。
+- `error`：仅 `ok=false`；`message` 是 text 第一行；`details` 附 `task_id` / `job_id` / `solve` / `dof` / `mutation_outcome`。
+- `text`：原中文渲染不变；`output.render` 在模型可见文本末尾追加一行 `envelope: ok=… · code=…`。
+- 码表：`lib/envelope.js` 的 `CODES`。成功子状态：`AUDIT_PASS` / `AUDIT_WARN` / `MESH_PASS` /
+  `SKETCH_UNDERCONSTRAINED` / `LAUNCH_READY` / `LAUNCHED_READY` / `NO_DOCUMENTS` / `NO_SHAPES` /
+  `NO_MESH` / `NO_PARTS` / `NO_JOBS` / `NO_TASKS`；失败：`INVALID_ARGS` / `RPC_UNREACHABLE` /
+  `RPC_FAILED` / `EXEC_FAILED` / `NO_RECEIPT` / `RECEIPT_PARSE_FAILED` / `TIMEOUT_STILL_RUNNING` /
+  `RESTRICTED_MODE` / `TRANSACTION_BLOCKED` / `EXPORT_FAILED` / `EXPORT_VERIFY_FAILED` / `FEM_FAILED` / `AUDIT_FAIL` /
+  `MESH_FAIL` / `MEASURE_FAILED` / `INTERFERENCE_FOUND` / `SPREADSHEET_FAILED` / `SHAPE_INVALID` / `SKETCH_*` / `LAUNCH_*` / `COMMENT_FAILED` /
+  `OBJECT_FAILED` / `TOOL_INTERNAL_ERROR` / `TOOL_FAILED`。
+- 分类在 `guardToolExecute` 统一出口（`applyEnvelope`，纯函数）；查询类工具（`fc_rt_job` /
+  `fc_task_status` / `fc_audit*`）报告「被查对象失败」时 `ok` 仍可为 true——结论看 `code` / `text`。
 
 ## 配置（cordis.patch.yml config 段，全部可选）
 
@@ -77,10 +103,11 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 | `rpcPort` | `9875` | addon RPC 端口 |
 | `python` | 自动探测 | Python 解释器绝对路径 |
 | `exportsDir` | `~/Documents/freecad-exports` | fc_export 未指定 path 时的落盘目录 |
+| `freecadExe` | 自动扫描 | fc_launch 拉起用的 FreeCAD.exe 绝对路径（缺省扫 Program Files / Program Files (x86) / `%LOCALAPPDATA%\Programs` 下 `FreeCAD*\bin\FreeCAD.exe`） |
 
 ## 故障排查
 
-- **fc_health 报 connection refused**：FreeCAD 没开，或 addon 没起 RPC。启动 FreeCAD；
+- **fc_health 报 connection refused**：FreeCAD 没开，或 addon 没起 RPC。用 `fc_launch` 诊断 / 显式拉起（launch=true），或手动启动 FreeCAD；
   检查 `freecad_mcp_settings.json` 的 `auto_start_rpc`。
 - **fc_health 报无法启动 Python**：设置 config.python 为绝对路径，或设环境变量 FC_PYTHON。
 - **fc_rt_see 返回空**：先看活动子窗口——重载后它可能停在图纸页
@@ -96,13 +123,14 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 
 - `tests/unit.mjs` —— **纯函数层**（无需 FreeCAD，秒级）：scripts.js 各脚本生成器的字符串正确性
   （pyLit / 格式分支 / 精度注入 / 标记行）+ skill.js frontmatter 解析 + 出口消毒门 + 生成脚本
-  `python -m py_compile` 语法门，**78 断言**。
-- `tests/host.mjs` —— **工具面层**（无需 FreeCAD）：`createToolSpecs` 的 30 个工具注册契约、参数校验、
-  超时预算，**11 断言**。
+  `python -m py_compile` 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+
+  统一回执信封分类（`lib/envelope.js`）、导出回读 / dry_run / 测量 / 能力矩阵，**104 断言**。
+- `tests/host.mjs` —— **工具面层**（无需 FreeCAD）：`createToolSpecs` 的 32 个工具注册契约、参数校验、
+  超时预算，**14 断言**。
 - `tests/docs.mjs` —— **文档一致性**（无需 FreeCAD）：README / SKILL / locale / package / 矩阵
   与工具面一致，**11 断言**。
 - `tests/e2e.mjs` —— **通道 + 脚本层**（需 FreeCAD + addon RPC，约 2-4 分钟含 FEM 求解）：
-  建模 / 体检 / 四格式导出 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 / 注释 / 网格 /
+  建模 / 体检 / 四格式导出（含回读校验）/ 测量 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 / 注释 / 网格 /
   草图 / 参数表 / 特征树（含 pattern 间距 / chamfer）/ 法兰盘整包验收（走工具层）。
 
 跑法（本机无 node on PATH，用 DSH 的 Electron 当 node）：

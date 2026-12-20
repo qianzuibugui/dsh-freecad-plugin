@@ -15,10 +15,15 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { auditScript, exportScript, snapshotScript, restoreScript, reloadSafetyScript, femProbeScript, activate3DViewScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, reloadSafetyScript, femProbeScript, activate3DViewScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript, measureScript } from '../lib/scripts.js';
 import { parseSkillFrontmatter } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute, capText } from '../lib/sanitize.js';
 import { findPython } from '../lib/rpc.js';
+import { probePort, freecadExeCandidates, findFreeCADExe, formatLaunchReport } from '../lib/launch.js';
+import { applyEnvelope, classifyReceipt, CODES, isKnownCode } from '../lib/envelope.js';
+import { createToolSpecs, __internals } from '../lib/tool-specs.js';
+import { buildCapabilityMatrix, formatCapabilityMatrix, EXPORT_FORMATS } from '../lib/capabilities.js';
+import net from 'node:net';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let passed = 0;
@@ -413,6 +418,10 @@ t('py_compile: 全部生成脚本语法通过', () => {
                 cells: [{ cell: 'A1', value: '20', alias: 'width' }],
             }),
             partDesign: partDesignScript({ action: 'add_feature', feature: 'pad', profile: 'Sk', length: 10 }),
+            measure: measureScript({ action: 'distance', a: 'Box.Face1', b: 'Box.Face2' }),
+            sketchDry: sketchScript({ action: 'add', sketchName: 'Sk', dryRun: true }),
+            spreadsheetDry: spreadsheetScript({ action: 'set', sheetName: 'Params', cells: [{ cell: 'A1', value: '1' }], dryRun: true }),
+            partDesignDry: partDesignScript({ action: 'add_feature', feature: 'pad', profile: 'Sk', length: 10, dryRun: true }),
         };
         for (const [name, code] of Object.entries(scripts)) {
             const f = path.join(tmp, name + '.py');
@@ -571,6 +580,341 @@ ta('guard: 长回执统一截断（所有工具出口）', async () => {
     assert.ok(value.text.length < 20000);
     assert.ok(value.text.includes('回执已截断'));
 });
+
+// ── launch.js: fc_launch 支撑层（纯函数 + 本地探端口）──
+t('launch: freecadExeCandidates config 覆盖排第一且为数组', () => {
+    const list = freecadExeCandidates('D:\\somewhere\\FreeCAD.exe');
+    assert.ok(Array.isArray(list));
+    assert.equal(list[0], 'D:\\somewhere\\FreeCAD.exe');
+});
+t('launch: findFreeCADExe 命中 config 路径（source=config.freecadExe）', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'fc-launch-'));
+    try {
+        const hit = findFreeCADExe(dir);
+        assert.ok(hit, '应命中存在的 config 路径');
+        assert.equal(hit.path, dir);
+        assert.equal(hit.source, 'config.freecadExe');
+    }
+    finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+t('launch: formatLaunchReport ready（诊断已就绪，无需启动）', () => {
+    const s = formatLaunchReport({ state: 'ready', host: '127.0.0.1', port: 9875, addonVersion: '0.1.34', protocol: 7 });
+    assert.ok(s.includes('已在运行'));
+    assert.ok(s.includes('无需启动'));
+    assert.ok(s.includes('0.1.34'));
+});
+t('launch: formatLaunchReport not_running（launch=true 指引 + exe 缺失提示）', () => {
+    const s = formatLaunchReport({ state: 'not_running', host: '127.0.0.1', port: 9875, exe: null, addonDir: null });
+    assert.ok(s.includes('未运行'));
+    assert.ok(s.includes('launch=true'));
+    assert.ok(s.includes('config.freecadExe'));
+});
+t('launch: formatLaunchReport launched_ready（PID + 不受插件管理提示）', () => {
+    const s = formatLaunchReport({ state: 'launched_ready', host: '127.0.0.1', port: 9875, exe: { path: 'C:\\FreeCAD\\bin\\FreeCAD.exe', source: 'Program Files 扫描' }, pid: 4242, waitSec: 60 });
+    assert.ok(s.includes('已启动'));
+    assert.ok(s.includes('4242'));
+    assert.ok(s.includes('不受插件管理'));
+});
+t('launch: formatLaunchReport 失败分支（exe_not_found / addon 不应答 / 端口没开）', () => {
+    const a = formatLaunchReport({ state: 'exe_not_found', host: '127.0.0.1', port: 9875, addonDir: null });
+    assert.ok(a.includes('未检测到 FreeCAD.exe'));
+    const b = formatLaunchReport({ state: 'port_open_addon_silent', host: '127.0.0.1', port: 9875, pingError: 'refused' });
+    assert.ok(b.includes('不应答'));
+    const c = formatLaunchReport({ state: 'launched_no_port', host: '127.0.0.1', port: 9875, pid: 7, waitSec: 30 });
+    assert.ok(c.includes('未监听'));
+});
+ta('launch: probePort 对监听端口 true、对关闭端口 false', async () => {
+    const srv = net.createServer();
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const port = srv.address().port;
+    assert.equal(await probePort('127.0.0.1', port, 1000), true);
+    await new Promise((r) => srv.close(r));
+    assert.equal(await probePort('127.0.0.1', port, 500), false);
+});
+
+// ── envelope.js: 统一回执信封（v2.1.0）──
+t('envelope: 基本分类（成功 / INVALID_ARGS / RPC_*）', () => {
+    assert.deepEqual(classifyReceipt('fc-export', '✓ 导出完成 [step]\npath: x.step'), { ok: true, code: 'OK' });
+    assert.deepEqual(classifyReceipt('fc-export', '✗ format 只支持 glb / step / stl / 3mf（收到 dxf）'), { ok: false, code: 'INVALID_ARGS' });
+    assert.deepEqual(classifyReceipt('fc-export', '✗ path 后缀与 format=step 不一致: x.glb'), { ok: false, code: 'INVALID_ARGS' });
+    assert.deepEqual(classifyReceipt('fc-obj-create', '✗ doc_name / name / type 都必填。'), { ok: false, code: 'INVALID_ARGS' });
+    assert.deepEqual(classifyReceipt('fc-rt-do', '✗ code 为空，没执行任何东西。'), { ok: false, code: 'INVALID_ARGS' });
+    assert.deepEqual(classifyReceipt('fc-health', '✗ FreeCAD RPC 不可达（127.0.0.1:9875）— refused'), { ok: false, code: 'RPC_UNREACHABLE' });
+    assert.deepEqual(classifyReceipt('fc-rt-do', '✗ execute_code 调用失败：boom'), { ok: false, code: 'RPC_FAILED' });
+    assert.deepEqual(classifyReceipt('fc-rt-do', '✗ RuntimeError: bad shape'), { ok: false, code: 'EXEC_FAILED' });
+});
+t('envelope: 质检结论 AUDIT_* / MESH_*（调用成功 + 结论码）', () => {
+    assert.deepEqual(classifyReceipt('fc-audit', '…\n总体: PASS（全部为有效实体）'), { ok: true, code: 'AUDIT_PASS' });
+    assert.deepEqual(classifyReceipt('fc-audit', '…\n总体: WARN（1 个非实体对象）'), { ok: true, code: 'AUDIT_WARN' });
+    assert.deepEqual(classifyReceipt('fc-audit', '…\n总体: FAIL（1 个对象无效）'), { ok: false, code: 'AUDIT_FAIL' });
+    assert.deepEqual(classifyReceipt('fc-audit-mesh', '✓ 网格体检 PASS（1/1 个 PASS）'), { ok: true, code: 'MESH_PASS' });
+    assert.deepEqual(classifyReceipt('fc-audit-mesh', '⚠ 网格体检 FAIL（0/1 个 PASS）'), { ok: false, code: 'MESH_FAIL' });
+});
+t('envelope: SKETCH_* / LAUNCH_* 各状态', () => {
+    assert.equal(classifyReceipt('fc-sketch', '⚠ fc_sketch Sketch · 欠约束（DoF 4）· solve 0').code, 'SKETCH_UNDERCONSTRAINED');
+    assert.equal(classifyReceipt('fc-sketch', '✗ fc_sketch Sketch · 过约束（solve -4）· DoF 0').code, 'SKETCH_OVERCONSTRAINED');
+    assert.equal(classifyReceipt('fc-sketch', '✗ fc_sketch Sketch · 冲突约束（solve -3）· DoF 0').code, 'SKETCH_CONFLICT');
+    assert.equal(classifyReceipt('fc-sketch', '✗ fc_sketch Sketch · 冗余约束（solve -2）· DoF 0').code, 'SKETCH_REDUNDANT');
+    assert.equal(classifyReceipt('fc-sketch', '✗ fc_sketch Sketch · 畸形约束（solve -5）· DoF 0').code, 'SKETCH_MALFORMED');
+    assert.equal(classifyReceipt('fc-sketch', '✗ fc_sketch Sketch · 求解错误（solve -1）· DoF 0').code, 'SKETCH_SOLVE_ERROR');
+    assert.equal(classifyReceipt('fc-launch', '✓ FreeCAD 已在运行且 addon RPC 就绪（127.0.0.1:9875）').code, 'LAUNCH_READY');
+    assert.equal(classifyReceipt('fc-launch', '✓ FreeCAD 已启动，addon RPC 就绪（127.0.0.1:9875）· PID 7').code, 'LAUNCHED_READY');
+    assert.equal(classifyReceipt('fc-launch', '✗ FreeCAD 未运行（127.0.0.1:9875 无监听）。').code, 'LAUNCH_NOT_RUNNING');
+    assert.equal(classifyReceipt('fc-launch', '⚠ 127.0.0.1:9875 有进程监听，但 addon RPC 不应答。').code, 'LAUNCH_PORT_SILENT');
+    assert.equal(classifyReceipt('fc-launch', '✗ 无法启动：未检测到 FreeCAD.exe。').code, 'LAUNCH_EXE_NOT_FOUND');
+    assert.equal(classifyReceipt('fc-launch', '✗ 拉起失败：spawn FreeCAD.exe 出错（x）。').code, 'LAUNCH_SPAWN_FAILED');
+    assert.equal(classifyReceipt('fc-launch', '✗ FreeCAD 进程已拉起（PID 7）但 127.0.0.1:9875 在 60s 内未监听。').code, 'LAUNCH_TIMEOUT');
+});
+t('envelope: 空状态 / NO_RECEIPT / 解析失败 / 领域失败 / 事务阻塞', () => {
+    assert.deepEqual(classifyReceipt('fc-scene-info', '没有打开的 FreeCAD 文档。先 fc_rt_do ...'), { ok: true, code: 'NO_DOCUMENTS' });
+    assert.deepEqual(classifyReceipt('fc-audit', '没有带 Shape 的对象可体检（文档是空的？）。'), { ok: true, code: 'NO_SHAPES' });
+    assert.deepEqual(classifyReceipt('fc-audit-mesh', '没有可体检的网格（文档里没有带 Shape / Mesh 的对象？）'), { ok: true, code: 'NO_MESH' });
+    assert.deepEqual(classifyReceipt('fc-parts-list', '零件库：未安装或为空（x 下无 .FCStd）。'), { ok: true, code: 'NO_PARTS' });
+    assert.deepEqual(classifyReceipt('fc-rt-job', '没有异步任务（无运行中，也无最近历史）。'), { ok: true, code: 'NO_JOBS' });
+    assert.deepEqual(classifyReceipt('fc-task-status', '没有最近任务历史（FreeCAD 退出即清空）。'), { ok: true, code: 'NO_TASKS' });
+    assert.equal(classifyReceipt('fc-export', '✗ export 没有产出回执（exec 可能报错）：x').code, 'NO_RECEIPT');
+    assert.equal(classifyReceipt('fc-export', '✗ export 回执解析失败：bad').code, 'RECEIPT_PARSE_FAILED');
+    assert.equal(classifyReceipt('fc-export', '✗ 文档不存在').code, 'EXPORT_FAILED');
+    assert.equal(classifyReceipt('fc-fem-run', '✗ 求解失败: no ccx').code, 'FEM_FAILED');
+    assert.equal(classifyReceipt('fc-obj-create', '✗ 创建失败: bad type\nmutation: rolled_back').code, 'OBJECT_FAILED');
+    assert.equal(classifyReceipt('fc-spreadsheet', '⚠ fc_spreadsheet Sheet · cells 1 · range A1..A1 · state ok').code, 'SPREADSHEET_FAILED');
+    assert.equal(classifyReceipt('fc-partdesign', '✗ fc_partdesign Body · valid false · solids 0 · volume -').code, 'SHAPE_INVALID');
+    assert.equal(classifyReceipt('fc-comment-create', '✗ 未知注释错误').code, 'COMMENT_FAILED');
+    assert.equal(classifyReceipt('fc-comment-create', '✗ RESTRICTED_MODE: blocked').code, 'RESTRICTED_MODE');
+    assert.equal(classifyReceipt('fc-comment-update', '✗ Finish the current document transaction before changing comments').code, 'TRANSACTION_BLOCKED');
+    assert.equal(classifyReceipt('fc-rt-do', '✗ timeout · mutation: still_running · task_id: 12').code, 'TIMEOUT_STILL_RUNNING');
+});
+t('envelope: 分类结果都在 CODES 目录里且 ok 一致', () => {
+    const samples = [
+        ['fc-export', '✓ 导出完成 [step]'],
+        ['fc-export', '✗ format 只支持 glb / step / stl / 3mf（收到 dxf）'],
+        ['fc-health', '✗ FreeCAD RPC 不可达（127.0.0.1:9875）— refused'],
+        ['fc-audit', '…\n总体: WARN（1 个非实体对象）'],
+        ['fc-audit-mesh', '⚠ 网格体检 FAIL（0/1 个 PASS）'],
+        ['fc-sketch', '⚠ fc_sketch Sketch · 欠约束（DoF 4）· solve 0'],
+        ['fc-launch', '✓ FreeCAD 已在运行且 addon RPC 就绪（127.0.0.1:9875）'],
+        ['fc-scene-info', '没有打开的 FreeCAD 文档。'],
+        ['fc-rt-do', '✗ timeout · mutation: still_running · task_id: 12'],
+        ['fc-export', '✗ export 没有产出回执（exec 可能报错）：x'],
+        ['fc-comment-update', '✗ Finish the current document transaction before changing comments'],
+    ];
+    for (const [key, text] of samples) {
+        const c = classifyReceipt(key, text);
+        assert.ok(isKnownCode(c.code), 'unknown code ' + c.code);
+        assert.equal(CODES[c.code].ok, c.ok, c.code + ' ok 与目录不一致');
+    }
+    assert.equal(isKnownCode('NOT_A_CODE'), false);
+});
+t('envelope: applyEnvelope 不改 text / 保留 image / 失败带 error / 不改入参', () => {
+    const v = { text: '✗ format 只支持 glb / step / stl / 3mf（收到 dxf）', image: { attachmentId: 'a' } };
+    const out = applyEnvelope('fc-export', v);
+    assert.equal(out.ok, false);
+    assert.equal(out.code, 'INVALID_ARGS');
+    assert.equal(out.error.code, 'INVALID_ARGS');
+    assert.ok(out.error.message.includes('format 只支持'));
+    assert.equal(out.text, v.text);
+    assert.deepEqual(out.image, v.image);
+    assert.equal(v.ok, undefined, '不得修改入参');
+});
+t('envelope: applyEnvelope 成功回执无 error / code=OK', () => {
+    const out = applyEnvelope('fc-export', { text: '✓ 导出完成 [step]' });
+    assert.equal(out.ok, true);
+    assert.equal(out.code, 'OK');
+    assert.equal('error' in out, false);
+});
+t('envelope: applyEnvelope details 抠 task_id / solve / dof / mutation', () => {
+    const a = applyEnvelope('fc-rt-do', { text: '✗ timeout · mutation: still_running · task_id: 42' });
+    assert.equal(a.error.code, 'TIMEOUT_STILL_RUNNING');
+    assert.equal(a.error.details.task_id, '42');
+    assert.equal(a.error.details.mutation_outcome, 'still_running');
+    const b = applyEnvelope('fc-sketch', { text: '✗ fc_sketch S · 过约束（solve -4）· DoF 0' });
+    assert.equal(b.error.details.solve, -4);
+    assert.equal(b.error.details.dof, 0);
+});
+t('envelope: applyEnvelope 非回执值原样返回 / override 优先', () => {
+    assert.equal(applyEnvelope('fc-x', null), null);
+    assert.deepEqual(applyEnvelope('fc-x', [1, 2]), [1, 2]);
+    assert.deepEqual(applyEnvelope('fc-x', { noText: true }), { noText: true });
+    const forced = applyEnvelope('fc-export', { text: '✗ whatever' }, { ok: false, code: 'TOOL_INTERNAL_ERROR' });
+    assert.equal(forced.code, 'TOOL_INTERNAL_ERROR');
+    assert.equal(forced.error.code, 'TOOL_INTERNAL_ERROR');
+});
+ta('guard: 回执套上统一信封（ok / code / error）', async () => {
+    const wrapped = guardToolExecute('fc-export', async () => ({ text: '✗ format 只支持 glb / step / stl / 3mf（收到 dxf）' }));
+    const v = await wrapped({}, {});
+    assert.equal(v.ok, false);
+    assert.equal(v.code, 'INVALID_ARGS');
+    assert.equal(v.error.code, 'INVALID_ARGS');
+    assert.ok(v.text.includes('format 只支持'));
+});
+ta('guard: 抛异常 → ok=false / code=TOOL_INTERNAL_ERROR', async () => {
+    const origErr = console.error;
+    console.error = () => {};
+    try {
+        const wrapped = guardToolExecute('fc-boom', async () => { throw new Error('kaboom'); });
+        const v = await wrapped({}, {});
+        assert.equal(v.ok, false);
+        assert.equal(v.code, 'TOOL_INTERNAL_ERROR');
+        assert.equal(v.error.code, 'TOOL_INTERNAL_ERROR');
+        assert.ok(v.text.includes('kaboom'));
+    }
+    finally {
+        console.error = origErr;
+    }
+});
+t('renderOne: 模型可见文本追加 envelope 行（成功 / 失败），image 块保留', () => {
+    const spec = createToolSpecs({ get: () => undefined }, {}).find((s) => s.spec.name === 'fc_export').spec;
+    const failBlocks = spec.output.render({}, { text: '✗ format 只支持 x', ok: false, code: 'INVALID_ARGS', error: { code: 'INVALID_ARGS', message: 'x' } });
+    assert.equal(failBlocks[0].type, 'text');
+    assert.ok(failBlocks[0].text.includes('format 只支持 x'));
+    assert.ok(failBlocks[0].text.includes('envelope: ok=false · code=INVALID_ARGS'));
+    const okBlocks = spec.output.render({}, { text: '✓ 导出完成', ok: true, code: 'OK' });
+    assert.ok(okBlocks[0].text.includes('envelope: ok=true · code=OK'));
+    const imgBlocks = spec.output.render({}, { text: '✓ 图', ok: true, code: 'OK', image: { attachmentId: 'a', mediaType: 'image/png' } });
+    assert.equal(imgBlocks.length, 2);
+    assert.equal(imgBlocks[1].type, 'image');
+});
+
+t('export: 默认回读校验 + verify=false 可跳过', () => {
+    const s = exportScript({ fmt: 'step' });
+    assert.ok(s.includes('verify = True'));
+    assert.ok(s.includes('_rb_verify(out, source)'));
+    assert.ok(s.includes('Part.read(out)'));
+    assert.ok(s.includes('Mesh.Mesh(out)'));
+    assert.ok(s.includes('Import.insert(out, vd.Name)'));
+    assert.ok(s.includes('volume_delta'));
+    assert.ok(s.includes('bbox_delta'));
+    assert.equal(s.includes('verify = False'), false);
+    assert.ok(exportScript({ fmt: 'step', verify: false }).includes('verify = False'));
+});
+t('dry_run: 三个建模写工具都注入 dry_run + 克隆回滚', () => {
+    const cases = [
+        ['sketch', sketchScript({ action: 'add', sketchName: 'Sk', dryRun: true }), 'fc_sketch_dry_'],
+        ['spreadsheet', spreadsheetScript({ action: 'set', sheetName: 'S', cells: [{ cell: 'A1', value: '1' }], dryRun: true }), 'fc_spreadsheet_dry_'],
+        ['partdesign', partDesignScript({ action: 'add_feature', feature: 'pad', profile: 'Sk', length: 1, dryRun: true }), 'fc_partdesign_dry_'],
+    ];
+    for (const [name, s, marker] of cases) {
+        assert.ok(s.includes('dry_run = True'), name);
+        assert.ok(s.includes('saveCopy(_'), name + ' saveCopy');
+        assert.ok(s.includes('FreeCAD.open(_'), name + ' open');
+        assert.ok(s.includes('FreeCAD.closeDocument(_'), name + ' close');
+        assert.ok(s.includes('FreeCAD.setActiveDocument('), name + ' restore active');
+        assert.ok(s.includes(marker), name + ' temp marker');
+        assert.ok(s.includes('dry_run"] = True'), name + ' result flag');
+    }
+    assert.ok(sketchScript({}).includes('dry_run = False'));
+    assert.ok(spreadsheetScript({}).includes('dry_run = False'));
+    assert.ok(partDesignScript({}).includes('dry_run = False'));
+});
+t('measure: 四种 action + 引用解析 + 标记', () => {
+    const s = measureScript({ action: 'distance', a: 'Box.Face1', b: 'Box.Face2', docName: 'D' });
+    assert.ok(s.includes('FC_MEASURE_JSON'));
+    assert.ok(s.includes('FC_MEASURE_ERR'));
+    assert.ok(s.includes('distToShape'));
+    assert.ok(s.includes('tangentAt') && s.includes('normalAt'));
+    assert.ok(s.includes('_ms_diam_edge') && s.includes('_ms_diam_face'));
+    assert.ok(s.includes('common(shb)'));
+    assert.ok(s.includes('tolerance'));
+    assert.ok(s.includes('a_spec = "Box.Face1"'));
+    assert.ok(s.includes('b_spec = "Box.Face2"'));
+    assert.ok(measureScript({ action: 'interference', objects: ['A', 'B'], tolerance: 0.01 }).includes('object_specs = ["A","B"]'));
+    assert.ok(measureScript({ action: 'interference', tolerance: 0.01 }).includes('tolerance = 0.01'));
+});
+t('capabilities: 全绿矩阵 + 工具状态', () => {
+    const m = buildCapabilityMatrix({
+        rpcOk: true,
+        status: {
+            gui_dispatch: { state: 'healthy', ready: true, queued_tasks: 0 },
+            script_execution: { state: 'idle' },
+            async_jobs_running: [],
+            access_policy: { mode: 'trusted' },
+        },
+        fem: { probed: true, ccx: 'ccx.exe', gmsh: 'gmsh.exe' },
+        parts: { ok: true, count: 2 },
+        launch: { exe: { path: 'FreeCAD.exe' }, addonDir: 'Mod/FreeCADMCP' },
+        toolNames: ['fc_health', 'fc_rt_do', 'fc_rt_see', 'fc_fem_run', 'fc_parts_list', 'fc_part_insert', 'fc_launch', 'fc_export'],
+    });
+    assert.equal(m.rpc.state, 'ok');
+    assert.equal(m.gui_dispatch.state, 'ok');
+    assert.equal(m.sync_exec.state, 'ok');
+    assert.equal(m.fem.state, 'ok');
+    assert.equal(m.parts.state, 'ok');
+    assert.equal(m.launch.state, 'ok');
+    assert.equal(m.tools.find((x) => x.name === 'fc_rt_see').state, 'unknown');
+    assert.equal(m.summary.registered, 8);
+    const text = formatCapabilityMatrix(m);
+    assert.ok(text.includes('能力矩阵:'));
+    assert.ok(text.includes('tools: 8 已注册'));
+    assert.ok(text.includes('fc_rt_see(unknown)'));
+});
+t('capabilities: 缺失显式降级 / RPC 不可达', () => {
+    const m = buildCapabilityMatrix({
+        rpcOk: true,
+        status: {
+            gui_dispatch: { state: 'healthy', ready: true, queued_tasks: 0 },
+            script_execution: { state: 'idle' },
+            async_jobs_running: [],
+            access_policy: { mode: 'restricted' },
+        },
+        fem: { probed: true, ccx: 'ccx.exe', gmsh: null },
+        parts: { ok: true, count: 0 },
+        launch: { exe: null, addonDir: null },
+        toolNames: ['fc_health', 'fc_rt_do', 'fc_fem_run', 'fc_parts_list', 'fc_part_insert', 'fc_launch'],
+    });
+    assert.equal(m.fem.state, 'degraded');
+    assert.equal(m.parts.state, 'degraded');
+    assert.equal(m.launch.state, 'unavailable');
+    assert.equal(m.tools.find((x) => x.name === 'fc_rt_do').state, 'degraded');
+    assert.equal(m.tools.find((x) => x.name === 'fc_part_insert').state, 'degraded');
+    assert.equal(m.tools.find((x) => x.name === 'fc_parts_list').state, 'ok');
+    assert.equal(m.tools.find((x) => x.name === 'fc_launch').state, 'unavailable');
+    const down = buildCapabilityMatrix({ rpcOk: false, rpcError: 'refused', toolNames: ['fc_health', 'fc_rt_do'] });
+    assert.equal(down.rpc.state, 'unavailable');
+    assert.equal(down.tools.find((x) => x.name === 'fc_health').state, 'ok');
+    assert.equal(down.tools.find((x) => x.name === 'fc_rt_do').state, 'unavailable');
+    assert.ok(formatCapabilityMatrix(down).includes('rpc: unavailable'));
+});
+t('envelope: 新码（导出回读 / 干涉 / 测量失败）', () => {
+    assert.deepEqual(classifyReceipt('fc-export', '✗ 导出回读校验失败 [step]'), { ok: false, code: 'EXPORT_VERIFY_FAILED' });
+    assert.deepEqual(classifyReceipt('fc-measure', '⚠ fc_measure interference · 检测到干涉'), { ok: false, code: 'INTERFERENCE_FOUND' });
+    assert.deepEqual(classifyReceipt('fc-measure', '✗ 没有找到圆 / 圆弧 / 圆柱面（Box）'), { ok: false, code: 'MEASURE_FAILED' });
+    for (const c of ['EXPORT_VERIFY_FAILED', 'INTERFERENCE_FOUND', 'MEASURE_FAILED'])
+        assert.ok(isKnownCode(c), c);
+});
+t('render: 导出回读 / 测量 / dry-run 文案', () => {
+    const ok = __internals.formatExportResult({
+        path: 'x.step', format: 'step', bytes: 1, md5: 'm', doc: 'D', objects: ['B'],
+        verify: { ok: true, reopened: true, exists: true, bytes: 1, valid: true, solids: 1, faces: 6,
+            volume: 1, bbox: [1, 1, 1], volume_checked: true, volume_delta: 0, volume_ok: true,
+            bbox_delta: 0, bbox_ok: true, source: { volume: 1, solids: 1, faces: 6, bbox: [1, 1, 1] } },
+    });
+    assert.ok(ok.includes('回读校验通过'));
+    assert.ok(ok.includes('volume_delta=0'));
+    assert.ok(ok.includes('bbox_delta=0'));
+    const fail = __internals.formatExportResult({
+        path: 'x.step', format: 'step', bytes: 1, md5: 'm', doc: 'D', objects: ['B'],
+        verify: { ok: false, reopened: true, exists: true, bytes: 1, valid: false, solids: 0, faces: 0,
+            volume: null, bbox: null, volume_checked: false, bbox_ok: null, error: 'bad' },
+    });
+    assert.ok(fail.startsWith('✗'));
+    assert.ok(fail.includes('回读校验失败'));
+    const dist = __internals.formatMeasureResult({ action: 'distance', a: 'A', b: 'B', distance_mm: 5, closest: [[[0, 0, 0], [5, 0, 0]]] });
+    assert.ok(dist.includes('distance: 5 mm'));
+    const inter = __internals.formatMeasureResult({
+        action: 'interference', interferes: true, pair_count: 1, tolerance_mm3: 0.000001,
+        pairs: [{ a: 'A', b: 'B', interferes: true, overlap_volume_mm3: 1, min_distance_mm: 0 }],
+    });
+    assert.ok(inter.startsWith('⚠'));
+    assert.ok(inter.includes('检测到干涉'));
+    const dry = __internals.formatPartDesignStatus({
+        body: 'B', valid: true, solids: 1, volume: 1, faces: 6, area: 1, bbox: [1, 1, 1],
+        tip: 'Pad', group: ['Pad'], dry_run: true,
+    });
+    assert.ok(dry.includes('dry_run: true'));
+});
+
 for (const [name, fn] of asyncQueue) {
     try {
         await fn();

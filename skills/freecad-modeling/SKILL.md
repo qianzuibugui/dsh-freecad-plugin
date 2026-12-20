@@ -1,16 +1,40 @@
 ---
 name: freecad-modeling
-description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，30 个 fc_* 工具）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/3mf、做 FEM 仿真、给模型加空间注释时用。
+description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，32 个 fc_* 工具）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/3mf、做 FEM 仿真、给模型加空间注释时用。
 ---
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-用 30 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
+用 32 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（`Part.makeBox` 等）一律毫米，文档的单位显示设置不影响 API；用户说 cm 就 ×10。
 3. **重活走异步**：`fc_rt_do` 同步占 GUI 线程、会卡界面。短平快直接跑；大布尔 / 放样 / 大装配直接上 `fc_rt_do_async`（`commit(fn)` 线程安全契约见 `references/async-execution.md`）。
 4. **导出前必 `fc_audit`**：isValid=false / 体积为 0 的模型导出去就是废件，体检绿灯才放行。
+
+## 回执信封：按 code 分支，不用匹配中文
+
+每个工具回执末尾有一行 `envelope: ok=… · code=…`（结构化回执另有 `ok` / `code` / `error` 字段）：
+
+- **`ok=false` 看 `code`**：`INVALID_ARGS`（改参数重试）/ `RPC_UNREACHABLE`（先 `fc_health` / `fc_launch`）/
+  `RPC_FAILED` / `EXEC_FAILED` / `NO_RECEIPT` / `RECEIPT_PARSE_FAILED` /
+  `TIMEOUT_STILL_RUNNING`（带 task_id，**别重发**，用 `fc_task_status` 取结果）/
+  `RESTRICTED_MODE` / `TRANSACTION_BLOCKED`（先 `fc_reload_document`）/
+  `EXPORT_FAILED` / `EXPORT_VERIFY_FAILED`（回读失败，别交付）/ `FEM_FAILED` / `AUDIT_FAIL` / `MESH_FAIL` /
+  `MEASURE_FAILED` / `INTERFERENCE_FOUND`（干涉命中）/ `SHAPE_INVALID` / `SKETCH_*` / `LAUNCH_*` /
+  `COMMENT_FAILED` / `OBJECT_FAILED` / `TOOL_INTERNAL_ERROR` / `TOOL_FAILED`。
+- **`ok=true` 的子状态码**：`AUDIT_PASS` / `AUDIT_WARN` / `MESH_PASS` / `SKETCH_UNDERCONSTRAINED` /
+  `LAUNCH_READY` / `LAUNCHED_READY` / `NO_DOCUMENTS` / `NO_SHAPES` / `NO_MESH` / `NO_PARTS` / `NO_JOBS` / `NO_TASKS`。
+- **质量门**：`AUDIT_PASS` + `MESH_PASS` 才放行导出；`AUDIT_WARN` / `AUDIT_FAIL` / `MESH_FAIL` 不放行。
+- `error.details` 可机读：`task_id` / `job_id` / `solve` / `dof` / `mutation_outcome`。
+- 查询类工具（`fc_rt_job` / `fc_task_status` / `fc_audit*`）报告「被查对象失败」时 `ok` 仍可为 true——结论看 `code` / `text`。
+  完整码表见 `lib/envelope.js` 的 `CODES`。
+
+## 写前预检：dry_run
+
+`fc_sketch` / `fc_spreadsheet` / `fc_partdesign` 的写 action 可加 `dry_run=true`：在文档的临时副本上真实执行并校验，
+原文档不动；回执标 `dry_run: true · 已回滚（未写入文档）`。适合先试约束是否可解、公式 / 绑定是否有效、特征能否成功计算；
+确认预检通过后去掉 `dry_run` 再真正执行。
 
 ## 流水线
 
@@ -56,6 +80,7 @@ doc.recompute()
 
 - `fc_rt_see`（view_name=Isometric/Front/Top…）：改一步看一眼。**帧去重**：画面与上次完全相同时不重复附附件（省 token），要重发传 `force=true`。
 - 尺寸用数字核对：`fc_rt_do` 里 print `obj.Shape.BoundBox` 与 `Volume`，和任务卡对数。
+- 需要精确测距 / 夹角 / 孔径 / 干涉时用 `fc_measure`（只读）：`distance`（对象或 `Object.Face1` / `Edge2` / `Vertex3` 最短距离）、`angle`（边/面夹角 + 锐角）、`diameter`（圆边 / 圆弧 / 圆柱面）、`interference`（a+b 或 `objects` 两两查重叠体积）。干涉命中返回 `ok=false · code=INTERFERENCE_FOUND`。
 - **完成判据**：BoundBox / Volume 与任务卡一致，视口核对无明显错误。
 
 ### 4. 体检
@@ -68,8 +93,10 @@ doc.recompute()
 
 `fc_export`：format 按用途选（step=工程 / glb=展示 / stl=打印 / 3mf=现代打印格式）。
 stl 可用 `linear_deflection` / `angular_deflection` 调网格精度（越小越细，默认 0.1 / 0.5）。
+默认**导出后重开文件回读校验**：报 `exists / bytes / valid / solids / faces / volume / bbox`，并与源对象体积 / 包围盒比对；
+校验失败返回 `EXPORT_VERIFY_FAILED`（文件已写出，但不要直接交付）。`verify=false` 可跳过，不推荐。
 
-- **完成判据**：回执含 path + md5，path 已报给用户（md5 留作交付凭证）。
+- **完成判据**：回执含 path + md5 且回读校验通过（`verify: ✓ ...`），path 已报给用户（md5 留作交付凭证）。
 
 ### 6. 存盘
 
@@ -118,6 +145,7 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 
 ## FreeCAD 特有的坑
 
+- **FreeCAD 没开**：先 `fc_launch` 诊断（端口通不通、FreeCAD.exe / addon 装没装到）；确需启动再显式传 `launch=true`（默认只诊断、绝不 spawn）。拉起的进程不受插件管理，插件卸载不会 kill 它。
 - **RPC 前提**：FreeCAD 启动 + FreeCADMCP addon（`auto_start_rpc` 配置已就位）。addon 装在**版本化**配置目录 `%APPDATA%\FreeCAD\v26-3\Mod\FreeCADMCP`——根目录 `FreeCAD\Mod` 不会被扫描。
 - **GUI 线程约束**：`execute_code` 同步占 GUI 线程，FreeCAD 窗口卡住是正常现象——此时等它跑完，别反复重试堆积任务。超时后任务可能还在跑：回执带 task_id 与 mutation=still_running，先 `fc_health` 看 quiescent 再动，重活直接改 `fc_rt_do_async`。
 - **命名空间持久**：`_EXEC_NAMESPACE` 是 addon 模块级字典，跨所有 `fc_rt_do`/`fc_rt_do_async` 调用存活——变量不用每次重取；给变量加任务前缀（如 `flange_shape`），避免短名字覆盖别的任务的变量。
@@ -125,17 +153,20 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 - **rollback 的边界**：`fc_rt_do rollback=true` 只恢复 undo 可记录的改动；Boolean / 删面这类拓扑改动回不去。risky 操作前先 `fc_rt_see` 截图存证 / `fc_snapshot`。
 - **STL 导出是网格化**：LinearDeflection=0.1mm 默认精度，打印够用；要更细用 fc_export 的 linear_deflection / angular_deflection（默认 0.1 / 0.5）。
 - **截图需要可见视口**：FreeCAD 最小化到无显示时 `fc_rt_see` 会返回空。活动子窗口不是 3D 视图（图纸页 / 表格页 / Start 页）时也会空——v0.10.1 起 reload 后自动切回 3D 视图，`fc_rt_see` 空回执也会自动 heal 重试一次。
+- **删除对象后注释被挡（FreeCAD 26.3 实测）**：事务外裸 `removeObject()` 留下粘性 `HasPendingTransaction`（commit/abort 清不掉），之后 `fc_comment_*` 全报 "Finish the current document transaction"。本地 addon 已补丁根治（删除包事务，2026-12-20）；若仍遇到（旧 addon / 状态已产生），`fc_reload_document` 重开文档即恢复。
 
 ## 工具速查
 
 | 工具 | 用途 | 读/写 |
 |---|---|---|
-| `fc_health` | RPC/addon/Python 健康检查 | 读 |
+| `fc_health` | RPC/addon/Python 健康检查 + **能力矩阵**（每类能力 / 每工具 ok·degraded·unavailable·unknown，缺失给 detail+fix） | 读 |
+| `fc_launch` | 诊断 FreeCAD 开没开 / addon RPC 通不通 + FreeCAD.exe 探测；显式 `launch=true` 拉起 GUI（进程不受插件管理） | 读 |
 | `fc_scene_info` | 文档与对象清单 | 读 |
 | `fc_rt_do` | GUI 线程执行 Python | 写 |
 | `fc_rt_see` | 视口截图回传（帧去重，force=true 强制） | 读 |
 | `fc_audit` | 几何体检（verdict 三态） | 读 |
-| `fc_export` | glb/step/stl/3mf 导出 + md5 回执（STL 精度可调） | 写 |
+| `fc_measure` | 测量 / 干涉检查（distance / angle / diameter / interference） | 读 |
+| `fc_export` | glb/step/stl/3mf 导出 + md5 回执 + **默认回读校验**（STL 精度可调） | 写 |
 | `fc_rt_do_async` | 后台线程执行重活（写文档走 commit） | 写 |
 | `fc_rt_job` | 异步任务状态轮询 | 读 |
 | `fc_obj_create` | 结构化建对象（事务回滚 + 有效性校验） | 写 |
@@ -157,9 +188,9 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 | `fc_comment_confirm` | 确认解决（须先 resolution_proposed；本意用户确认） | 写 |
 | `fc_audit_mesh` | 网格体检（solid / 非流形 / 自交 / 非法点 / 朝向 → PASS/FAIL；object 或 STL path） | 读 |
 | `fc_mesh_repair` | 网格修复（补洞 / 去重 / 法线 → 新 Mesh::Feature） | 写 |
-| `fc_sketch` | Sketcher 约束草图（create / add 几何·约束 / set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突索引 + 面积） | 写 |
-| `fc_spreadsheet` | Spreadsheet 参数表（create / set cells+alias+公式 / status / bind 对象属性←表达式 / unbind → 每格值 + state + errors + 引用清单） | 写 |
-| `fc_partdesign` | PartDesign 特征树（create_body / add_feature pad·pocket·fillet·chamfer·pattern / status → valid·solids·volume·area·bbox·tip·group；失败事务回滚无残留） | 写 |
+| `fc_sketch` | Sketcher 约束草图（create / add 几何·约束 / set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突索引 + 面积；`dry_run=true` 预检回滚） | 写 |
+| `fc_spreadsheet` | Spreadsheet 参数表（create / set cells+alias+公式 / status / bind 对象属性←表达式 / unbind → 每格值 + state + errors + 引用清单；`dry_run=true` 预检回滚） | 写 |
+| `fc_partdesign` | PartDesign 特征树（create_body / add_feature pad·pocket·fillet·chamfer·pattern / status → valid·solids·volume·area·bbox·tip·group；失败事务回滚无残留；`dry_run=true` 预检回滚） | 写 |
 
 ## 深水参考（随包 references/，按分支取读）
 

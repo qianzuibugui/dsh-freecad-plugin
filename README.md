@@ -35,6 +35,7 @@ AI 依次调用：
 | 你想… | 用这些 |
 |---|---|
 | **看 FreeCAD 现在什么状态** | `fc_health`（连通性自检）· `fc_scene_info`（开了哪些文档）· `fc_obj_get`（某零件的尺寸）· `fc_selection`（你选中了什么）· `fc_rt_see`（截图看画成什么样） |
+| **FreeCAD 没开 / 想让它起来** | `fc_launch`：诊断 RPC 通不通 + FreeCAD.exe 探测；显式 `launch=true` 代为拉起 GUI |
 | **画约束草图**（参数化设计的地基） | `fc_sketch`：画几何 + 加约束 + 解算，回执告诉你 DoF / 是否全约束 / 哪几条约束冲突 |
 | **建参数表，改一个数驱动整个模型** | `fc_spreadsheet`：cells + alias + 公式，把对象属性绑到表里的别名 |
 | **实体建模**（拉伸 / 挖孔 / 圆角 / 倒角 / 阵列） | `fc_partdesign`：Pad / Pocket / Fillet / Chamfer / Pattern，失败自动事务回滚不留垃圾 |
@@ -79,19 +80,19 @@ fc_health          # 先自检：RPC 通不通、addon 在不在、Python 找没
 fc_scene_info      # 看现在开着什么文档
 ```
 
-之后直接说需求就行。AI 会靠随包的 `freecad-modeling` skill 知道这 30 个工具怎么用、
+之后直接说需求就行。AI 会靠随包的 `freecad-modeling` skill 知道这 32 个工具怎么用、
 按什么顺序用、哪里有哪些坑（见下节）。
 
 ---
 
-## AI 是怎么学会用这 30 个工具的
+## AI 是怎么学会用这 32 个工具的
 
-插件随包一个 skill：**`freecad-modeling`**。它不是把 30 个工具的说明书全塞给 AI
+插件随包一个 skill：**`freecad-modeling`**。它不是把 32 个工具的说明书全塞给 AI
 （那样上下文会爆），而是**渐进披露**：
 
 - **SKILL.md**（常驻）：四条铁律 + 完整流水线 SOP（健康检查 → 任务卡 → mm 单位 →
   建模 → 视口核对 → 体检 → FEM → 导出）+ 工具速查表。
-- **references/**（8 份，走到对应分支才读）：
+- **references/**（7 份，走到对应分支才读）：
 `sketch.md`（约束草图配方）· `spreadsheet.md`（参数表）· `partdesign.md`（特征树）·
 `fem-simulation.md`（FEM 完整配方）·
   `mesh-audit.md`（网格体检修复）· `spatial-comments.md`（注释生命周期）·
@@ -115,13 +116,20 @@ fc_scene_info      # 看现在开着什么文档
 
 | 层 | 文件 | 验证什么 | 要开 FreeCAD？ |
 |---|---|---|---|
-| 纯函数 | `tests/unit.mjs` | **78 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 生成脚本 py_compile 语法门 | 否，秒级 |
-| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **11 + 11 条断言**：30 个工具注册契约 / 参数校验 / 超时预算；README / SKILL / locale / package / 矩阵与工具面一致 | 否，秒级 |
-| 端到端 | `tests/e2e.mjs` | **全流程**真连 FreeCAD 跑：建模 / 体检 / 四格式导出 / 异步 / 对象 CRUD / FEM / 快照恢复 / 注释 / 网格 / 草图 / 参数表 / 特征树 / pattern+chamfer / **法兰盘整包验收（走工具层）** | 是，2–4 分钟 |
+| 纯函数 | `tests/unit.mjs` | **104 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 | 否，秒级 |
+| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **14 + 11 条断言**：32 个工具注册契约 / 参数校验 / 超时预算；README / SKILL / locale / package / 矩阵与工具面一致 | 否，秒级 |
+| 端到端 | `tests/e2e.mjs` | **全流程**真连 FreeCAD 跑：建模 / 体检 / 四格式导出（含回读校验）/ 测量 / 异步 / 对象 CRUD / FEM / 快照恢复 / 注释 / 网格 / 草图 / 参数表 / 特征树 / pattern+chamfer / **法兰盘整包验收（走工具层）** | 是，2–4 分钟 |
 | 行为矩阵 | `tests/BEHAVIOR_MATRIX.md` | 一张表追溯「每个工具 → 底层方法 → 哪些测试覆盖」，**不允许有没覆盖的工具** | — |
 
 **几个工程上的讲究：**
 
+- **统一回执信封（ok / code / error.code）**：每个工具的 `execute` 返回值都有 `ok`（这次调用是否成功）
+  和 `code`（稳定的大写蛇形结果码，如 `INVALID_ARGS` / `RPC_UNREACHABLE` / `AUDIT_FAIL`）；
+  失败时带 `error: { code, message, details? }`（details 里有 `task_id` / `solve` / `dof` / `mutation_outcome`）。
+  `text` 原样保留，`output.render` 会在模型可见文本末尾追加一行 `envelope: ok=… · code=…`——
+  **提示词按 code 分支，不用匹配中文文本**。码表在 `lib/envelope.js` 的 `CODES`（成功子状态码如
+  `AUDIT_PASS` / `AUDIT_WARN` / `MESH_PASS` / `SKETCH_UNDERCONSTRAINED` / `LAUNCH_READY`）。
+  查询类工具报告「被查的东西失败了」时 `ok` 仍为 true（查询成功），结论看 `code` / `text`。
 - **出口消毒门**：AI 拿到的回执如果含 `NaN` / `Infinity` / `undefined`，整条通信链路会崩。
   插件在出口统一折成安全值并标注「已消毒」——一个字段写错，不该让整条通道不可用。
 - **超时 ≠ 失败**：FreeCAD 运算在 GUI 线程跑、会卡界面（正常）。超时回执明确告诉你
@@ -130,20 +138,32 @@ fc_scene_info      # 看现在开着什么文档
   卡死 FreeCAD。所有写操作必须经 `commit(fn)` 排队到主线程——这条契约写进了代码和文档。
 - **事务回滚**：`fc_partdesign` 的每个特征、`fc_obj_*` 的每次改动都包在事务里，
   失败自动 `abortTransaction`，不留半成品垃圾。
+- **导出回读校验**：`fc_export` 写完后重开文件（STEP 走 `Part.read`，STL/3MF 走 `Mesh.Mesh`，GLB 用临时文档 `Import.insert`），
+  报 `exists / bytes / valid / solids / faces / volume / bbox`，并与导出前源对象的体积 / 包围盒比对；
+  失败返回 `ok=false` + `EXPORT_VERIFY_FAILED`。`verify=false` 可跳过，但交付默认必须过。
+- **能力矩阵**：`fc_health` 不只报 RPC 通不通，还按 `ok / degraded / unavailable / unknown` 报
+  rpc / gui_dispatch / sync_exec / async_jobs / viewport / fem / parts / launch / export / access 和每个工具的状态；
+  缺失时给 detail + fix，显式说明不支持，而不是跑到一半才失败。
+- **dry_run 预检**：`fc_sketch` / `fc_spreadsheet` / `fc_partdesign` 的写 action 可传 `dry_run=true`：
+  在文档的临时副本上真实执行并校验，原文档不动；回执标 `dry_run: true · 已回滚`。
+- **测量 / 干涉检查**：`fc_measure` 支持 `distance`（对象或 Face/Edge/Vertex 最短距离）、`angle`（边/面夹角）、
+  `diameter`（圆边 / 圆弧 / 圆柱面）、`interference`（a+b 或 objects 两两重叠体积）；干涉命中返回 `INTERFERENCE_FOUND`。
 
 ---
 
-## 工具一览（30 个 = 11 读 + 19 写）
+## 工具一览（32 个 = 13 读 + 19 写）
 
-### 诊断 / 只读（11）
+### 诊断 / 只读（13）
 
 | 工具 | 说明 |
 |---|---|
-| `fc_health` | RPC 可达性、addon/协议版本、daemon 状态、FEM 工具链、零件库、Python 路径——一次定位哪层断了 |
+| `fc_health` | RPC 可达性、addon/协议版本、daemon 状态、FEM 工具链、零件库、Python 路径 + **能力矩阵**（每类能力 / 每工具 ok / degraded / unavailable / unknown，缺失给 detail + fix） |
+| `fc_launch` | 诊断 FreeCAD 开没开 / addon RPC 通不通 + FreeCAD.exe 探测；显式 `launch=true` 代为拉起 GUI（进程不受插件管理） |
 | `fc_scene_info` | 打开的文档 + 每文档对象数量 / 类型分布 / 前 15 个名字 |
 | `fc_rt_see` | 活动视口截图（标准视角 / 对焦对象）→ 图像附件；帧去重 |
 | `fc_audit` | 带 Shape 对象体检：valid / 实体 / 体积 / 面积 / 包围盒 / 面数 → solid-ok / shell / invalid |
 | `fc_audit_mesh` | 网格体检（3D 打印前质量门）：水密 / 非 manifold / 自交 / 非法点 / 朝向 → PASS / FAIL |
+| `fc_measure` | 测量 / 干涉检查：`distance`（对象或 Face/Edge/Vertex 最短距离）· `angle`（边/面夹角 + 锐角）· `diameter`（圆边/圆弧/圆柱面）· `interference`（a+b 或 objects 两两查重叠体积） |
 | `fc_obj_get` | 对象完整序列化（全属性 / Placement / Shape / ViewObject） |
 | `fc_selection` | 读你在 GUI 里的选择锚点（对象 + 子元素 + 拾取点） |
 | `fc_task_status` | 同步 GUI 任务轮询（`fc_rt_do` 超时后按 task_id 取最终结果） |
@@ -158,16 +178,16 @@ fc_scene_info      # 看现在开着什么文档
 | `fc_rt_do` | GUI 线程执行 Python（print 回传；可选 timeout / rollback） |
 | `fc_rt_do_async` | 后台线程执行重活（立即返回 job_id；写文档走 `commit(fn)`） |
 | `fc_obj_create` / `fc_obj_edit` / `fc_obj_delete` | 结构化建 / 改 / 删对象（事务回滚 + 有效性校验 + 受限模式策略） |
-| `fc_export` | glb / step / stl / 3mf 导出（STL 精度可调），回执含 path + bytes + md5 |
+| `fc_export` | glb / step / stl / 3mf 导出（STL 精度可调），回执含 path + bytes + md5；**默认重开文件回读校验**（exists / valid / solids / volume / bbox 与源比对；失败 `EXPORT_VERIFY_FAILED`） |
 | `fc_snapshot` / `fc_restore` | 文档备份点 / 回滚（saveCopy + open） |
 | `fc_fem_run` | CalculiX FEM 求解（vonMises / 位移摘要） |
 | `fc_part_insert` | 从零件库插入零件 |
 | `fc_reload_document` | 重开文档拾取外部改动 |
 | `fc_comment_create` / `update` / `delete` / `confirm` | 空间注释：3D 标记 + sidecar 持久化；open → proposed → resolved |
 | `fc_mesh_repair` | 网格修复（补洞 / 去重 / 法线 → 新 Mesh::Feature） |
-| `fc_sketch` | Sketcher 约束草图：create / add（几何 + 约束）/ set_datum / delete_constraint / status → solve 码 + DoF + 全约束校验 + 面积 |
-| `fc_spreadsheet` | 参数表：create / set（cells + alias + 公式）/ status / bind（对象属性 ← 表达式）/ unbind |
-| `fc_partdesign` | 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ status；失败事务回滚 |
+| `fc_sketch` | Sketcher 约束草图：create / add（几何 + 约束）/ set_datum / delete_constraint / status → solve 码 + DoF + 全约束校验 + 面积；`dry_run=true` 预检后回滚 |
+| `fc_spreadsheet` | 参数表：create / set（cells + alias + 公式）/ status / bind（对象属性 ← 表达式）/ unbind；`dry_run=true` 预检后回滚 |
+| `fc_partdesign` | 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ status；失败事务回滚；`dry_run=true` 预检后回滚 |
 
 ---
 
@@ -179,6 +199,7 @@ fc_scene_info      # 看现在开着什么文档
 | `rpcPort` | `9875` | addon RPC 端口 |
 | `python` | 自动探测 | Python 解释器绝对路径（探测顺序：config.python → FC_PYTHON → 常见安装路径 → PATH） |
 | `exportsDir` | `~/Documents/freecad-exports` | `fc_export` 未指定 path 时的落盘目录 |
+| `freecadExe` | 自动扫描 | `fc_launch` 拉起用的 FreeCAD.exe 绝对路径（缺省扫 Program Files / Program Files (x86) / `%LOCALAPPDATA%\Programs` 下 `FreeCAD*\bin\FreeCAD.exe`） |
 
 ---
 
@@ -192,7 +213,7 @@ fc_scene_info      # 看现在开着什么文档
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | 宿主集成契约（出口消毒门 / daemon 看护 / 注册隔离） |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | 给 AI 看的安装指引 |
 | [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) | **已知限制与「它不是什么」**——报 bug / 评估场景前先读 |
-| [`CHANGELOG.md`](CHANGELOG.md) | 逐版变更（v0.1.0 → v2.0.0） |
+| [`CHANGELOG.md`](CHANGELOG.md) | 逐版变更（v0.1.0 → v2.1.0） |
 | `skills/freecad-modeling/SKILL.md` | 建模 / FEM / 交付 SOP（AI 的操作手册） |
 | `tests/BEHAVIOR_MATRIX.md` | 测试覆盖追溯 |
 

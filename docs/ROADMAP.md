@@ -28,7 +28,7 @@
 
 **让 AI 从一句需求出发，独立交付一个可制造、可复算的机械零件工程包。**
 
-判据不是「工具能跑」，而是**端到端交付包能过**（v1.0 验收场景：法兰盘；v2.0.0 工具面 30 个）：
+判据不是「工具能跑」，而是**端到端交付包能过**（v1.0 验收场景：法兰盘；v2.1.0 工具面 32 个）：
 
 1. **参数化建模**：Sketcher 约束草图 + PartDesign 特征（Pad / Pocket）或 Spreadsheet 参数表驱动；
    改一个参数 → 重算 → 体积 / bbox 断言一致（可复算）。
@@ -48,16 +48,17 @@
 **里程碑阶梯**（按 §三 路线图的 ★ 优先级推进）：
 
 网格体检修复 → Sketcher / Spreadsheet / PartDesign → Assembly →
-**v1.0 端到端交付包验收 + npm 发布** → **v2.0.0 移除 TechDraw/DXF（30 工具）**。
+**v1.0 端到端交付包验收 + npm 发布** → **v2.0.0 移除 TechDraw/DXF + 新增 fc_launch（31 工具）**。
+→ **v2.1.0 导出回读校验 + 能力矩阵 + fc_measure + dry_run 预检（32 工具）**。
 
 **非目标**：不做 FreeCAD 全 API 的机械封装（按场景挑工具）；不做没有真实场景的 BIM / CAM 深水；
 不为「看起来全」堆工具。
 
-**当前状态**：**v2.0.0** · 30 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 制造文件（STEP + STL 两件套）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。**v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**；闭环：3D（GLB / STEP / STL / 3MF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）。
+**当前状态**：**v2.1.0** · 32 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 制造文件（STEP + STL 两件套，默认回读校验）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。**v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**；v2.1.0 新增导出回读、`fc_health` 能力矩阵、`fc_measure` 测量/干涉、写工具 `dry_run` 预检。闭环：3D（GLB / STEP / STL / 3MF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）。
 
 ---
 
-## 二、已完成（v0.1.0 → v2.0.0）
+## 二、已完成（v0.1.0 → v2.1.0）
 
 逐版细节见 [`CHANGELOG.md`](../CHANGELOG.md)，这里只列能力里程碑：
 
@@ -81,7 +82,8 @@
 | v0.15.0 | Spreadsheet 参数表：`fc_spreadsheet`（create / set cells+alias+公式 / status / bind 对象属性←表达式 / unbind → 每格值 + state + errors + 引用清单） | 32 |
 | v0.16.0 | PartDesign 特征树：`fc_partdesign`（create_body / add_feature pad·pocket·fillet·chamfer·pattern / status → valid·solids·volume·area·bbox·tip·group；失败事务回滚无残留） | 33 |
 | v1.0.0 | **端到端交付包验收**：法兰盘任务卡 → Spreadsheet 驱动 PartDesign 参数化建模 → 改参数重算体积断言 → fc_audit solid-ok + 网格体检 PASS → TechDraw PDF（尺寸标注 + 标题栏）→ STEP + DXF + STL 三件套 → 一条 e2e 全绿（段 12）。不新增工具。 | 33 |
-| v2.0.0 | **彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**（33 → 30 工具）；补工具面注册测试 + 文档一致性测试 + 生成脚本 py_compile 门；restore/reload 数据安全；pattern spacing 修正；losslessSanitize 共享引用修复；超时预算对齐；sketch/spreadsheet 事务化；统一 capText；P2 清理 | 30 |
+| v2.0.0 | **彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**（33 → 30 工具）+ **新增 fc_launch 启动诊断 / 拉起**（30 → 31）；补工具面注册测试 + 文档一致性测试 + 生成脚本 py_compile 门；restore/reload 数据安全；pattern spacing 修正；losslessSanitize 共享引用修复；超时预算对齐；sketch/spreadsheet 事务化；统一 capText；P2 清理 | 31 |
+| v2.1.0 | **导出回读校验**（STEP/STL/3MF/GLB 重开并比对）+ **fc_health 能力矩阵** + **fc_measure 测量/干涉** + 写工具 **dry_run 预检**（在临时文档副本执行，原文档不动）；工具面 31 → 32（13 读 + 19 写） | 32 |
 
 **通道架构**（贯穿各版本）：
 
@@ -93,9 +95,9 @@ DSH host（Node，index.js）
   → FreeCADMCP addon（FreeCAD 26.x 内，GUI 线程分发）
 ```
 
-**30 个工具**（按读 / 写）：
+**32 个工具**（按读 / 写）：
 
-- **只读（11）**：`fc_health` · `fc_scene_info` · `fc_rt_see` · `fc_audit` · `fc_audit_mesh` · `fc_obj_get` · `fc_selection` · `fc_task_status` · `fc_rt_job` · `fc_parts_list` · `fc_comment_list`
+- **只读（13）**：`fc_health` · `fc_launch` · `fc_scene_info` · `fc_rt_see` · `fc_audit` · `fc_audit_mesh` · `fc_measure` · `fc_obj_get` · `fc_selection` · `fc_task_status` · `fc_rt_job` · `fc_parts_list` · `fc_comment_list`
 - **写（19）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_mesh_repair` · `fc_sketch` · `fc_spreadsheet` · `fc_partdesign`
 
 ---
@@ -185,6 +187,19 @@ DSH host（Node，index.js）
 - **宿主把 `json` 型数组参数（`originals` / `base`）传成 JSON 字符串**（不是真数组）→ `index.js` 先折成数组再给脚本
   （否则 `json.loads` 双重编码成字符串）。
 
+**删除对象与空间注释（v2.0.1，FreeCAD 26.3 实测，探针 9a/9b/10）**
+
+- **事务外裸 `removeObject()` 留下粘性 `HasPendingTransaction=True`**（文档有已提交事务历史时）：
+  `commitTransaction()` / `abortTransaction()` 都清不掉（abort 也不恢复对象），之后 addon `_apply_markers`
+  检查该标志拒写 → `fc_comment_create/update/delete` 全报 "Finish the current document transaction"。
+  唯一可靠恢复 = `fc_reload_document` 重开文档。裸删 + 无先前事务时不触发（探针 5/7/8）。
+- **根治**：addon `_delete_object_gui` 删除包事务（open → removeObject → recompute → commit；失败 abort +
+  recompute；UndoMode 临时启用并恢复——对齐 create/edit 路径）。状态不再产生，删除成为单条干净 undo 条目
+  （探针 9b 实测 HasPending=False）。三份副本同步：`%APPDATA%\FreeCAD\v26-3\Mod`（实际加载）/ 根 `Mod`
+  （不被扫描，同步防分叉）/ 源码树 `freecad-mcp-main/addon`。
+- **e2e 教训**：旧注释段的删除与注释创建之间隔着 5 个 FEM 对象创建 + 求解，恰好冲掉粘性态——
+  「删除后立刻注释」这条真实失败邻接没被覆盖。测试要覆盖**真实调用邻接**，不只是各步功能。
+
 **命名与状态**
 
 - **`_EXEC_NAMESPACE` 持久**——所有 `fc_rt_do` / `fc_rt_do_async` 共享同一模块级命名空间，变量跨调用存活。别用短名字（`doc` / `shape`）覆盖别的任务的变量。
@@ -213,10 +228,10 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 
 **四层验证**（任何断言失败 `exit 1`，绿灯 = 全链路绿）：
 
-- `tests/unit.mjs`——**纯函数层**（无需 FreeCAD，秒级）：`lib/scripts.js` 各脚本生成器的字符串正确性 + skill frontmatter 解析 + 出口消毒门 + 生成脚本 `python -m py_compile` 语法门，78 断言。
-- `tests/host.mjs`——**工具面层**（无需 FreeCAD）：`createToolSpecs` 的 30 个工具注册契约、参数校验、超时预算，11 断言。
+- `tests/unit.mjs`——**纯函数层**（无需 FreeCAD，秒级）：`lib/scripts.js` 各脚本生成器的字符串正确性 + skill frontmatter 解析 + 出口消毒门 + 生成脚本 `python -m py_compile` 语法门 + 导出回读 / dry_run / 测量 / 能力矩阵，104 断言。
+- `tests/host.mjs`——**工具面层**（无需 FreeCAD）：`createToolSpecs` 的 32 个工具注册契约、参数校验、超时预算，14 断言。
 - `tests/docs.mjs`——**文档一致性**（无需 FreeCAD）：README / SKILL / locale / package / 矩阵与工具面一致，11 断言。
-- `tests/e2e.mjs`——**通道 + 脚本层**（需 FreeCAD + addon RPC，约 2–4 分钟含 FEM 求解）：建模 / 体检 / 四格式导出 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 / 注释 / 网格体检修复 / 草图 / 参数表 / 特征树（含 pattern 间距 / chamfer）/ 法兰盘整包验收（走工具层）的端到端行为。
+- `tests/e2e.mjs`——**通道 + 脚本层**（需 FreeCAD + addon RPC，约 2–4 分钟含 FEM 求解）：建模 / 体检 / 四格式导出（含回读校验）/ 测量 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 / 注释 / 网格体检修复 / 草图 / 参数表 / 特征树（含 pattern 间距 / chamfer）/ 法兰盘整包验收（走工具层）的端到端行为。
 
 **跑法**（本机无 node on PATH，用 DSH 捆绑 node）：
 
@@ -231,7 +246,7 @@ $base = "<本目录绝对路径>"
 
 也可以用 `npm test`（unit + host + docs，无需 FreeCAD）和 `npm run test:e2e`（端到端）；CI 见 `.github/workflows/ci.yml`。
 
-**加新工具的套路**（对齐现有 30 个）：
+**加新工具的套路**（对齐现有 32 个）：
 
 1. 脚本生成器进 `lib/scripts.js`（结果用 `FC_XXX_JSON` / `FC_XXX_ERR` 标记行回传）。
 2. 工具规格进 `lib/tool-specs.js`（`reg` + `output.render` + 超时表 `T`；`index.js` 负责 `defineTool` / `ctx.tools.register`）。
@@ -248,4 +263,4 @@ $base = "<本目录绝对路径>"
 
 ---
 
-*最后更新：2026-12-19 · v2.0.0 · 30 工具*
+*最后更新：2026-12-20 · v2.1.0 · 32 工具*

@@ -10,15 +10,15 @@
 
 **不是**：
 
-- **不是出图工具。** v2.0.0 的工具面不含 2D 工程图 / DXF 导出，只做 3D 建模与导出；
+- **不是出图工具。** 当前工具面不含 2D 工程图 / DXF 导出，只做 3D 建模与导出；
   需要工程图请直接用 FreeCAD GUI 的绘图工作台，或等后续版本恢复。
 - **不是 CAD 内核。** 所有几何都靠 FreeCAD 算；FreeCAD 打不开的文件，这里也打不开。
-- **不是无头服务。** 需要 FreeCAD GUI 正在运行（目前没有 freecadcmd 无头通道）。
+- **不是无头服务。** 需要 FreeCAD GUI 正在运行；`fc_launch`（launch=true）可代为拉起 GUI 并等 addon 就绪，但仍没有 freecadcmd 无头通道（截图 / GUI 线程工具依赖可见界面）。
 
 ## 前提与环境
 
 - FreeCAD 26.x（26.3 实测）已安装**并正在运行**，FreeCADMCP addon 已配置
-  `auto_start_rpc: true`。addon 必须装在**版本化**配置目录
+  `auto_start_rpc: true`（没运行时 `fc_launch` 可帮助诊断并拉起）。addon 必须装在**版本化**配置目录
   `%APPDATA%\FreeCAD\v26-3\Mod\FreeCADMCP`——装到根目录 `FreeCAD\Mod` 不会被扫描。
 - 已验证组合：Windows 11 + FreeCAD 26.3 + DSH Desktop。其他系统 / 版本未验证。
 - RPC 是 `127.0.0.1:9875` 单实例；改端口需 addon 与插件两边配置一致。
@@ -35,11 +35,13 @@
 
 ## 导出
 
-- `fc_export` 只支持 **glb / step / stl / 3mf** 四种；2D 工程图 / DXF 不在 v2.0.0 工具面内。
+- `fc_export` 只支持 **glb / step / stl / 3mf** 四种；2D 工程图 / DXF 不在当前工具面内。
   **IGES / BREP 不直接支持**——需要时用 `fc_rt_do` + `Part.export` 绕行。
 - STL 是网格化导出（默认线性偏差 0.1 mm / 角度 0.5 rad，可调）；glb 面向展示。
-- 导出回执含 path / bytes / md5，但**没有回读校验**——
-  「导出成功」不等于「文件能打开且是有效实体」（改进中，见文末）。
+- 导出回执含 path / bytes / md5，并**默认重开文件回读校验**：STEP 走 `Part.read`，STL / 3MF 走 `Mesh.Mesh`，
+  GLB 用临时文档 `Import.insert`；报 exists / bytes / valid / solids / faces / volume / bbox，并与源对象比对。
+  校验失败返回 `EXPORT_VERIFY_FAILED`（文件已写出但不要直接交付）。GLB 是展示网格，不校验实体体积。
+  `verify=false` 可跳过回读，但默认交付流程要求校验通过。
 
 ## FEM 仿真
 
@@ -54,6 +56,9 @@
 
 - `fc_comment_confirm` 本意是**用户自己点**确认解决；AI 不应擅自把用户的注释标成已解决。
 - 注释经 sidecar JSON 持久化（不存进 FCStd 文件内部）。
+- **删除对象后立刻写注释可能被挡**（FreeCAD 26.3：事务外 `removeObject()` 留下粘性 `HasPendingTransaction`，
+  `fc_comment_*` 报 "Finish the current document transaction"）。addon 已于 2026-12-20 补丁根治（删除包事务）；
+  旧版本 addon 上遇到时 `fc_reload_document` 重开文档即恢复。
 - `fc_parts_list` 读零件库目录；未装 FreeCAD 零件库插件时返回空。插入走 `mergeProject`。
 
 ## 数据安全
@@ -61,7 +66,8 @@
 - 快照是**文件级** FCStd 副本（默认 `~/Documents/freecad-snapshots`）；
   恢复前自动做 `pre_restore` 安全快照。**安全快照失败默认中止恢复、不关闭当前文档**（`force=true` 可跳过）。
 - `fc_reload_document` 重载前自动做 `pre_reload` 安全快照；失败则中止重载（`force=true` 可跳过）。
-- `fc_sketch` / `fc_spreadsheet` 的写操作也包事务，失败 `abortTransaction` 回滚。
+- `fc_sketch` / `fc_spreadsheet` / `fc_partdesign` 的写操作包事务，失败回滚；三者还支持 `dry_run=true`：
+  在文档临时副本上真实执行并校验，原文档不动，回执标 `dry_run: true · 已回滚（未写入文档）`。
 - 无遥测、无云端、无网络请求——模型与导出全部留在本机（XML-RPC 只连本机 `127.0.0.1`）。
 
 ## 安全边界
@@ -74,7 +80,7 @@
 
 对照 `docs/ROADMAP.md` 与 2026-12-19 竞品调研：
 
-1. 导出无回读校验（计划：导出后重开文件，逐项报 exists / bytes / solids / volume / valid）。
-2. 回执缺统一机器可读错误码（当前靠 verdict 文本 + 中文渲染，提示词只能匹配文本）。
-3. 无设置页卡片（目前只能改 `cordis.patch.yml`）。
-4. 无 freecadcmd 无头通道（依赖 GUI 常开，无一键装 FreeCAD 引导）。
+1. 无设置页卡片（目前只能改 `cordis.patch.yml`）。
+2. 无 freecadcmd 无头通道（依赖 GUI 常开；`fc_launch` 可诊断并显式拉起 GUI，但无一键装 FreeCAD 引导、也无无头通道）。
+3. 2D 工程图 / DXF 已移除，传统机加工交付仍需 FreeCAD GUI 或后续版本。
+4. `fc_measure` 只做基础几何测量（距离 / 角度 / 直径 / 干涉），不做公差链、形位公差或装配 BOM。

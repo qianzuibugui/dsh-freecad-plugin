@@ -4,10 +4,10 @@
 
 | 层 | 文件 | 验证什么 | 需要 FreeCAD？ |
 |---|---|---|---|
-| 纯函数层 | `tests/unit.mjs` | 脚本生成的字符串正确性（pyLit / 格式分支 / 精度注入 / 标记行）+ skill frontmatter 解析 + 生成脚本 `py_compile` 语法门 | 否 |
-| 工具面 / 文档一致性 | `tests/host.mjs` + `tests/docs.mjs` | `createToolSpecs` 的 30 个工具契约（名称 / 参数 / execute / 回执 / 超时预算）+ README / SKILL / locale / package / 矩阵与工具面一致 | 否 |
+| 纯函数层 | `tests/unit.mjs` | 脚本生成的字符串正确性（pyLit / 格式分支 / 精度注入 / 标记行）+ skill frontmatter 解析 + 统一回执信封分类 + 生成脚本 `py_compile` 语法门 | 否 |
+| 工具面 / 文档一致性 | `tests/host.mjs` + `tests/docs.mjs` | `createToolSpecs` 的 32 个工具契约（名称 / 参数 / execute / 回执 / 超时预算）+ README / SKILL / locale / package / 矩阵与工具面一致 | 否 |
 | 通道 + 脚本层 | `tests/e2e.mjs` | RPC 通道 + 脚本在真实 FreeCAD 里的端到端行为（建模 / 体检 / 导出 / FEM / 快照…） | 是 |
-| 工具注册层 | `tests/host.mjs` + `install_bundle` → `applied` | 全部 30 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活；工具名 / 参数 / 回执契约由 host 测试断言 | 否 |
+| 工具注册层 | `tests/host.mjs` + `install_bundle` → `applied` | 全部 32 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活；工具名 / 参数 / 回执契约由 host 测试断言 | 否 |
 
 ## 跑法
 
@@ -31,12 +31,13 @@ $base = '<本目录绝对路径>'
 
 | 工具 | 底层 addon 方法 | e2e 覆盖 | 备注 |
 |---|---|---|---|
-| `fc_health` | ping + get_rpc_status（+ femProbe / get_parts_list 探测） | 通道（ping） | 探测脚本由 unit 覆盖（femProbeScript） |
+| `fc_health` | ping + get_rpc_status（+ femProbe / get_parts_list 探测） | 通道（ping）+ 真会话验证能力矩阵 | 能力矩阵 `lib/capabilities.js` 由 unit 覆盖；探测脚本由 unit 覆盖（femProbeScript） |
+| `fc_launch` | 无专属 addon 方法——Node 侧 TCP 探端口 + ping（复用通道）+ detached spawn FreeCAD.exe | —（默认诊断不依赖 FreeCAD 已开） | 支撑层 `lib/launch.js` 纯函数由 unit 覆盖；`launch=true` 拉起路径需真 FreeCAD，未做自动化 e2e |
 | `fc_scene_info` | list_documents + get_objects | 间接 | get_objects 在对象步骤用到 |
 | `fc_rt_do` | execute_code | ✓ build | GUI 线程同步 |
 | `fc_rt_see` | get_active_screenshot | ✓ screenshot | 帧去重在工具层（注册 + 审查） |
 | `fc_audit` | execute_code（auditScript） | ✓ audit | |
-| `fc_export` | execute_code（exportScript） | ✓ stl / glb / step / 3mf | 精度参数由 unit 覆盖 |
+| `fc_export` | execute_code（exportScript） | ✓ stl / glb / step / 3mf（默认回读校验） | 精度参数由 unit 覆盖；回读校验覆盖 exists/bytes/valid/solids/volume/bbox |
 | `fc_rt_do_async` | execute_code_async | ✓ async_launch | |
 | `fc_rt_job` | get_async_status | ✓ async_job | |
 | `fc_obj_create` | create_object | ✓ obj_create | |
@@ -57,16 +58,17 @@ $base = '<本目录绝对路径>'
 | `fc_comment_delete` | delete_spatial_comment | ✓ comment_delete | 删除后列表不再出现 |
 | `fc_comment_confirm` | confirm_spatial_comment_resolution | ✓ comment_confirm | 须先 resolution_proposed |
 | `fc_audit_mesh` | execute_code（meshAuditScript） | ✓ mesh_audit_bad / mesh_audit_good / mesh_audit_after | 坏网格 FAIL（solid false, facets 11）；正常 PASS |
+| `fc_measure` | execute_code（measureScript） | ✓ measure_setup / measure_distance / measure_angle / measure_diameter / measure_interference_hit / measure_interference_nohit | 距离 / 角度 / 直径 / 干涉；干涉命中 `INTERFERENCE_FOUND` |
 | `fc_mesh_repair` | execute_code（meshRepairScript） | ✓ mesh_repair | before FAIL → after PASS；新 Mesh::Feature |
 | `fc_sketch` | execute_code（sketchScript） | ✓ sketch_create / sketch_geometry / sketch_constrained / sketch_set_datum / sketch_under / sketch_over / sketch_recover | rect 4 线 → 11 约束 → solve 0 / DoF 0 → set_datum → 面积 600↔1200；欠约束 DoF 1；冲突 solve -4（0 基 conflicting [9,11]）→ 删约束恢复 |
 | `fc_spreadsheet` | execute_code（spreadsheetScript） | ✓ sheet_create / sheet_set / sheet_bind / sheet_status / sheet_change / sheet_unbind | create Params → set 3 cells+alias → bind ParamBox（alias 回退 + 显式表达式）→ status 3 条引用 → 改 width 20→50 → recompute → 体积 60000 → unbind |
 | `fc_partdesign` | execute_code（partDesignScript） | ✓ pd_create_body / pd_pad / pd_pocket / pd_fillet / pd_bad_pad / pd_rollback / pd_pattern_sketch / pd_pattern_pad / pd_pattern_pocket / pd_pattern / pd_pattern_props / pd_chamfer_sketch / pd_chamfer_pad / pd_chamfer / pd_extra_cleanup | create_body → rect 草图 → pad 6000 → pocket ThroughAll ≈5214.6 → fillet UseAllEdges（变小仍 valid）→ open-wire pad 失败 → 事务回滚无残留；pattern spacing=20/occurrences=3 体积 5748.67（只切 2 孔，x=70 副本落板外 no-op）且 Spacings=[20,20]；chamfer size=1 valid 且体积变小 |
 | （端到端）法兰盘验收 | 多工具组合（spreadsheet + sketch + partdesign + rt_do + audit + audit_mesh + export） | ✓ flange_build / flange_change / flange_audit / flange_mesh_audit / flange_step / flange_stl | 参数化建模 + 改参数重算体积断言 + solid-ok + 网格 PASS + STEP/STL 两件套 md5；v2.0.0 起走工具包装层 |
 
-## unit.mjs 覆盖（78 断言）
+## unit.mjs 覆盖（104 断言）
 
 - **auditScript**：FC_AUDIT_JSON 标记 / 遍历文档对象 / 无实体体积 None / 忽略草图·基准·Origin 辅助对象 / isNull 容错
-- **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记
+- **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记 / **默认回读校验 + verify=false 跳过**
 - **snapshotScript**：标记 + saveCopy + docname None
 - **restoreScript**：标记 + open(snap) + snapPath 透传 / force 透传（默认 False）/ 安全快照失败中止守卫
 - **reloadSafetyScript**：标记 + saveCopy + 未存盘拒绝
@@ -80,9 +82,17 @@ $base = '<本目录绝对路径>'
 - **sketchConstraintSpec**：args 原样透传；命名写法 Coincident {a,b} / Horizontal·Vertical {geo} / DistanceX·DistanceY {geo,pos,value} / Radius·Equal·PointOnObject → args；name 保留（renameConstraint 用）；缺 type / 不认识的写法 → 可读 Error
 - **spreadsheetScript**：FC_SPREADSHEET_JSON/ERR 标记 + 默认 action status；create / sheet 名透传；set cells JSON 透传（alias + 公式）；bind object/property/expression 透传 + alias 回退；unbind → clearExpression；回执字段（contents/value/alias/used_range/state/errors/expressions/ExpressionEngine）
 - **partDesignScript**：FC_PARTDESIGN_JSON/ERR 标记 + 默认 action status；create_body 的 body 名；add_feature 的 feature/profile/length/type/reversed/midplane/radius/size/angle/originals/spacing/occurrences/direction 透传；pattern 用 Mode=Spacing + Spacings=[spacing]*(occ-1)（相邻间距语义）；unique name 从 Pad001 开始不跳号；事务回滚（openTransaction/abortTransaction）；回执字段（valid/solids/volume/area/bbox/tip/group）
+- **launch.js（fc_launch 支撑层）**：freecadExeCandidates config 覆盖排第一 / findFreeCADExe 命中 config 路径（source=config.freecadExe）/ formatLaunchReport 各分支（ready·not_running·launched_ready·exe_not_found·addon 不应答·端口没开）/ probePort 对监听端口 true·对关闭端口 false
+- **envelope.js（统一回执信封，v2.1.0）**：classifyReceipt 各码分类（OK / INVALID_ARGS / RPC_UNREACHABLE / RPC_FAILED / EXEC_FAILED / NO_RECEIPT / RECEIPT_PARSE_FAILED / TIMEOUT_STILL_RUNNING / RESTRICTED_MODE / TRANSACTION_BLOCKED / AUDIT_PASS·WARN·FAIL / MESH_PASS·FAIL / SKETCH_* / LAUNCH_* / NO_* 空状态 / COMMENT_FAILED / OBJECT_FAILED / EXPORT_FAILED / FEM_FAILED / SHAPE_INVALID / SPREADSHEET_FAILED）/ 分类结果都在 CODES 目录且 ok 一致 / applyEnvelope 不改 text·不改入参·保留 image·失败带 error / details 抠 task_id·solve·dof·mutation / 非回执值原样返回 / override 优先；guard 套信封（成功·失败·异常 TOOL_INTERNAL_ERROR）；renderOne 追加 `envelope: ok=… · code=…` 行
+- **dry_run**：sketch / spreadsheet / partdesign 注入 `dry_run=True` + 克隆回滚（`saveCopy` + `FreeCAD.open` + close + setActiveDocument）；默认 false
+- **measureScript**：四种 action + 引用解析 + `distToShape` / `tangentAt` / `normalAt` / `_ms_diam_edge` / `_ms_diam_face` / `common(shb)` / tolerance 透传
+- **capabilities.js**：全绿矩阵 / 工具状态 / FEM 缺失降级 / 零件库空降级 / launch 不可用 / 受限模式写工具降级 / RPC 不可达时工具不可用 + fc_health 仍可用
+- **新码与文案**：EXPORT_VERIFY_FAILED / INTERFERENCE_FOUND / MEASURE_FAILED 分类；导出回读 / 测量 / dry-run 文案
 
 ## 已知边界（诚实标注）
 
 - **工具包装层**（`createToolSpecs` 的解析 / 格式化 / 去重 / 错误折算 / 超时预算）由 `tests/host.mjs` + `tests/docs.mjs` 覆盖；`index.js` 的 `defineTool` / `ctx.tools.register` 注册与 daemon 看护仍由 `install_bundle` → `applied` + 真会话调用验证。
 - **fc_part_insert** 无直接 e2e（本机零件库为空）；装了零件库插件后可补一条插入冒烟。
+- **fc_launch** 默认诊断路径不依赖 FreeCAD 已开；`launch=true` 拉起路径需真 FreeCAD + addon，未做自动化 e2e（支撑层纯函数已由 unit 覆盖）。
 - **fc_rt_see 帧去重** 已按 doc/view/focus 分 key（host 测试检查契约；实际截图去重依赖宿主 attachments 服务，e2e 只验证 RPC 截图）；**fc_health 三项探测** 的工具层逻辑依赖 GUI 状态，无自动化 e2e。
+- **dry_run 预检** 的 e2e 覆盖 create 类 action（sketch / spreadsheet / body）：回执标 `dry_run: true` 且原文档无残留对象；`add` / `set` / `bind` 的克隆回滚由 unit + 手动探针覆盖，e2e 可在后续补全。
