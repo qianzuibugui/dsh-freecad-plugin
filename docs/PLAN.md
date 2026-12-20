@@ -15,6 +15,8 @@
 > **v2.2.0 更新（2026-12-20）**：新增原生装配 `fc_assembly`（第 33 个工具，写）——create / add_part / ground / add_joint（9 种关节，显式 JCS）/ solve / status / drive / release / suppress / delete / explode / resume；自动 heal 重开后损坏的关节 ViewObject.Proxy；工具面 32 → 33（13 读 + 20 写）；单测 116 / host 17 / docs 13 / 新增 `tests/e2e-assembly.mjs`。
 >
 > **v2.2.1 更新（2026-12-20）**：修 `fc_assembly drive` 的 Revolute 角度回绕误判（yaw ∈ (−180, 180]，drive 195° 读回 −165° 被误判失败）——`_asm_err()` 按模 360 取最短差，`achieved` 报等价角；单测 117。
+>
+> **v2.2.2 更新（2026-12-21）**：修 `fc_assembly` 关节引用只 1 子元素、重开文档刷 invalid-reference 警告——补全为 (element, vertex)，vertex 取离 JCS 点最近者（局部点先经 `obj.Placement` 转全局再比距）；单测 118。
 
 ---
 
@@ -210,4 +212,4 @@
 
 ---
 
-*最后更新：2026-12-20 · v2.2.1（fc_assembly drive 角度回绕修复）· 历史计划依据 ROADMAP e74e0fd*
+*最后更新：2026-12-21 · v2.2.2（fc_assembly 关节引用补全）· 历史计划依据 ROADMAP e74e0fd*

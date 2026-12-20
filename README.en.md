@@ -147,7 +147,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 
 | Layer | File | Verifies | Needs FreeCAD? |
 |---|---|---|---|
-| Pure functions | `tests/unit.mjs` | **117 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) | No, seconds |
+| Pure functions | `tests/unit.mjs` | **118 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) | No, seconds |
 | Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **17 + 13 assertions**: 33-tool registration contract / argument validation / timeout budgets; README / SKILL / locale / package / matrix consistent with the tool surface | No, seconds |
 | End-to-end | `tests/e2e.mjs` | **Full flow** against a real FreeCAD: modeling / audit / four-format export (with readback verification) / measurement / async / object CRUD / FEM / snapshot restore / comments / mesh / sketch / parameter table / feature tree / pattern+chamfer / **full flange-package acceptance (through the tool layer)** / **assembly e2e (`tests/e2e-assembly.mjs`: create → ground → add_joint → drive → release → explode → resume)** | Yes, 2–4 minutes |
 | Behavior matrix | `tests/BEHAVIOR_MATRIX.md` | One table tracing "every tool → underlying method → which tests cover it"; **no uncovered tool allowed** | — |
@@ -257,7 +257,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | [`docs/DETAIL.md`](docs/DETAIL.md) | Architecture, prerequisites, troubleshooting, tools and configuration |
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | Host integration contract (egress sanitization gate / daemon supervision / registration isolation) |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | Install guide written for AI |
-| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.2.1) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.2.2) |
 | `skills/freecad-modeling/SKILL.md` | Modeling / FEM / delivery SOP (the AI's operations manual) |
 | `tests/BEHAVIOR_MATRIX.md` | Test-coverage traceability |
 

@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.2] - 2026-12-21
+
+### Fixed
+- **`fc_assembly` 关节引用补全为 (element, vertex) 两截 —— 消除重开文档时的 "invalid reference" 警告**（曲柄滑块演示时暴露）：
+  `fc_assembly` 建的引用此前只有 1 个子元素 `(obj, ["Face1"])`，而 FreeCAD Assembly 的迁移脚本
+  （`JointObject.migrationScript4`）按 2 个子元素 `(obj, [element, vertex])` 访问引用（`ref[1][0]` / `ref[1][1]`），
+  且 `onDocumentRestored` 让迁移在**每次重开文档**时重跑 → `ref[1][1]` 越界 → 报告视图刷 "Assembly joint ... has an invalid 'Reference1'"。
+  新增 `_asm_ref_pair` / `_asm_nearest_vertex_name`：引用补全为两截，vertex 取**离 JCS 点最近**的顶点
+  （先把零件局部 JCS 点经 `obj.Placement` 转到全局——因 `obj.Shape` 顶点含 Placement——再比距离）。
+  Detach 下 vertex 不参与几何（JCS 显式给定），补全只为格式合法 + 语义贴近 GUI；solve / drive 零影响。
+  存量文档（`asm_demo` / `crank_slider` / `fc_heal_test`）已就地补全。补 1 条单测（117 → 118）。
+
 ## [2.2.1] - 2026-12-20
 
 ### Fixed

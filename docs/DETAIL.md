@@ -1,7 +1,7 @@
-# dsh-freecad-plugin 详情（v2.2.1）
+# dsh-freecad-plugin 详情（v2.2.2）
 
 DSH × FreeCAD 直连插件：让 AI agent 通过 33 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
-v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出（原 33 工具 → 30），并新增 fc_launch 启动诊断 / 拉起（→ 31）；v2.1.0 新增 fc_measure 测量 / 干涉检查（→ 32）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）；v2.2.0 新增原生装配 `fc_assembly`（→ 33，13 读 + 20 写）；v2.2.1 修复 `fc_assembly drive` 的 Revolute 角度回绕误判（195° 读回 −165° 不再算失败）。
+v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出（原 33 工具 → 30），并新增 fc_launch 启动诊断 / 拉起（→ 31）；v2.1.0 新增 fc_measure 测量 / 干涉检查（→ 32）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）；v2.2.0 新增原生装配 `fc_assembly`（→ 33，13 读 + 20 写）；v2.2.1 修复 `fc_assembly drive` 的 Revolute 角度回绕误判（195° 读回 −165° 不再算失败）；v2.2.2 修复 `fc_assembly` 关节引用只 1 子元素、重开文档刷 invalid-reference 警告（补全为 element+vertex）。
 
 ## 架构
 

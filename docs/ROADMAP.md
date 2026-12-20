@@ -53,11 +53,12 @@
 → **v2.1.1 daemon 看护误杀长任务修复（有在途请求时跳过探活）**。
 → **v2.2.0 原生装配 fc_assembly（显式 JCS 关节 / solve / drive / explode，33 工具）**。
 → **v2.2.1 修 fc_assembly drive 的 Revolute 角度回绕误判（按模 360 比较 achieved）**。
+→ **v2.2.2 修 fc_assembly 关节引用（补全 element+vertex，消除重开文档 invalid-reference 警告）**。
 
 **非目标**：不做 FreeCAD 全 API 的机械封装（按场景挑工具）；不做没有真实场景的 BIM / CAM 深水；
 不为「看起来全」堆工具。
 
-**当前状态**：**v2.2.1** · 33 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 制造文件（STEP + STL 两件套，默认回读校验）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。**v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**；v2.1.0 新增导出回读、`fc_health` 能力矩阵、`fc_measure` 测量/干涉、写工具 `dry_run` 预检。闭环：3D（GLB / STEP / STL / 3MF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；**原生装配 `fc_assembly`（v2.2.0：create / add_part / ground / add_joint 显式 JCS / solve / drive / release / suppress / delete / explode / resume）**；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）；v2.2.1 修 `fc_assembly drive` 的 Revolute 角度回绕误判。
+**当前状态**：**v2.2.2** · 33 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 制造文件（STEP + STL 两件套，默认回读校验）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。**v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**；v2.1.0 新增导出回读、`fc_health` 能力矩阵、`fc_measure` 测量/干涉、写工具 `dry_run` 预检。闭环：3D（GLB / STEP / STL / 3MF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；**原生装配 `fc_assembly`（v2.2.0：create / add_part / ground / add_joint 显式 JCS / solve / drive / release / suppress / delete / explode / resume）**；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）；v2.2.1 修 `fc_assembly drive` 的 Revolute 角度回绕误判。
 
 ---
 
@@ -90,6 +91,7 @@
 | v2.1.1 | 修复 daemon 看护误杀长任务：`pingDaemons()` 在有在途请求（`pending.size > 0`）时跳过探活，探活期间变 busy 也不退役；空闲超时退役语义不变；补 3 条单测（104 → 107）。同场景补强：`fc_measure` 加 `timeout` 参数（默认 300s / 上限 1800s），宿主 `T.measure=HOST_MAX`——45 对干涉实测 121s 不再被 90s 预算截断；单测 108 / host 15 | 32 |
 | v2.2.0 | **原生装配 `fc_assembly`**（第 33 个工具，写）：create / add_part（移入或 App::Link）/ ground / add_joint（9 种关节，显式 JCS：point + Z 轴 + 可选 x_axis，ref 默认 Face1）/ solve / status / drive（Revolute deg · Slider mm）/ release / suppress / delete / explode / resume；自动 heal 重开文档后损坏的关节 ViewObject.Proxy；驱动走「Fixed + 直接放到目标位形 + 小扰动重解」；新码 ASSEMBLY_FAILED / ASSEMBLY_SOLVE_FAILED / ASSEMBLY_DRIVE_FAILED；单测 116 / host 16 / 新 e2e-assembly | 33 |
 | v2.2.1 | 修 `fc_assembly drive` 的 Revolute 角度回绕误判：yaw 折到 (−180, 180]，drive 195° 读回 −165° 被误判 ASSEMBLY_DRIVE_FAILED → 新增 `_asm_err()` 按模 360 取最短差，`achieved` 报等价角；单测 116 → 117 | 33 |
+| v2.2.2 | 修 `fc_assembly` 关节引用只 1 子元素、重开文档刷 "invalid reference" 警告：`migrationScript4` 按 (element, vertex) 访问引用，`ref[1][1]` 越界 → 补全为两截，vertex 取离 JCS 点最近者（局部点先经 `obj.Placement` 转全局再比距）；单测 117 → 118 | 33 |
 
 **通道架构**（贯穿各版本）：
 
@@ -275,4 +277,4 @@ $base = "<本目录绝对路径>"
 
 ---
 
-*最后更新：2026-12-20 · v2.2.1 · 33 工具*
+*最后更新：2026-12-21 · v2.2.2 · 33 工具*

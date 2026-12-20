@@ -875,6 +875,27 @@ t('assembly: JointObject 索引 + Detach + 显式 JCS + 默认 Face1 + 类型白
     assert.ok(s.includes('j.Distance = float(value)') && s.includes('j.Angle = float(value)'));
     assert.ok(s.includes('obj.Shape.getElement(s)'));
 });
+t('assembly: 引用补全为 (element, vertex) 两截 —— 消除重开文档时的 invalid-reference 警告', () => {
+    const s = assemblyScript({ action: 'add_joint', jointName: 'J', jointType: 'Revolute', part1: 'A', part2: 'B' });
+    // 迁移脚本期望 ref[1][0] / ref[1][1] 两个子元素；只给 1 个会 IndexError
+    assert.ok(s.includes('def _asm_ref_pair(obj, subs, local_point, what):'));
+    assert.ok(s.includes('def _asm_nearest_vertex_name(obj, local_point):'));
+    // 局部 JCS 点 → 全局（obj.Shape 顶点含 Placement），否则最近顶点算错
+    assert.ok(s.includes('gp = obj.Placement.multVec(local_point)'));
+    assert.ok(s.includes('"Vertex" + str(i + 1)'));
+    // 分支：>=2 子元素取前两个；Vertex 元素 vtx=elt；face 元素补最近顶点
+    assert.ok(s.includes('if len(subs) >= 2:'));
+    assert.ok(s.includes('return [subs[0], subs[1]]'));
+    assert.ok(s.includes('if elt.startswith("Vertex"):'));
+    assert.ok(s.includes('return [elt, elt]'));
+    assert.ok(s.includes('vn = _asm_nearest_vertex_name(obj, local_point)'));
+    // add_joint 用 plc.Base（局部 JCS 点）驱动补全，且先算 plc 再算 subs
+    assert.ok(s.includes('_asm_ref_pair(p1, _asm_ref_list(ref1_spec, p1, "ref1"), plc1.Base, "ref1")'));
+    assert.ok(s.includes('_asm_ref_pair(p2, _asm_ref_list(ref2_spec, p2, "ref2"), plc2.Base, "ref2")'));
+    const iPc = s.indexOf('plc1 = _asm_jcs(');
+    const iSub = s.indexOf('subs1 = _asm_ref_pair(');
+    assert.ok(iPc > -1 && iSub > iPc, 'plc 必须先于 subs 计算（subs 依赖 plc.Base）');
+});
 t('assembly: drive 保存基态（动态属性）+ Fixed + 绕/沿 JCS 自身 Z 驱动 + 目标位形', () => {
     const s = assemblyScript({ action: 'drive', jointName: 'J1', value: 60 });
     for (const k of ['FCAsmBaseType', 'FCAsmDriveSide', 'FCAsmBasePlacement', 'FCAsmDriveValue',
