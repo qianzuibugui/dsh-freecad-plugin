@@ -11,6 +11,8 @@
 >
 > **v2.1.1 更新（2026-12-20）**：修复 daemon 看护误杀长任务——有在途请求时跳过 30s 探活；补 3 条单测（104 → 107）。
 > 同场景补强：`fc_measure` 加 `timeout` 参数（默认 300s / 上限 1800s）、宿主 `T.measure=HOST_MAX`——45 对干涉实测 121s 不再被 90s 预算截断；单测 108 / host 15。
+>
+> **v2.2.0 更新（2026-12-20）**：新增原生装配 `fc_assembly`（第 33 个工具，写）——create / add_part / ground / add_joint（9 种关节，显式 JCS）/ solve / status / drive / release / suppress / delete / explode / resume；自动 heal 重开后损坏的关节 ViewObject.Proxy；工具面 32 → 33（13 读 + 20 写）；单测 116 / host 17 / docs 13 / 新增 `tests/e2e-assembly.mjs`。
 
 ---
 
@@ -201,9 +203,9 @@
 | P4 Sketcher | ✅ 已完成（v0.14.0） |
 | P5 Spreadsheet | ✅ 已完成（v0.15.0） |
 | P6 PartDesign | ✅ 已完成（v0.16.0） |
-| P7 Assembly（可选） | 待开始 |
+| P7 Assembly（可选） | ✅ 已完成（v2.2.0：fc_assembly，9 种关节 + 驱动 + explode；Gears/Belt/RackPinion/Screw 用 fc_rt_do 兜底） |
 | P8 v1.0 | ✅ 已完成（v1.0.0；npm 已发布） |
 
 ---
 
-*最后更新：2026-12-20 · v2.1.1（daemon 看护误杀修复）· 历史计划依据 ROADMAP e74e0fd*
+*最后更新：2026-12-20 · v2.2.0（原生装配 fc_assembly）· 历史计划依据 ROADMAP e74e0fd*

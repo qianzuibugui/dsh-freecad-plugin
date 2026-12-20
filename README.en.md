@@ -40,6 +40,7 @@ Grouped by what you want to do, not by tool-name piles:
 | **Draw constrained sketches** (the foundation of parametric design) | `fc_sketch`: draw geometry + add constraints + solve; the receipt tells you DoF / fully-constrained / which constraints conflict |
 | **Build a parameter table; change one number to drive the whole model** | `fc_spreadsheet`: cells + alias + formulas; bind object properties to aliases |
 | **Solid modeling** (pad / pocket / fillet / chamfer / pattern) | `fc_partdesign`: Pad / Pocket / Fillet / Chamfer / Pattern; failures roll back the transaction automatically, leaving no garbage |
+| **Multi-part assembly / mechanism drive** (joint constraints + solve) | `fc_assembly`: create → add_part → ground → add_joint (explicit JCS) → solve / drive / release; 9 joint types incl. Fixed / Revolute / Slider |
 | **Run Python directly** (for things the dedicated tools don't cover) | `fc_rt_do` (sync) · `fc_rt_do_async` (heavy work goes background; the UI never blocks) |
 | **Edit a single object** | `fc_obj_create` / `fc_obj_edit` / `fc_obj_delete` (transaction rollback + validity check) |
 | **Check whether the model is usable** | `fc_audit` (BRep audit: solid-ok / shell / invalid) · `fc_audit_mesh` (mesh audit: watertight / self-intersection / non-manifold → PASS/FAIL) · `fc_mesh_repair` (fix it) |
@@ -87,20 +88,20 @@ fc_scene_info      # See what documents are open
 ```
 
 After that, just state your request. The AI uses the bundled `freecad-modeling` skill
-to know how these 32 tools work, in which order, and which pitfalls to avoid (see below).
+to know how these 33 tools work, in which order, and which pitfalls to avoid (see below).
 
 ---
 
-## How the AI learns these 32 tools
+## How the AI learns these 33 tools
 
 The plugin ships one skill: **`freecad-modeling`**. It does not stuff full manuals of all
-32 tools into the AI's context (that would blow it up); it uses **progressive disclosure**:
+33 tools into the AI's context (that would blow it up); it uses **progressive disclosure**:
 
 - **SKILL.md** (always resident): four iron rules + the full pipeline SOP (health check → task card →
   mm units → modeling → viewport check → audit → FEM → export) + a tool quick-reference.
-- **references/** (7 files, read only when the matching branch is reached):
+- **references/** (8 files, read only when the matching branch is reached):
   `sketch.md` (constrained-sketch recipes) · `spreadsheet.md` (parameter tables) ·
-  `partdesign.md` (feature trees) · `fem-simulation.md` (the full FEM recipe) ·
+  `partdesign.md` (feature trees) · `assembly.md` (native assembly) · `fem-simulation.md` (the full FEM recipe) ·
   `mesh-audit.md` (mesh audit and repair) ·
   `spatial-comments.md` (comment lifecycle) · `async-execution.md` (background-execution contract).
 
@@ -123,9 +124,9 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 
 | Layer | File | Verifies | Needs FreeCAD? |
 |---|---|---|---|
-| Pure functions | `tests/unit.mjs` | **108 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget | No, seconds |
-| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **15 + 12 assertions**: 32-tool registration contract / argument validation / timeout budgets; README / SKILL / locale / package / matrix consistent with the tool surface | No, seconds |
-| End-to-end | `tests/e2e.mjs` | **Full flow** against a real FreeCAD: modeling / audit / four-format export (with readback verification) / measurement / async / object CRUD / FEM / snapshot restore / comments / mesh / sketch / parameter table / feature tree / pattern+chamfer / **full flange-package acceptance (through the tool layer)** | Yes, 2–4 minutes |
+| Pure functions | `tests/unit.mjs` | **116 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) | No, seconds |
+| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **17 + 13 assertions**: 33-tool registration contract / argument validation / timeout budgets; README / SKILL / locale / package / matrix consistent with the tool surface | No, seconds |
+| End-to-end | `tests/e2e.mjs` | **Full flow** against a real FreeCAD: modeling / audit / four-format export (with readback verification) / measurement / async / object CRUD / FEM / snapshot restore / comments / mesh / sketch / parameter table / feature tree / pattern+chamfer / **full flange-package acceptance (through the tool layer)** / **assembly e2e (`tests/e2e-assembly.mjs`: create → ground → add_joint → drive → release → explode → resume)** | Yes, 2–4 minutes |
 | Behavior matrix | `tests/BEHAVIOR_MATRIX.md` | One table tracing "every tool → underlying method → which tests cover it"; **no uncovered tool allowed** | — |
 
 **A few engineering details:**
@@ -159,7 +160,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
   viewport / fem / parts / launch / export / access and every tool as `ok / degraded /
   unavailable / unknown`, with detail + fix when missing — explicit unsupported rather than
   failing halfway.
-- **dry_run preflight**: write actions of `fc_sketch` / `fc_spreadsheet` / `fc_partdesign` accept
+- **dry_run preflight**: write actions of `fc_sketch` / `fc_spreadsheet` / `fc_partdesign` / `fc_assembly` accept
   `dry_run=true`: they run and validate on a temporary document copy, leaving the original
   untouched; the receipt says `dry_run: true · 已回滚`.
 - **Measurement / interference checks**: `fc_measure` supports `distance` (objects or
@@ -170,7 +171,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 
 ---
 
-## Tool list (32 = 13 read + 19 write)
+## Tool list (33 = 13 read + 20 write)
 
 ### Diagnostics / read-only (13)
 
@@ -190,7 +191,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `fc_parts_list` | Parts-library .FCStd listing |
 | `fc_comment_list` | List spatial comments (resolved ones hidden by default) |
 
-### Execution / write (19)
+### Execution / write (20)
 
 | Tool | Description |
 |---|---|
@@ -207,6 +208,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `fc_sketch` | Sketcher constrained sketches: create / add (geometry + constraints) / set_datum / delete_constraint / status → solve code + DoF + fully-constrained check + area; `dry_run=true` preflights and rolls back |
 | `fc_spreadsheet` | Parameter tables: create / set (cells + alias + formulas) / status / bind (object property ← expression) / unbind; `dry_run=true` preflights and rolls back |
 | `fc_partdesign` | Feature tree: create_body / add_feature (pad / pocket / fillet / chamfer / pattern) / status; failures roll back the transaction; `dry_run=true` preflights and rolls back |
+| `fc_assembly` | Native assembly: create / add_part (move in or App::Link) / ground / add_joint (Fixed·Revolute·Cylindrical·Slider·Ball·Distance·Parallel·Perpendicular·Angle; explicit JCS: point + Z axis + optional x_axis) / solve / status / drive (Revolute deg · Slider mm) / release / suppress / delete / explode / resume → solve code + components + joints; auto-heals a broken joint ViewObject.Proxy after reopen; `dry_run=true` preflights and rolls back |
 
 ---
 

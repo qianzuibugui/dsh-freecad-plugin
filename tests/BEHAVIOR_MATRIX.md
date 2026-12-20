@@ -5,9 +5,9 @@
 | 层 | 文件 | 验证什么 | 需要 FreeCAD？ |
 |---|---|---|---|
 | 纯函数层 | `tests/unit.mjs` | 脚本生成的字符串正确性（pyLit / 格式分支 / 精度注入 / 标记行）+ skill frontmatter 解析 + 统一回执信封分类 + 生成脚本 `py_compile` 语法门 | 否 |
-| 工具面 / 文档一致性 | `tests/host.mjs` + `tests/docs.mjs` | `createToolSpecs` 的 32 个工具契约（名称 / 参数 / execute / 回执 / 超时预算）+ README / SKILL / locale / package / 矩阵与工具面一致 | 否 |
+| 工具面 / 文档一致性 | `tests/host.mjs` + `tests/docs.mjs` | `createToolSpecs` 的 33 个工具契约（名称 / 参数 / execute / 回执 / 超时预算）+ README / SKILL / locale / package / 矩阵与工具面一致 | 否 |
 | 通道 + 脚本层 | `tests/e2e.mjs` | RPC 通道 + 脚本在真实 FreeCAD 里的端到端行为（建模 / 体检 / 导出 / FEM / 快照…） | 是 |
-| 工具注册层 | `tests/host.mjs` + `install_bundle` → `applied` | 全部 32 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活；工具名 / 参数 / 回执契约由 host 测试断言 | 否 |
+| 工具注册层 | `tests/host.mjs` + `install_bundle` → `applied` | 全部 33 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活；工具名 / 参数 / 回执契约由 host 测试断言 | 否 |
 
 ## 跑法
 
@@ -64,8 +64,9 @@ $base = '<本目录绝对路径>'
 | `fc_spreadsheet` | execute_code（spreadsheetScript） | ✓ sheet_create / sheet_set / sheet_bind / sheet_status / sheet_change / sheet_unbind | create Params → set 3 cells+alias → bind ParamBox（alias 回退 + 显式表达式）→ status 3 条引用 → 改 width 20→50 → recompute → 体积 60000 → unbind |
 | `fc_partdesign` | execute_code（partDesignScript） | ✓ pd_create_body / pd_pad / pd_pocket / pd_fillet / pd_bad_pad / pd_rollback / pd_pattern_sketch / pd_pattern_pad / pd_pattern_pocket / pd_pattern / pd_pattern_props / pd_chamfer_sketch / pd_chamfer_pad / pd_chamfer / pd_extra_cleanup | create_body → rect 草图 → pad 6000 → pocket ThroughAll ≈5214.6 → fillet UseAllEdges（变小仍 valid）→ open-wire pad 失败 → 事务回滚无残留；pattern spacing=20/occurrences=3 体积 5748.67（只切 2 孔，x=70 副本落板外 no-op）且 Spacings=[20,20]；chamfer size=1 valid 且体积变小 |
 | （端到端）法兰盘验收 | 多工具组合（spreadsheet + sketch + partdesign + rt_do + audit + audit_mesh + export） | ✓ flange_build / flange_change / flange_audit / flange_mesh_audit / flange_step / flange_stl | 参数化建模 + 改参数重算体积断言 + solid-ok + 网格 PASS + STEP/STL 两件套 md5；v2.0.0 起走工具包装层 |
+| `fc_assembly` | execute_code（assemblyScript） | ✓ `tests/e2e-assembly.mjs`：A.create / add_part / add_link / ground / add_joint / drive90 / drive0 / release / suppress / explode / resume / dry_run / delete / status；B.build / create / add_part ×4 / ground / add_joint ×4 / solve / drive60（Crank yaw 60、Rod yaw −21.152、滑块销 x 186.9151 解析式）/ drive30 回位 / release | v2.2.0：显式 JCS（point + Z 轴 + x_axis）+ Detach + 9 种关节；drive = Fixed + 目标位形 + 小扰动重解 + achieved 校验（ASSEMBLY_DRIVE_FAILED）；重开后 ViewObject.Proxy 损坏自动 heal；新码 ASSEMBLY_FAILED / ASSEMBLY_SOLVE_FAILED / ASSEMBLY_DRIVE_FAILED |
 
-## unit.mjs 覆盖（108 断言）
+## unit.mjs 覆盖（116 断言）
 
 - **auditScript**：FC_AUDIT_JSON 标记 / 遍历文档对象 / 无实体体积 None / 忽略草图·基准·Origin 辅助对象 / isNull 容错
 - **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记 / **默认回读校验 + verify=false 跳过**
@@ -82,6 +83,7 @@ $base = '<本目录绝对路径>'
 - **sketchConstraintSpec**：args 原样透传；命名写法 Coincident {a,b} / Horizontal·Vertical {geo} / DistanceX·DistanceY {geo,pos,value} / Radius·Equal·PointOnObject → args；name 保留（renameConstraint 用）；缺 type / 不认识的写法 → 可读 Error
 - **spreadsheetScript**：FC_SPREADSHEET_JSON/ERR 标记 + 默认 action status；create / sheet 名透传；set cells JSON 透传（alias + 公式）；bind object/property/expression 透传 + alias 回退；unbind → clearExpression；回执字段（contents/value/alias/used_range/state/errors/expressions/ExpressionEngine）
 - **partDesignScript**：FC_PARTDESIGN_JSON/ERR 标记 + 默认 action status；create_body 的 body 名；add_feature 的 feature/profile/length/type/reversed/midplane/radius/size/angle/originals/spacing/occurrences/direction 透传；pattern 用 Mode=Spacing + Spacings=[spacing]*(occ-1)（相邻间距语义）；unique name 从 Pad001 开始不跳号；事务回滚（openTransaction/abortTransaction）；回执字段（valid/solids/volume/area/bbox/tip/group）
+- **assemblyScript（v2.2.0）**：FC_ASSEMBLY_JSON/ERR 标记 + 默认 action status；action/doc/assembly/joints/joint/type/part/point/axis/x_axis/ref/value 透传（JSON 经 json.loads）；JointObject 索引 + Detach + 显式 Placement1/2 + 默认 Face1 + 9 种类型白名单 + `Shape.getElement` 子元素校验；drive 保存基态（FCAsmBaseType / FCAsmDriveSide / FCAsmBasePlacement / FCAsmDriveValue 动态属性）+ Fixed + 绕/沿 JCS 自身 Z（sgn 按驱动侧）+ `G_other × driven_plc⁻¹` 目标位形 + 小扰动重解 + achieved；`_asm_heal` 重开后 ViewObject.Proxy 置 None；create/add_part(移入·App::Link)/ground/add_joint/solve/drive/release/suppress/delete/explode/resume 分支齐全；删除包事务；formatter（solve 码 / components / joints / 无 grounded 警告 / nudged / dry_run）；新码 ASSEMBLY_FAILED / ASSEMBLY_SOLVE_FAILED / ASSEMBLY_DRIVE_FAILED 的 classifyReceipt
 - **launch.js（fc_launch 支撑层）**：freecadExeCandidates config 覆盖排第一 / findFreeCADExe 命中 config 路径（source=config.freecadExe）/ formatLaunchReport 各分支（ready·not_running·launched_ready·exe_not_found·addon 不应答·端口没开）/ probePort 对监听端口 true·对关闭端口 false
 - **envelope.js（统一回执信封，v2.1.0）**：classifyReceipt 各码分类（OK / INVALID_ARGS / RPC_UNREACHABLE / RPC_FAILED / EXEC_FAILED / NO_RECEIPT / RECEIPT_PARSE_FAILED / TIMEOUT_STILL_RUNNING / RESTRICTED_MODE / TRANSACTION_BLOCKED / AUDIT_PASS·WARN·FAIL / MESH_PASS·FAIL / SKETCH_* / LAUNCH_* / NO_* 空状态 / COMMENT_FAILED / OBJECT_FAILED / EXPORT_FAILED / FEM_FAILED / SHAPE_INVALID / SPREADSHEET_FAILED）/ 分类结果都在 CODES 目录且 ok 一致 / applyEnvelope 不改 text·不改入参·保留 image·失败带 error / details 抠 task_id·solve·dof·mutation / 非回执值原样返回 / override 优先；guard 套信封（成功·失败·异常 TOOL_INTERNAL_ERROR）；renderOne 追加 `envelope: ok=… · code=…` 行
 - **dry_run**：sketch / spreadsheet / partdesign 注入 `dry_run=True` + 克隆回滚（`saveCopy` + `FreeCAD.open` + close + setActiveDocument）；默认 false

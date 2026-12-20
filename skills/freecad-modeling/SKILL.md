@@ -1,11 +1,11 @@
 ---
 name: freecad-modeling
-description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，32 个 fc_* 工具）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/3mf、做 FEM 仿真、给模型加空间注释时用。
+description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，33 个 fc_* 工具）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/3mf、做 FEM 仿真、给模型加空间注释时用。
 ---
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-用 32 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
+用 33 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（`Part.makeBox` 等）一律毫米，文档的单位显示设置不影响 API；用户说 cm 就 ×10。
@@ -32,7 +32,7 @@ description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，32 �
 
 ## 写前预检：dry_run
 
-`fc_sketch` / `fc_spreadsheet` / `fc_partdesign` 的写 action 可加 `dry_run=true`：在文档的临时副本上真实执行并校验，
+`fc_sketch` / `fc_spreadsheet` / `fc_partdesign` / `fc_assembly` 的写 action 可加 `dry_run=true`：在文档的临时副本上真实执行并校验，
 原文档不动；回执标 `dry_run: true · 已回滚（未写入文档）`。适合先试约束是否可解、公式 / 绑定是否有效、特征能否成功计算；
 确认预检通过后去掉 `dry_run` 再真正执行。
 
@@ -55,6 +55,7 @@ fc_rt_do: FreeCAD.newDocument("part_name")   # 返回体里是"实际"文档名�
 - **Part workbench（脚本直造，首选）**：`Part.makeBox/makeCylinder/makeSphere`、布尔 `fuse/cut/common`、
   `shape.makeFillet(r, edges)` / `makeChamfer`。快、稳、可复算。
 - **PartDesign（特征树）**：需要草图驱动、后续手工编辑特征时用。约束草图用 `fc_sketch`（画几何 + 加约束 + solve/DoF 全约束校验，见 `references/sketch.md`）；特征树结构化封装用 `fc_partdesign`（见 `references/partdesign.md`）。
+- **原生装配（Assembly）**：多零件用关节约束 + 求解 + 驱动 → `fc_assembly`（`create` → `add_part` → `ground` → `add_joint` → `solve` / `drive` / `release`）。显式 JCS（零件局部 point + Z 轴）+ Detach，不走 UI 拾取；细节与实测坑见 `references/assembly.md`。
 
 常用模板——带孔法兰：
 
@@ -191,6 +192,7 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 | `fc_sketch` | Sketcher 约束草图（create / add 几何·约束 / set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突索引 + 面积；`dry_run=true` 预检回滚） | 写 |
 | `fc_spreadsheet` | Spreadsheet 参数表（create / set cells+alias+公式 / status / bind 对象属性←表达式 / unbind → 每格值 + state + errors + 引用清单；`dry_run=true` 预检回滚） | 写 |
 | `fc_partdesign` | PartDesign 特征树（create_body / add_feature pad·pocket·fillet·chamfer·pattern / status → valid·solids·volume·area·bbox·tip·group；失败事务回滚无残留；`dry_run=true` 预检回滚） | 写 |
+| `fc_assembly` | 原生装配 Assembly（create / add_part / ground / add_joint 显式 JCS / solve / status / drive / release / suppress / delete / explode / resume → solve 返回码 + components + joints；自动 heal 重开后的关节 Proxy；`dry_run=true` 预检回滚） | 写 |
 
 ## 深水参考（随包 references/，按分支取读）
 
@@ -203,3 +205,4 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 - **Sketcher 约束草图**——画几何 + 加约束 + 全约束校验 → `references/sketch.md`：矩形 4 线 + 11 约束的完整配方、几何 / 约束写法、solve 码 / DoF / 冲突索引、set_datum 改值 + 面积断言、实测坑。
 - **Spreadsheet 参数表**——改一张表驱动整个模型 → `references/spreadsheet.md`：create/set/bind 配方、alias + 公式、表达式绑定对象属性、改单元格重算、errors / Invalid 排错、实测坑。
 - **PartDesign 特征树**——草图驱动的实体建模（Pad / Pocket / Fillet / Chamfer / Pattern）→ `references/partdesign.md`：Body + 草图 + 特征配方、Pocket 方向坑、Fillet/Chamfer 边引用、Pattern、事务回滚、实测坑。
+- **原生装配**——多零件关节约束 + 求解 + 驱动（曲柄滑块 / 四连杆 / 机构）→ `references/assembly.md`：create / add_part / ground / add_joint（显式 JCS）/ solve / drive / release / explode、solve 返回码、驱动符号约定、重开后 ViewObject.Proxy 损坏的 heal、实测坑。

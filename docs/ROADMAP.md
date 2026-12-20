@@ -28,7 +28,7 @@
 
 **让 AI 从一句需求出发，独立交付一个可制造、可复算的机械零件工程包。**
 
-判据不是「工具能跑」，而是**端到端交付包能过**（v1.0 验收场景：法兰盘；v2.1.0 工具面 32 个）：
+判据不是「工具能跑」，而是**端到端交付包能过**（v1.0 验收场景：法兰盘；v2.2.0 工具面 33 个）：
 
 1. **参数化建模**：Sketcher 约束草图 + PartDesign 特征（Pad / Pocket）或 Spreadsheet 参数表驱动；
    改一个参数 → 重算 → 体积 / bbox 断言一致（可复算）。
@@ -51,15 +51,16 @@
 **v1.0 端到端交付包验收 + npm 发布** → **v2.0.0 移除 TechDraw/DXF + 新增 fc_launch（31 工具）**。
 → **v2.1.0 导出回读校验 + 能力矩阵 + fc_measure + dry_run 预检（32 工具）**。
 → **v2.1.1 daemon 看护误杀长任务修复（有在途请求时跳过探活）**。
+→ **v2.2.0 原生装配 fc_assembly（显式 JCS 关节 / solve / drive / explode，33 工具）**。
 
 **非目标**：不做 FreeCAD 全 API 的机械封装（按场景挑工具）；不做没有真实场景的 BIM / CAM 深水；
 不为「看起来全」堆工具。
 
-**当前状态**：**v2.1.1** · 32 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 制造文件（STEP + STL 两件套，默认回读校验）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。**v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**；v2.1.0 新增导出回读、`fc_health` 能力矩阵、`fc_measure` 测量/干涉、写工具 `dry_run` 预检。闭环：3D（GLB / STEP / STL / 3MF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）。
+**当前状态**：**v2.2.0** · 33 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 制造文件（STEP + STL 两件套，默认回读校验）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。**v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**；v2.1.0 新增导出回读、`fc_health` 能力矩阵、`fc_measure` 测量/干涉、写工具 `dry_run` 预检。闭环：3D（GLB / STEP / STL / 3MF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；**原生装配 `fc_assembly`（v2.2.0：create / add_part / ground / add_joint 显式 JCS / solve / drive / release / suppress / delete / explode / resume）**；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）。
 
 ---
 
-## 二、已完成（v0.1.0 → v2.1.1）
+## 二、已完成（v0.1.0 → v2.2.0）
 
 逐版细节见 [`CHANGELOG.md`](../CHANGELOG.md)，这里只列能力里程碑：
 
@@ -86,6 +87,7 @@
 | v2.0.0 | **彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**（33 → 30 工具）+ **新增 fc_launch 启动诊断 / 拉起**（30 → 31）；补工具面注册测试 + 文档一致性测试 + 生成脚本 py_compile 门；restore/reload 数据安全；pattern spacing 修正；losslessSanitize 共享引用修复；超时预算对齐；sketch/spreadsheet 事务化；统一 capText；P2 清理 | 31 |
 | v2.1.0 | **导出回读校验**（STEP/STL/3MF/GLB 重开并比对）+ **fc_health 能力矩阵** + **fc_measure 测量/干涉** + 写工具 **dry_run 预检**（在临时文档副本执行，原文档不动）；工具面 31 → 32（13 读 + 19 写） | 32 |
 | v2.1.1 | 修复 daemon 看护误杀长任务：`pingDaemons()` 在有在途请求（`pending.size > 0`）时跳过探活，探活期间变 busy 也不退役；空闲超时退役语义不变；补 3 条单测（104 → 107）。同场景补强：`fc_measure` 加 `timeout` 参数（默认 300s / 上限 1800s），宿主 `T.measure=HOST_MAX`——45 对干涉实测 121s 不再被 90s 预算截断；单测 108 / host 15 | 32 |
+| v2.2.0 | **原生装配 `fc_assembly`**（第 33 个工具，写）：create / add_part（移入或 App::Link）/ ground / add_joint（9 种关节，显式 JCS：point + Z 轴 + 可选 x_axis，ref 默认 Face1）/ solve / status / drive（Revolute deg · Slider mm）/ release / suppress / delete / explode / resume；自动 heal 重开文档后损坏的关节 ViewObject.Proxy；驱动走「Fixed + 直接放到目标位形 + 小扰动重解」；新码 ASSEMBLY_FAILED / ASSEMBLY_SOLVE_FAILED / ASSEMBLY_DRIVE_FAILED；单测 116 / host 16 / 新 e2e-assembly | 33 |
 
 **通道架构**（贯穿各版本）：
 
@@ -97,10 +99,10 @@ DSH host（Node，index.js）
   → FreeCADMCP addon（FreeCAD 26.x 内，GUI 线程分发）
 ```
 
-**32 个工具**（按读 / 写）：
+**33 个工具**（按读 / 写）：
 
 - **只读（13）**：`fc_health` · `fc_launch` · `fc_scene_info` · `fc_rt_see` · `fc_audit` · `fc_audit_mesh` · `fc_measure` · `fc_obj_get` · `fc_selection` · `fc_task_status` · `fc_rt_job` · `fc_parts_list` · `fc_comment_list`
-- **写（19）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_mesh_repair` · `fc_sketch` · `fc_spreadsheet` · `fc_partdesign`
+- **写（20）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_mesh_repair` · `fc_sketch` · `fc_spreadsheet` · `fc_partdesign` · `fc_assembly`
 
 ---
 
@@ -235,10 +237,11 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 
 **四层验证**（任何断言失败 `exit 1`，绿灯 = 全链路绿）：
 
-- `tests/unit.mjs`——**纯函数层**（无需 FreeCAD，秒级）：`lib/scripts.js` 各脚本生成器的字符串正确性 + skill frontmatter 解析 + 出口消毒门 + 生成脚本 `python -m py_compile` 语法门 + 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护，108 断言。
-- `tests/host.mjs`——**工具面层**（无需 FreeCAD）：`createToolSpecs` 的 32 个工具注册契约、参数校验、超时预算，15 断言。
-- `tests/docs.mjs`——**文档一致性**（无需 FreeCAD）：README / SKILL / locale / package / 矩阵与工具面一致，12 断言。
+- `tests/unit.mjs`——**纯函数层**（无需 FreeCAD，秒级）：`lib/scripts.js` 各脚本生成器的字符串正确性 + skill frontmatter 解析 + 出口消毒门 + 生成脚本 `python -m py_compile` 语法门 + 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护 + fc_assembly（JCS / 驱动 / heal / 回执 / 新码），116 断言。
+- `tests/host.mjs`——**工具面层**（无需 FreeCAD）：`createToolSpecs` 的 33 个工具注册契约、参数校验、超时预算，17 断言。
+- `tests/docs.mjs`——**文档一致性**（无需 FreeCAD）：README / SKILL / locale / package / 矩阵与工具面一致，13 断言。
 - `tests/e2e.mjs`——**通道 + 脚本层**（需 FreeCAD + addon RPC，约 2–4 分钟含 FEM 求解）：建模 / 体检 / 四格式导出（含回读校验）/ 测量 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 / 注释 / 网格体检修复 / 草图 / 参数表 / 特征树（含 pattern 间距 / chamfer）/ 法兰盘整包验收（走工具层）的端到端行为。
+- `tests/e2e-assembly.mjs`——**装配层**（需 FreeCAD + addon RPC）：create → add_part → ground → add_joint（Revolute）→ solve → drive → release → suppress → explode → resume → delete，断言 solve 0、yaw、滑块销 x 解析值、回执码。
 
 **跑法**（本机无 node on PATH，用 DSH 捆绑 node）：
 
@@ -253,7 +256,7 @@ $base = "<本目录绝对路径>"
 
 也可以用 `npm test`（unit + host + docs，无需 FreeCAD）和 `npm run test:e2e`（端到端）；CI 见 `.github/workflows/ci.yml`。
 
-**加新工具的套路**（对齐现有 32 个）：
+**加新工具的套路**（对齐现有 33 个）：
 
 1. 脚本生成器进 `lib/scripts.js`（结果用 `FC_XXX_JSON` / `FC_XXX_ERR` 标记行回传）。
 2. 工具规格进 `lib/tool-specs.js`（`reg` + `output.render` + 超时表 `T`；`index.js` 负责 `defineTool` / `ctx.tools.register`）。
@@ -270,4 +273,4 @@ $base = "<本目录绝对路径>"
 
 ---
 
-*最后更新：2026-12-20 · v2.1.1 · 32 工具*
+*最后更新：2026-12-20 · v2.2.0 · 33 工具*

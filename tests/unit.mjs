@@ -15,7 +15,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { auditScript, exportScript, snapshotScript, restoreScript, reloadSafetyScript, femProbeScript, activate3DViewScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript, measureScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, reloadSafetyScript, femProbeScript, activate3DViewScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript, measureScript, assemblyScript } from '../lib/scripts.js';
 import { parseSkillFrontmatter } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute, capText } from '../lib/sanitize.js';
 import { findPython, pingDaemons, __test as rpcTest } from '../lib/rpc.js';
@@ -419,6 +419,11 @@ t('py_compile: 全部生成脚本语法通过', () => {
             }),
             partDesign: partDesignScript({ action: 'add_feature', feature: 'pad', profile: 'Sk', length: 10 }),
             measure: measureScript({ action: 'distance', a: 'Box.Face1', b: 'Box.Face2' }),
+            assembly: assemblyScript({
+                action: 'add_joint', jointName: 'J1', jointType: 'Revolute', part1: 'Base', part2: 'Crank',
+                point1: [10, 8, 4], point2: [0, 6, -4], ref1: 'Face6', ref2: 'Face1',
+            }),
+            assemblyDry: assemblyScript({ action: 'add_joint', jointName: 'J1', jointType: 'Fixed', part1: 'A', part2: 'B', dryRun: true }),
             sketchDry: sketchScript({ action: 'add', sketchName: 'Sk', dryRun: true }),
             spreadsheetDry: spreadsheetScript({ action: 'set', sheetName: 'Params', cells: [{ cell: 'A1', value: '1' }], dryRun: true }),
             partDesignDry: partDesignScript({ action: 'add_feature', feature: 'pad', profile: 'Sk', length: 10, dryRun: true }),
@@ -794,6 +799,7 @@ t('dry_run: 三个建模写工具都注入 dry_run + 克隆回滚', () => {
         ['sketch', sketchScript({ action: 'add', sketchName: 'Sk', dryRun: true }), 'fc_sketch_dry_'],
         ['spreadsheet', spreadsheetScript({ action: 'set', sheetName: 'S', cells: [{ cell: 'A1', value: '1' }], dryRun: true }), 'fc_spreadsheet_dry_'],
         ['partdesign', partDesignScript({ action: 'add_feature', feature: 'pad', profile: 'Sk', length: 1, dryRun: true }), 'fc_partdesign_dry_'],
+        ['assembly', assemblyScript({ action: 'add_joint', jointName: 'J', jointType: 'Fixed', part1: 'A', part2: 'B', dryRun: true }), 'fc_assembly_dry_'],
     ];
     for (const [name, s, marker] of cases) {
         assert.ok(s.includes('dry_run = True'), name);
@@ -835,6 +841,99 @@ t('measure: timeout 预算——默认 300s、显式放宽、上限 1800s、非�
     assert.equal(hi.rpcMs, 1815000);
     assert.ok(__internals.resolveMeasureTimeout(0).error.includes('timeout'));
     assert.ok(__internals.resolveMeasureTimeout('abc').error.includes('timeout'));
+});
+// ── scripts.js: assemblyScript（v2.2.0 原生装配）──
+t('assembly: FC_ASSEMBLY_JSON / ERR 标记 + 默认 action status', () => {
+    const s = assemblyScript({});
+    assert.ok(s.includes('FC_ASSEMBLY_JSON'));
+    assert.ok(s.includes('FC_ASSEMBLY_ERR'));
+    assert.ok(s.includes('action = "status"'));
+    assert.ok(s.includes('import JointObject'));
+});
+t('assembly: action / doc / assembly / joint / part 参数透传', () => {
+    const s = assemblyScript({
+        action: 'add_joint', docName: 'D', assemblyName: 'Asm', jointsName: 'JG',
+        jointName: 'J1', jointType: 'Revolute', part1: 'Base', part2: 'Crank',
+        point1: [10, 8, 4], point2: [0, 6, -4], axis1: [0, 0, 1], xaxis1: [1, 0, 0],
+        ref1: 'Face6', ref2: 'Face1', value: 30,
+    });
+    for (const k of ['docname = "D"', 'assembly_name = "Asm"', 'joints_name = "JG"', 'joint_name = "J1"',
+        'joint_type = "Revolute"', 'part1_name = "Base"', 'part2_name = "Crank"',
+        'point1_spec = json.loads("[10,8,4]")', 'point2_spec = json.loads("[0,6,-4]")',
+        'axis1_spec = json.loads("[0,0,1]")', 'xaxis1_spec = json.loads("[1,0,0]")',
+        'ref1_spec = json.loads("\\"Face6\\"")', 'ref2_spec = json.loads("\\"Face1\\"")', 'value = 30'])
+        assert.ok(s.includes(k), k);
+});
+t('assembly: JointObject 索引 + Detach + 显式 JCS + 默认 Face1 + 类型白名单', () => {
+    const s = assemblyScript({ action: 'add_joint', jointName: 'J', jointType: 'Fixed', part1: 'A', part2: 'B' });
+    assert.ok(s.includes('JointObject.Joint(j, JointObject.JointTypes.index(jt))'));
+    assert.ok(s.includes('j.Detach1 = True') && s.includes('j.Detach2 = True'));
+    assert.ok(s.includes('j.Placement1 = plc1') && s.includes('j.Placement2 = plc2'));
+    assert.ok(s.includes('j.Reference1 = (p1, subs1)') && s.includes('j.Reference2 = (p2, subs2)'));
+    assert.ok(s.includes('return ["Face1"]'));
+    assert.ok(s.includes('JOINT_TYPE_NAMES = ["Fixed", "Revolute", "Cylindrical", "Slider", "Ball", "Distance",'));
+    assert.ok(s.includes('j.Distance = float(value)') && s.includes('j.Angle = float(value)'));
+    assert.ok(s.includes('obj.Shape.getElement(s)'));
+});
+t('assembly: drive 保存基态（动态属性）+ Fixed + 绕/沿 JCS 自身 Z 驱动 + 目标位形', () => {
+    const s = assemblyScript({ action: 'drive', jointName: 'J1', value: 60 });
+    for (const k of ['FCAsmBaseType', 'FCAsmDriveSide', 'FCAsmBasePlacement', 'FCAsmDriveValue',
+        'j.JointType = "Fixed"', 'App.Rotation(App.Vector(0, 0, 1), sgn * v)',
+        'App.Placement(App.Vector(0, 0, sgn * v), App.Rotation())',
+        'moving.Placement = g_other.multiply(newplc.inverse())',
+        'j.addProperty(pt, pn, "FC Assembly", "fc_assembly drive state")',
+        'asm.isPartGrounded(j.Reference1[0])', '_asm_value'])
+        assert.ok(s.includes(k), k);
+});
+t('assembly: heal 重开后 ViewObject.Proxy 损坏 + 无 ground 提示 + solve 码', () => {
+    const s = assemblyScript({ action: 'solve' });
+    assert.ok(s.includes('redrawJointPlacements'));
+    assert.ok(s.includes('vo.Proxy = None'));
+    assert.ok(s.includes('"solve": int(asm.solve())'));
+});
+t('assembly: 各 action 分支齐全（create/add_part/ground/add_joint/solve/drive/release/suppress/delete/explode/resume）', () => {
+    const s = assemblyScript({});
+    for (const a of ['create', 'add_part', 'ground', 'add_joint', 'solve', 'drive', 'release', 'suppress', 'delete', 'explode', 'resume'])
+        assert.ok(s.includes('action == "' + a + '"'), a);
+    assert.ok(s.includes('asm.addObject(obj)'));
+    assert.ok(s.includes('asm.newObject("App::Link", nm)'));
+    assert.ok(s.includes('JointObject.GroundedJoint(g, obj)'));
+    assert.ok(s.includes('j.Suppressed = True'));
+    assert.ok(s.includes('doc.removeObject(nm)'));
+    assert.ok(s.includes('doc.openTransaction("fc_assembly:delete")'));
+    assert.ok(s.includes('fc_assembly_dry_'));
+});
+t('assembly: formatter —— solve 码 / 组件 / 关节 / 无 ground 警告 / dry_run', () => {
+    const ok = __internals.formatAssemblyInfo({
+        action: 'solve', doc: 'D', assembly: 'Asm', solve: 0,
+        components: [{ name: 'Base', type: 'Part::Box', grounded: true, pos: [0, 0, 0], yaw: 0, volume: 16000 },
+            { name: 'Crank', type: 'Part::Feature', grounded: false, connected: true, pos: [45.3, 38.1, 10], yaw: 30, volume: 7392.7 }],
+        joints: [{ name: 'J1', type: 'Revolute', suppressed: false, driven: false, ref1: 'Base.Face6', ref2: 'Crank.Face1' }],
+    });
+    assert.ok(ok.startsWith('✓ fc_assembly solve'));
+    assert.ok(ok.includes('solve: 0 · 成功'));
+    assert.ok(ok.includes('components (2)'));
+    assert.ok(ok.includes('Base · Part::Box [grounded]'));
+    assert.ok(ok.includes('yaw=30°'));
+    assert.ok(ok.includes('J1 · Revolute · Base.Face6 ↔ Crank.Face1'));
+    const bad = __internals.formatAssemblyInfo({ action: 'solve', doc: 'D', assembly: 'Asm', solve: -3, components: [{ name: 'B', type: 'Part::Box', grounded: false }] });
+    assert.ok(bad.startsWith('⚠ fc_assembly solve'));
+    assert.ok(bad.includes('约束冲突'));
+    assert.ok(bad.includes('没有 grounded 零件'));
+    const drive = __internals.formatAssemblyInfo({ action: 'drive', doc: 'D', assembly: 'Asm', solve: 0, joint: 'J1', base_type: 'Revolute', value: 60, achieved: 60, side: '2', nudged: true });
+    assert.ok(drive.includes('achieved=60'));
+    assert.ok(drive.includes('nudged'));
+    const mm = __internals.formatAssemblyInfo({ action: 'drive', doc: 'D', assembly: 'Asm', solve: 0, joint: 'J4', base_type: 'Slider', value: 10, achieved: 10, side: '1' });
+    assert.ok(mm.includes('value=10 mm'));
+    const dry = __internals.formatAssemblyInfo({ action: 'add_part', doc: 'D', assembly: 'Asm', part: 'Crank', source: 'Crank', linked: false, dry_run: true });
+    assert.ok(dry.includes('dry_run: true'));
+    assert.ok(dry.includes('part: Crank ← Crank'));
+});
+t('assembly: envelope 新码 ASSEMBLY_* + classifyReceipt', () => {
+    for (const c of ['ASSEMBLY_FAILED', 'ASSEMBLY_SOLVE_FAILED', 'ASSEMBLY_DRIVE_FAILED'])
+        assert.ok(isKnownCode(c), c);
+    assert.deepEqual(classifyReceipt('fc-assembly', '✗ 文档不存在: x'), { ok: false, code: 'ASSEMBLY_FAILED' });
+    assert.deepEqual(classifyReceipt('fc-assembly', '✗ 不认识的 action: x'), { ok: false, code: 'INVALID_ARGS' });
 });
 t('capabilities: 全绿矩阵 + 工具状态', () => {
     const m = buildCapabilityMatrix({

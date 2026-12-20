@@ -1,0 +1,246 @@
+/**
+ * 装配 e2e（v2.2.0）：真 FreeCAD + addon RPC，走 fc_assembly 工具层（createToolSpecs → execute）。
+ *
+ * 两段：
+ *   A) 两个方块 + Revolute 关节：create → add_part（移入 / App::Link）→ ground → add_joint →
+ *      drive 90 → drive 0 → release → suppress → explode → resume → dry_run → delete → status
+ *   B) 曲柄滑块（crank-slider）用 fc_assembly 从零装配：4 零件 + 4 关节（3 Revolute + 1 Slider，显式 JCS）→
+ *      solve 0 → drive J1 60 → Crank yaw 60° / Rod yaw −21.152° / 滑块销 x 186.9151（解析式）→ drive 30 回位 → release
+ *
+ * 跑法：node tests/e2e-assembly.mjs   （需要 FreeCAD 已启动 + addon RPC 9875）
+ * 任何断言失败 exit 1。
+ */
+import { rpcCall } from '../lib/rpc.js';
+import { createToolSpecs } from '../lib/tool-specs.js';
+
+const failures = [];
+const report = [];
+const say = (k, v) => {
+    report.push(k + ': ' + (typeof v === 'string' ? v : JSON.stringify(v)).slice(0, 300));
+    console.error('· ' + k);
+};
+const expect = (k, cond, detail) => {
+    if (!cond)
+        failures.push(k + (detail ? ': ' + String(detail).slice(0, 300) : ''));
+};
+
+const specs = createToolSpecs({ get: () => undefined }, {});
+const asmSpec = specs.find((s) => s.spec.name === 'fc_assembly');
+if (!asmSpec) {
+    console.log('E2E_ASSEMBLY_FAIL: fc_assembly 未注册');
+    process.exit(1);
+}
+const asm = asmSpec.spec;
+const resOf = (r) => (r && r.result && typeof r.result === 'object' ? r.result : {});
+const call = async (args) => {
+    const r = await asm.execute(args, {});
+    say(args.action + (args.joint ? ':' + args.joint : '') + (args.value !== undefined ? '=' + args.value : ''),
+        { ok: r.ok, code: r.code, solve: resOf(r).solve, achieved: resOf(r).achieved });
+    return r;
+};
+
+const ping = await rpcCall('ping', [], { timeoutMs: 8000 });
+if (!ping.ok) {
+    console.log('E2E_ASSEMBLY_FAIL: ping 失败 — ' + String(ping.error));
+    process.exit(1);
+}
+
+const cleanupPy =
+    'import FreeCAD as App\n' +
+    'for n in list(App.listDocuments()):\n' +
+    '    if n.startswith("fc_assembly_e2e"):\n' +
+    '        App.closeDocument(n)\n' +
+    'print("cleaned")';
+const clean0 = await rpcCall('execute_code', [cleanupPy, null, false], { timeoutMs: 30000 });
+say('cleanup', clean0.ok ? 'ok' : String(clean0.error));
+
+// ─────────────────────────── A) 两个方块 + Revolute ───────────────────────────
+const crA = await rpcCall('create_document', ['fc_assembly_e2e'], { timeoutMs: 20000 });
+const docA = String(resOf(crA).document_name);
+if (!docA) {
+    console.log('E2E_ASSEMBLY_FAIL: create_document A 失败 ' + JSON.stringify(crA).slice(0, 300));
+    process.exit(1);
+}
+const buildA = [
+    'import FreeCAD as App',
+    'doc = App.getDocument(' + JSON.stringify(docA) + ')',
+    'b1 = doc.addObject("Part::Box", "Box1"); b1.Length = 40; b1.Width = 40; b1.Height = 10',
+    'b2 = doc.addObject("Part::Box", "Box2"); b2.Length = 20; b2.Width = 10; b2.Height = 10; b2.Placement.Base = App.Vector(10, 15, 0)',
+    'doc.recompute()',
+    'print("BOXES_READY")',
+].join('\n');
+const buildAr = await rpcCall('execute_code', [buildA, null, false], { timeoutMs: 60000 });
+expect('A.build', buildAr.ok, JSON.stringify(buildAr).slice(0, 200));
+
+let r = await call({ action: 'create', doc_name: docA, assembly: 'Asm' });
+expect('A.create', r.ok === true && resOf(r).created === true && resOf(r).joint_group === 'Joints', JSON.stringify(resOf(r)).slice(0, 200));
+
+r = await call({ action: 'add_part', doc_name: docA, source: 'Box1' });
+expect('A.add_part', r.ok === true && resOf(r).part === 'Box1' && resOf(r).linked === false);
+
+r = await call({ action: 'add_part', doc_name: docA, source: 'Box2' });
+expect('A.add_part2', r.ok === true && Array.isArray(resOf(r).components) && resOf(r).components.length === 2);
+
+r = await call({ action: 'add_part', doc_name: docA, source: 'Box1', link: true, part: 'Link1' });
+expect('A.add_link', r.ok === true && resOf(r).linked === true &&
+    (resOf(r).components || []).some((c) => c.name === 'Link1' && c.type === 'App::Link'));
+
+r = await call({ action: 'ground', doc_name: docA, part1: 'Box1' });
+expect('A.ground', r.ok === true && resOf(r).grounded_part === 'Box1' &&
+    (resOf(r).components || []).some((c) => c.name === 'Box1' && c.grounded === true));
+
+r = await call({
+    action: 'add_joint', doc_name: docA, joint: 'J1', type: 'Revolute',
+    part1: 'Box1', part2: 'Box2', point1: [20, 20, 5], point2: [10, 5, 5],
+});
+expect('A.add_joint', r.ok === true && resOf(r).solve === 0 && resOf(r).joint === 'J1', String(r.text).slice(0, 300));
+
+r = await call({ action: 'drive', doc_name: docA, joint: 'J1', value: 90 });
+let b2 = (resOf(r).components || []).find((c) => c.name === 'Box2') || {};
+expect('A.drive90', r.ok === true && resOf(r).solve === 0 && Math.abs(Number(resOf(r).achieved) - 90) < 1e-3, String(r.text).slice(0, 300));
+expect('A.drive90.yaw', Math.abs(Number(b2.yaw) - 90) < 1e-3, JSON.stringify(b2));
+expect('A.drive90.pos', Math.abs(Number(b2.pos && b2.pos[0]) - 25) < 1e-2 && Math.abs(Number(b2.pos && b2.pos[1]) - 10) < 1e-2,
+    JSON.stringify(b2.pos));
+
+r = await call({ action: 'drive', doc_name: docA, joint: 'J1', value: 0 });
+expect('A.drive0', r.ok === true && Math.abs(Number(resOf(r).achieved)) < 1e-3, String(r.text).slice(0, 300));
+
+r = await call({ action: 'release', doc_name: docA, joint: 'J1' });
+let j1 = (resOf(r).joints || []).find((j) => j.name === 'J1') || {};
+expect('A.release', r.ok === true && resOf(r).solve === 0 && j1.type === 'Revolute' && j1.driven === false, JSON.stringify(j1));
+
+r = await call({ action: 'suppress', doc_name: docA, joint: 'J1', suppressed: true });
+j1 = (resOf(r).joints || []).find((j) => j.name === 'J1') || {};
+expect('A.suppress', r.ok === true && j1.suppressed === true, JSON.stringify(j1));
+
+r = await call({ action: 'explode', doc_name: docA, moves: [{ part: 'Box2', offset: [0, 30, 0] }] });
+b2 = (resOf(r).components || []).find((c) => c.name === 'Box2') || {};
+expect('A.explode', r.ok === true && (resOf(r).joints || []).every((j) => j.suppressed === true) &&
+    Math.abs(Number(b2.pos && b2.pos[1]) - 45) < 1e-2, JSON.stringify(b2.pos));
+
+r = await call({ action: 'resume', doc_name: docA });
+expect('A.resume', r.ok === true && resOf(r).solve === 0, String(r.text).slice(0, 200));
+
+r = await call({ action: 'add_joint', doc_name: docA, joint: 'JDry', type: 'Fixed', part1: 'Box1', part2: 'Box2', dry_run: true });
+expect('A.dry_run', r.ok === true && resOf(r).dry_run === true && resOf(r).reverted === true, JSON.stringify(resOf(r)).slice(0, 200));
+r = await call({ action: 'status', doc_name: docA });
+expect('A.dry_run.no_residual', r.ok === true && !(resOf(r).joints || []).some((j) => j.name === 'JDry'));
+
+r = await call({ action: 'delete', doc_name: docA, joint: 'J1' });
+expect('A.delete', r.ok === true && resOf(r).deleted === 'J1' && (resOf(r).joints || []).length === 0, JSON.stringify(resOf(r).joints));
+
+r = await call({ action: 'status', doc_name: docA });
+expect('A.status', r.ok === true && Array.isArray(resOf(r).components) && resOf(r).components.length === 3);
+
+// ─────────────────────────── B) 曲柄滑块（fc_assembly 从零装配）───────────────────────────
+const crB = await rpcCall('create_document', ['fc_assembly_e2e_crank'], { timeoutMs: 20000 });
+const docB = String(resOf(crB).document_name);
+if (!docB) {
+    console.log('E2E_ASSEMBLY_FAIL: create_document B 失败 ' + JSON.stringify(crB).slice(0, 300));
+    process.exit(1);
+}
+const buildB = [
+    'import FreeCAD as App, Part, math',
+    'doc = App.getDocument(' + JSON.stringify(docB) + ')',
+    'def _stadium(x1, y1, x2, y2, r, t, hole_r):',
+    '    box = Part.makeBox(x2 - x1, 2.0 * r, t, App.Vector(x1, y1 - r, 0))',
+    '    c1 = Part.makeCylinder(r, t, App.Vector(x1, y1, 0))',
+    '    c2 = Part.makeCylinder(r, t, App.Vector(x2, y2, 0))',
+    '    solid = box.fuse(c1).fuse(c2).removeSplitter()',
+    '    h1 = Part.makeCylinder(hole_r, t + 2.0, App.Vector(x1, y1, -1))',
+    '    h2 = Part.makeCylinder(hole_r, t + 2.0, App.Vector(x2, y2, -1))',
+    '    return solid.cut(h1).cut(h2).removeSplitter()',
+    'base = doc.addObject("Part::Box", "Base"); base.Length = 260; base.Width = 100; base.Height = 10',
+    'crank = doc.addObject("Part::Feature", "Crank"); crank.Shape = _stadium(10, 8, 60, 8, 8, 8, 3.5)',
+    'rod = doc.addObject("Part::Feature", "Rod"); rod.Shape = _stadium(0, 6, 120, 6, 6, 8, 3.5)',
+    'sl = doc.addObject("Part::Feature", "Slider")',
+    'sbox = Part.makeBox(40, 30, 8)',
+    'shole = Part.makeCylinder(3.5, 10, App.Vector(20, 15, -1))',
+    'sl.Shape = sbox.cut(shole).removeSplitter()',
+    'PIVOT = App.Vector(50, 50, 14); A = App.Vector(10, 8, 4); B = App.Vector(60, 8, 4)',
+    'C = App.Vector(0, 6, 4); D = App.Vector(120, 6, 4); E = App.Vector(20, 15, 4)',
+    'rth = App.Rotation(App.Vector(0, 0, 1), 30.0)',
+    'crank.Placement = App.Placement(PIVOT - rth.multVec(A), rth)',
+    'p1 = crank.Placement.multVec(B)',
+    'dy = p1.y - 50.0',
+    'dx = math.sqrt(max(0.0, 120.0 ** 2 - dy ** 2))',
+    'phi = math.degrees(math.atan2(-dy, dx))',
+    'rph = App.Rotation(App.Vector(0, 0, 1), phi)',
+    'rod.Placement = App.Placement(p1 - rph.multVec(C) + App.Vector(0, 0, 8), rph)',
+    'p2 = rod.Placement.multVec(D)',
+    'sl.Placement = App.Placement(App.Vector(p2.x - 20.0, p2.y - 15.0, 10.0), App.Rotation())',
+    'doc.recompute()',
+    'print("CRANK_READY", round(p2.x, 6), round(p2.y, 6))',
+].join('\n');
+const buildBr = await rpcCall('execute_code', [buildB, null, false], { timeoutMs: 90000 });
+expect('B.build', buildBr.ok, JSON.stringify(buildBr).slice(0, 300));
+say('B.build', String((buildBr.result && buildBr.result.output) || '').slice(0, 200));
+
+r = await call({ action: 'create', doc_name: docB, assembly: 'Assembly' });
+expect('B.create', r.ok === true && resOf(r).created === true);
+for (const p of ['Base', 'Crank', 'Rod', 'Slider']) {
+    r = await call({ action: 'add_part', doc_name: docB, source: p });
+    expect('B.add_part.' + p, r.ok === true, String(r.text).slice(0, 200));
+}
+r = await call({ action: 'ground', doc_name: docB, part1: 'Base' });
+expect('B.ground', r.ok === true && resOf(r).grounded_part === 'Base');
+
+const pinX30 = 50 + 50 * Math.cos(Math.PI / 6) + Math.sqrt(120 * 120 - Math.pow(50 * Math.sin(Math.PI / 6), 2));
+const jointDefs = [
+    { joint: 'J1_BaseCrank', type: 'Revolute', part1: 'Base', part2: 'Crank', point1: [50, 50, 14], point2: [10, 8, 4] },
+    { joint: 'J2_CrankRod', type: 'Revolute', part1: 'Crank', part2: 'Rod', point1: [60, 8, 4], point2: [0, 6, -4] },
+    { joint: 'J3_RodSlider', type: 'Revolute', part1: 'Rod', part2: 'Slider', point1: [120, 6, -4], point2: [20, 15, 4] },
+    { joint: 'J4_SliderBase', type: 'Slider', part1: 'Slider', part2: 'Base', point1: [20, 15, 4], point2: [pinX30, 50, 14], axis1: [1, 0, 0], axis2: [1, 0, 0] },
+];
+for (const jd of jointDefs) {
+    r = await call(Object.assign({ action: 'add_joint', doc_name: docB }, jd));
+    expect('B.add_joint.' + jd.joint, r.ok === true && resOf(r).solve === 0, String(r.text).slice(0, 300));
+}
+
+r = await call({ action: 'solve', doc_name: docB });
+let comps = resOf(r).components || [];
+let crank = comps.find((c) => c.name === 'Crank') || {};
+let rod = comps.find((c) => c.name === 'Rod') || {};
+let slider = comps.find((c) => c.name === 'Slider') || {};
+expect('B.solve', r.ok === true && resOf(r).solve === 0, String(r.text).slice(0, 200));
+expect('B.solve.crank', Math.abs(Number(crank.yaw) - 30) < 1e-3, JSON.stringify(crank));
+expect('B.solve.rod', Math.abs(Number(rod.yaw) + 12.0247) < 1e-2, JSON.stringify(rod));
+expect('B.solve.slider', Math.abs(Number(slider.pos && slider.pos[0]) - (pinX30 - 20)) < 1e-2, JSON.stringify(slider.pos));
+
+r = await call({ action: 'drive', doc_name: docB, joint: 'J1_BaseCrank', value: 60 });
+comps = resOf(r).components || [];
+crank = comps.find((c) => c.name === 'Crank') || {};
+rod = comps.find((c) => c.name === 'Rod') || {};
+slider = comps.find((c) => c.name === 'Slider') || {};
+expect('B.drive60', r.ok === true && resOf(r).solve === 0 && Math.abs(Number(resOf(r).achieved) - 60) < 1e-3, String(r.text).slice(0, 300));
+expect('B.drive60.crank', Math.abs(Number(crank.yaw) - 60) < 1e-3, JSON.stringify(crank));
+expect('B.drive60.rod', Math.abs(Number(rod.yaw) + 21.152) < 1e-2, JSON.stringify(rod));
+expect('B.drive60.slider', Math.abs(Number(slider.pos && slider.pos[0]) - 166.9151) < 1e-2, JSON.stringify(slider.pos));
+const pinX60 = 50 + 50 * Math.cos(Math.PI / 3) + Math.sqrt(120 * 120 - Math.pow(50 * Math.sin(Math.PI / 3), 2));
+expect('B.drive60.analytic', Math.abs(Number(slider.pos && slider.pos[0]) + 20 - pinX60) < 1e-2, 'pin=' + (Number(slider.pos && slider.pos[0]) + 20) + ' expect=' + pinX60);
+
+r = await call({ action: 'drive', doc_name: docB, joint: 'J1_BaseCrank', value: 30 });
+slider = (resOf(r).components || []).find((c) => c.name === 'Slider') || {};
+expect('B.drive30.back', r.ok === true && Math.abs(Number(resOf(r).achieved) - 30) < 1e-3 &&
+    Math.abs(Number(slider.pos && slider.pos[0]) - (pinX30 - 20)) < 1e-2, String(r.text).slice(0, 200));
+
+r = await call({ action: 'release', doc_name: docB, joint: 'J1_BaseCrank' });
+j1 = (resOf(r).joints || []).find((j) => j.name === 'J1_BaseCrank') || {};
+expect('B.release', r.ok === true && resOf(r).solve === 0 && j1.type === 'Revolute' && j1.driven === false, JSON.stringify(j1));
+
+r = await call({ action: 'status', doc_name: docB });
+expect('B.status', r.ok === true && (resOf(r).joints || []).length === 4 && (resOf(r).components || []).length === 4);
+
+// 收尾：关掉本测试的两个文档
+const cleanEnd = await rpcCall('execute_code', [cleanupPy, null, false], { timeoutMs: 30000 });
+say('cleanup_end', cleanEnd.ok ? 'ok' : String(cleanEnd.error));
+
+console.log(report.join('\n'));
+if (failures.length) {
+    console.log('E2E_ASSEMBLY_FAIL（' + String(failures.length) + ' 条断言失败）');
+    for (const f of failures)
+        console.log('  ✗ ' + f);
+    process.exit(1);
+}
+console.log('E2E_ASSEMBLY_DONE');
+process.exit(0);

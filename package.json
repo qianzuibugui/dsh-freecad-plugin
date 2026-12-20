@@ -1,13 +1,13 @@
 {
   "name": "dsh-freecad-plugin",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "private": false,
   "license": "BSD-3-Clause",
   "author": "wine <wine@live.cn>",
   "repository": { "type": "git", "url": "https://github.com/qianzuibugui/dsh-freecad-plugin.git" },
   "homepage": "https://github.com/qianzuibugui/dsh-freecad-plugin#readme",
   "engines": { "node": ">=24.9.0", "dsh": "^0.3.0-rc.3" },
-  "description": "DSH × FreeCAD 直连插件（v2.1.1）：32 个工具让 AI 直接驱动 FreeCAD——健康检查（含能力矩阵）、启动诊断与拉起（fc_launch）、场景信息、GUI 线程 Python 执行、视口截图、几何体检、GLB/STEP/STL/3mf 导出（默认回读校验，STL 精度可调）、测量与干涉检查（fc_measure：距离/角度/直径/干涉）、后台异步执行与任务轮询、结构化对象操作（建/改/查/删）、选择读取、同步任务状态、文档快照与回滚、CalculiX FEM 求解、零件库浏览/插入、文档重载、空间注释（建/列/改/删/确认解决）、网格体检（fc_audit_mesh：watertight/非流形/自交）+ 网格修复（fc_mesh_repair：补洞/去重/法线）、Sketcher 约束草图（fc_sketch：画几何 + 加约束 + solve/DoF/FullyConstrained 全约束校验 + 改约束值 + 面积断言）、Spreadsheet 参数表（fc_spreadsheet：cells + 公式 + alias → 对象属性表达式绑定 + 改单元格重算）、PartDesign 特征树（fc_partdesign：Pad / Pocket / Fillet / Chamfer / Pattern 结构化封装 + 事务回滚）；写工具支持 dry_run 预检回滚。通道：Node → 持久 Python daemon（xmlrpc.client stdlib，失败回退一次性 spawn）→ FreeCADMCP addon XML-RPC（127.0.0.1:9875）。需要 FreeCAD 已启动且 FreeCADMCP addon 已配置 auto_start_rpc（没启动时 fc_launch 可诊断并显式拉起 GUI）。随包 freecad-modeling skill。",
+  "description": "DSH × FreeCAD 直连插件（v2.2.0）：33 个工具让 AI 直接驱动 FreeCAD——健康检查（含能力矩阵）、启动诊断与拉起（fc_launch）、场景信息、GUI 线程 Python 执行、视口截图、几何体检、GLB/STEP/STL/3mf 导出（默认回读校验，STL 精度可调）、测量与干涉检查（fc_measure：距离/角度/直径/干涉）、后台异步执行与任务轮询、结构化对象操作（建/改/查/删）、选择读取、同步任务状态、文档快照与回滚、CalculiX FEM 求解、零件库浏览/插入、文档重载、空间注释（建/列/改/删/确认解决）、网格体检（fc_audit_mesh：watertight/非流形/自交）+ 网格修复（fc_mesh_repair：补洞/去重/法线）、Sketcher 约束草图（fc_sketch：画几何 + 加约束 + solve/DoF/FullyConstrained 全约束校验 + 改约束值 + 面积断言）、Spreadsheet 参数表（fc_spreadsheet：cells + 公式 + alias → 对象属性表达式绑定 + 改单元格重算）、PartDesign 特征树（fc_partdesign：Pad / Pocket / Fillet / Chamfer / Pattern 结构化封装 + 事务回滚）、原生装配（fc_assembly：create / add_part / ground / add_joint / solve / status / drive / release / suppress / delete / explode / resume，显式 JCS + Ondsel 求解器）；写工具支持 dry_run 预检回滚。通道：Node → 持久 Python daemon（xmlrpc.client stdlib，失败回退一次性 spawn）→ FreeCADMCP addon XML-RPC（127.0.0.1:9875）。需要 FreeCAD 已启动且 FreeCADMCP addon 已配置 auto_start_rpc（没启动时 fc_launch 可诊断并显式拉起 GUI）。随包 freecad-modeling skill。",
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -34,7 +34,8 @@
   "scripts": {
     "test": "node tests/unit.mjs && node tests/host.mjs && node tests/docs.mjs",
     "test:e2e": "node tests/e2e.mjs",
-    "test:all": "node tests/unit.mjs && node tests/host.mjs && node tests/docs.mjs && node tests/e2e.mjs"
+    "test:e2e:assembly": "node tests/e2e-assembly.mjs",
+    "test:all": "node tests/unit.mjs && node tests/host.mjs && node tests/docs.mjs && node tests/e2e.mjs && node tests/e2e-assembly.mjs"
   },
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
   "peerDependencies": {

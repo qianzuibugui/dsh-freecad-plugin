@@ -39,6 +39,7 @@ AI 依次调用：
 | **画约束草图**（参数化设计的地基） | `fc_sketch`：画几何 + 加约束 + 解算，回执告诉你 DoF / 是否全约束 / 哪几条约束冲突 |
 | **建参数表，改一个数驱动整个模型** | `fc_spreadsheet`：cells + alias + 公式，把对象属性绑到表里的别名 |
 | **实体建模**（拉伸 / 挖孔 / 圆角 / 倒角 / 阵列） | `fc_partdesign`：Pad / Pocket / Fillet / Chamfer / Pattern，失败自动事务回滚不留垃圾 |
+| **多零件装配 / 机构驱动**（关节约束 + 求解） | `fc_assembly`：create → add_part → ground → add_joint（显式 JCS）→ solve / drive / release；支持 Fixed / Revolute / Slider 等 9 种关节 |
 | **直接跑 Python**（专用工具覆盖不到的） | `fc_rt_do`（同步）· `fc_rt_do_async`（重活走后台，界面不卡） |
 | **改单个对象** | `fc_obj_create` / `fc_obj_edit` / `fc_obj_delete`（带事务回滚 + 有效性校验） |
 | **检查模型能不能用** | `fc_audit`（BRep 体检：solid-ok / shell / invalid）· `fc_audit_mesh`（网格体检：水密 / 自交 / 非 manifold → PASS/FAIL）· `fc_mesh_repair`（修） |
@@ -80,20 +81,20 @@ fc_health          # 先自检：RPC 通不通、addon 在不在、Python 找没
 fc_scene_info      # 看现在开着什么文档
 ```
 
-之后直接说需求就行。AI 会靠随包的 `freecad-modeling` skill 知道这 32 个工具怎么用、
+之后直接说需求就行。AI 会靠随包的 `freecad-modeling` skill 知道这 33 个工具怎么用、
 按什么顺序用、哪里有哪些坑（见下节）。
 
 ---
 
-## AI 是怎么学会用这 32 个工具的
+## AI 是怎么学会用这 33 个工具的
 
-插件随包一个 skill：**`freecad-modeling`**。它不是把 32 个工具的说明书全塞给 AI
+插件随包一个 skill：**`freecad-modeling`**。它不是把 33 个工具的说明书全塞给 AI
 （那样上下文会爆），而是**渐进披露**：
 
 - **SKILL.md**（常驻）：四条铁律 + 完整流水线 SOP（健康检查 → 任务卡 → mm 单位 →
   建模 → 视口核对 → 体检 → FEM → 导出）+ 工具速查表。
-- **references/**（7 份，走到对应分支才读）：
-`sketch.md`（约束草图配方）· `spreadsheet.md`（参数表）· `partdesign.md`（特征树）·
+- **references/**（8 份，走到对应分支才读）：
+`sketch.md`（约束草图配方）· `spreadsheet.md`（参数表）· `partdesign.md`（特征树）· `assembly.md`（原生装配）·
 `fem-simulation.md`（FEM 完整配方）·
   `mesh-audit.md`（网格体检修复）· `spatial-comments.md`（注释生命周期）·
   `async-execution.md`（后台执行契约）。
@@ -116,9 +117,9 @@ fc_scene_info      # 看现在开着什么文档
 
 | 层 | 文件 | 验证什么 | 要开 FreeCAD？ |
 |---|---|---|---|
-| 纯函数 | `tests/unit.mjs` | **108 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 | 否，秒级 |
-| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **15 + 12 条断言**：32 个工具注册契约 / 参数校验 / 超时预算；README / SKILL / locale / package / 矩阵与工具面一致 | 否，秒级 |
-| 端到端 | `tests/e2e.mjs` | **全流程**真连 FreeCAD 跑：建模 / 体检 / 四格式导出（含回读校验）/ 测量 / 异步 / 对象 CRUD / FEM / 快照恢复 / 注释 / 网格 / 草图 / 参数表 / 特征树 / pattern+chamfer / **法兰盘整包验收（走工具层）** | 是，2–4 分钟 |
+| 纯函数 | `tests/unit.mjs` | **116 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码） | 否，秒级 |
+| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **17 + 13 条断言**：33 个工具注册契约 / 参数校验 / 超时预算；README / SKILL / locale / package / 矩阵与工具面一致 | 否，秒级 |
+| 端到端 | `tests/e2e.mjs` | **全流程**真连 FreeCAD 跑：建模 / 体检 / 四格式导出（含回读校验）/ 测量 / 异步 / 对象 CRUD / FEM / 快照恢复 / 注释 / 网格 / 草图 / 参数表 / 特征树 / pattern+chamfer / **法兰盘整包验收（走工具层）** / **装配 e2e（`tests/e2e-assembly.mjs`：create → ground → add_joint → drive → release → explode → resume）** | 是，2–4 分钟 |
 | 行为矩阵 | `tests/BEHAVIOR_MATRIX.md` | 一张表追溯「每个工具 → 底层方法 → 哪些测试覆盖」，**不允许有没覆盖的工具** | — |
 
 **几个工程上的讲究：**
@@ -144,7 +145,7 @@ fc_scene_info      # 看现在开着什么文档
 - **能力矩阵**：`fc_health` 不只报 RPC 通不通，还按 `ok / degraded / unavailable / unknown` 报
   rpc / gui_dispatch / sync_exec / async_jobs / viewport / fem / parts / launch / export / access 和每个工具的状态；
   缺失时给 detail + fix，显式说明不支持，而不是跑到一半才失败。
-- **dry_run 预检**：`fc_sketch` / `fc_spreadsheet` / `fc_partdesign` 的写 action 可传 `dry_run=true`：
+- **dry_run 预检**：`fc_sketch` / `fc_spreadsheet` / `fc_partdesign` / `fc_assembly` 的写 action 可传 `dry_run=true`：
   在文档的临时副本上真实执行并校验，原文档不动；回执标 `dry_run: true · 已回滚`。
 - **测量 / 干涉检查**：`fc_measure` 支持 `distance`（对象或 Face/Edge/Vertex 最短距离）、`angle`（边/面夹角）、
   `diameter`（圆边 / 圆弧 / 圆柱面）、`interference`（a+b 或 objects 两两重叠体积）；干涉命中返回 `INTERFERENCE_FOUND`。
@@ -152,7 +153,7 @@ fc_scene_info      # 看现在开着什么文档
 
 ---
 
-## 工具一览（32 个 = 13 读 + 19 写）
+## 工具一览（33 个 = 13 读 + 20 写）
 
 ### 诊断 / 只读（13）
 
@@ -172,7 +173,7 @@ fc_scene_info      # 看现在开着什么文档
 | `fc_parts_list` | 零件库 .FCStd 列表 |
 | `fc_comment_list` | 列空间注释（默认不含已解决） |
 
-### 执行 / 写入（19）
+### 执行 / 写入（20）
 
 | 工具 | 说明 |
 |---|---|
@@ -189,6 +190,7 @@ fc_scene_info      # 看现在开着什么文档
 | `fc_sketch` | Sketcher 约束草图：create / add（几何 + 约束）/ set_datum / delete_constraint / status → solve 码 + DoF + 全约束校验 + 面积；`dry_run=true` 预检后回滚 |
 | `fc_spreadsheet` | 参数表：create / set（cells + alias + 公式）/ status / bind（对象属性 ← 表达式）/ unbind；`dry_run=true` 预检后回滚 |
 | `fc_partdesign` | 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ status；失败事务回滚；`dry_run=true` 预检后回滚 |
+| `fc_assembly` | 原生装配 Assembly：create / add_part（移入或 App::Link）/ ground / add_joint（Fixed·Revolute·Cylindrical·Slider·Ball·Distance·Parallel·Perpendicular·Angle，显式 JCS：point + Z 轴 + 可选 x_axis）/ solve / status / drive（Revolute 角度 deg · Slider 距离 mm）/ release / suppress / delete / explode / resume → solve 返回码 + components + joints；重开后自动 heal 损坏的关节 ViewObject.Proxy；`dry_run=true` 预检后回滚 |
 
 ---
 

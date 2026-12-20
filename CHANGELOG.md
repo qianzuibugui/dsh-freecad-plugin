@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-20
+
+### Added
+- **原生装配 `fc_assembly`（第 33 个工具，写）**：FreeCAD 自带 Assembly 工作台（Ondsel 求解器）的薄封装——
+  把「建装配体 → 加零件 → 关节约束 → solve → 驱动」从每次手写 `JointObject` 内部 API 变成工具调用。
+  - **action（12 个）**：`create`（Assembly + JointGroup）· `add_part`（把已有对象移入装配，或 `link=true` 建 `App::Link`，可 `placement`）·
+    `ground`（GroundedJoint 固定零件）· `add_joint` · `solve` · `status` · `drive` · `release` · `suppress` · `delete` · `explode` · `resume`。
+  - **add_joint**：9 种关节 `Fixed / Revolute / Cylindrical / Slider / Ball / Distance / Parallel / Perpendicular / Angle`；
+    **显式 JCS**——`point1/point2`（各自零件局部原点）· `axis1/axis2`（JCS 的 Z 轴 = 转轴 / 滑动轴）· `x_axis1/x_axis2`（定 roll，Fixed 用）·
+    `ref1/ref2`（子元素锚点，默认 Face1；Detach 下只作锚点）· `value`（Distance mm / Angle deg）· `suppressed`。
+    Gears / Belt / RackPinion / Screw 未封装（报「不支持的关节类型」，用 `fc_rt_do` 兜底）。
+  - **drive**：`joint` + `value`；Revolute = 角度 deg、Slider = 距离 mm（有符号，从 JCS1 到 JCS2 沿 Z）。
+    内部把关节临时改 `Fixed` → 把运动件（非 grounded 侧）直接放到满足 Fixed 关节的目标位形 `G_other × driven_plc⁻¹` → solve；
+    仍不达标时给运动件 5° / 1mm 小扰动再解（`nudged: true`）。实测 `achieved` 与目标差 >1e-3 → `ok=false · ASSEMBLY_DRIVE_FAILED`。
+    驱动前状态（原类型 / 驱动侧 / 原 Placement）存关节动态属性 `FCAsmBaseType / FCAsmDriveSide / FCAsmBasePlacement / FCAsmDriveValue`（随文档保存）。
+  - **重开文档后关节 Invalid 的 heal（FreeCAD 26.3 实测）**：`fc_reload_document` / 重开文件后关节的 `ViewObject.Proxy` 变成 `int(1)` →
+    `joint.execute → redrawJointPlacements` 抛 AttributeError → 关节 Invalid 被 `getJoints()` 过滤 → solve 返回 0 但零件不动。
+    `_asm_heal()` 把坏 Proxy 置 `None`（关节标记不再显示，不影响求解），回执带 `healed: [...]`。
+  - **新码**：`ASSEMBLY_FAILED` / `ASSEMBLY_SOLVE_FAILED` / `ASSEMBLY_DRIVE_FAILED`（`CODES` 45 → 48）；
+    solve 返回码 0 / −1 / −2 / −3 / −4 / −5 / −6 都渲染成中文含义；无 grounded 零件时回执给 ⚠ 提示（solve 0 但机构不动）。
+  - **超时 / 预检**：`timeout` 秒（默认 300、上限 1800）；`T.assembly = HOST_MAX`；`dry_run=true` 在临时文档副本上执行并回滚。
+  - **测试**：`tests/unit.mjs` 108 → **116**（assemblyScript 标记 / 参数透传 / JointObject 索引 + Detach + 显式 JCS / drive 基态 + 符号 / heal / action 分支 /
+    formatter / 新码 + classifyReceipt + dry_run + py_compile）；`tests/host.mjs` 15 → **17**（33 工具 manifest + fc_assembly 参数契约 + 缺参拦截）、`tests/docs.mjs` 12 → **13**；
+    新增 **`tests/e2e-assembly.mjs`**（真 FreeCAD：create → add_part → ground → add_joint → solve → drive → release → suppress → explode → resume → delete，
+    断言 solve 0、yaw / 滑块销 x 解析值、achieved、回执码）。
+  - **文档**：新增 `skills/freecad-modeling/references/assembly.md`（第 8 份 reference，含曲柄滑块配方 + 实测坑）；
+    SKILL / README / README.en / DETAIL / ROADMAP / PLAN / LIMITATIONS / INTEGRATION / locale 同步（33 个工具 = 13 读 + 20 写）。
+
 ## [2.1.1] - 2026-12-20
 
 ### Fixed

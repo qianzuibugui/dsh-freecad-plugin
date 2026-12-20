@@ -21,7 +21,7 @@ const EXPECTED = [
     'fc_selection', 'fc_task_status', 'fc_snapshot', 'fc_restore', 'fc_fem_run', 'fc_parts_list',
     'fc_part_insert', 'fc_reload_document', 'fc_comment_create', 'fc_comment_list',
     'fc_comment_update', 'fc_comment_delete', 'fc_comment_confirm', 'fc_audit_mesh',
-    'fc_mesh_repair', 'fc_sketch', 'fc_spreadsheet', 'fc_partdesign', 'fc_measure', 'fc_launch',
+    'fc_mesh_repair', 'fc_sketch', 'fc_spreadsheet', 'fc_partdesign', 'fc_measure', 'fc_launch', 'fc_assembly',
 ];
 const REMOVED = ['fc_techdraw_export', 'fc_techdraw_dimension', 'fc_export_dxf'];
 
@@ -46,8 +46,8 @@ const specs = createToolSpecs(fakeCtx, {});
 const names = specs.map((s) => s.spec.name);
 const byName = (name) => specs.find((s) => s.spec.name === name);
 
-t('host: 工具面 32 个，名字与 manifest 完全一致', () => {
-    assert.equal(specs.length, 32);
+t('host: 工具面 33 个，名字与 manifest 完全一致', () => {
+    assert.equal(specs.length, 33);
     assert.deepEqual([...names].sort(), [...EXPECTED].sort());
 });
 t('host: 工具名唯一、key 唯一', () => {
@@ -73,9 +73,9 @@ t('host: 已移除的 TechDraw/DXF 工具不在工具面', () => {
         assert.equal(names.includes(name), false, name + ' 仍被注册');
     assert.equal('techdraw' in T, false);
 });
-t('host: VERSION 与 package.json 一致且为 2.1.1', () => {
+t('host: VERSION 与 package.json 一致且为 2.2.0', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
-    assert.equal(VERSION, '2.1.1');
+    assert.equal(VERSION, '2.2.0');
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {
@@ -86,6 +86,7 @@ t('host: 超时预算覆盖内部最坏值', () => {
     assert.ok(T.export >= 1815000, 'export=' + T.export);
     assert.ok(T.fem >= 1815000, 'fem=' + T.fem);
     assert.ok(T.measure >= 1815000, 'measure=' + T.measure);
+    assert.ok(T.assembly >= 1815000, 'assembly=' + T.assembly);
     assert.ok(T.reload >= 90000, 'reload=' + T.reload);
 });
 
@@ -135,9 +136,42 @@ ta('host: fc_measure 非法 timeout 被拦截（不发起 RPC）', async () => {
     assert.ok(String(r.text).includes('timeout'), String(r.text));
 });
 t('host: 写工具的 dry_run / 导出的 verify 参数契约', () => {
-    for (const name of ['fc_sketch', 'fc_spreadsheet', 'fc_partdesign'])
+    for (const name of ['fc_sketch', 'fc_spreadsheet', 'fc_partdesign', 'fc_assembly'])
         assert.equal(byName(name).spec.parameters.dry_run.type, 'boolean', name + ' dry_run');
     assert.equal(byName('fc_export').spec.parameters.verify.type, 'boolean');
+});
+t('host: fc_assembly 参数契约（11 个 action + JCS / 驱动参数）', () => {
+    const spec = byName('fc_assembly').spec;
+    assert.equal(spec.parameters.action.type, 'string');
+    for (const k of ['doc_name', 'assembly', 'joints', 'source', 'part', 'joint', 'type', 'part1', 'part2', 'ref1', 'ref2'])
+        assert.equal(spec.parameters[k].type, 'string', k);
+    for (const k of ['placement', 'point1', 'point2', 'axis1', 'axis2', 'x_axis1', 'x_axis2', 'moves'])
+        assert.equal(spec.parameters[k].type, 'json', k);
+    for (const k of ['link', 'suppressed', 'dry_run'])
+        assert.equal(spec.parameters[k].type, 'boolean', k);
+    assert.equal(spec.parameters.value.type, 'number');
+    assert.equal(spec.parameters.timeout.type, 'number');
+    assert.equal(spec.isConcurrencySafe(), false);
+    for (const a of ['create', 'add_part', 'ground', 'add_joint', 'solve', 'status', 'drive', 'release', 'suppress', 'delete', 'explode', 'resume'])
+        assert.ok(spec.description.includes(a), 'description 缺 action ' + a);
+    assert.ok(spec.description.includes('ASSEMBLY') || spec.description.includes('solve 返回码'));
+});
+ta('host: fc_assembly 非法 action / 缺参数被拦截（不发起 RPC）', async () => {
+    const spec = byName('fc_assembly').spec;
+    const a = await spec.execute({ action: 'frobnicate' });
+    assert.ok(String(a.text).includes('不认识的 action'));
+    const b = await spec.execute({ action: 'add_joint', joint: 'J1', type: 'Revolute' });
+    assert.ok(String(b.text).includes('需要 part1'), String(b.text));
+    const c = await spec.execute({ action: 'drive', joint: 'J1' });
+    assert.ok(String(c.text).includes('需要 value'), String(c.text));
+    const d = await spec.execute({ action: 'ground' });
+    assert.ok(String(d.text).includes('需要 part1'), String(d.text));
+    const e = await spec.execute({ action: 'add_part' });
+    assert.ok(String(e.text).includes('需要 source'), String(e.text));
+    const f = await spec.execute({ action: 'add_joint', joint: 'J1', type: 'Revolute', part1: 'A', part2: 'B', point1: [1, 2] });
+    assert.ok(String(f.text).includes('需要 [x, y, z]'), String(f.text));
+    const g = await spec.execute({ action: 'add_joint', joint: 'J1', type: 'Gears', part1: 'A', part2: 'B' });
+    assert.ok(String(g.text).includes('不支持的关节类型'), String(g.text));
 });
 
 for (const [name, fn] of asyncQueue) {

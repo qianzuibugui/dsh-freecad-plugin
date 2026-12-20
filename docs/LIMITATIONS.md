@@ -61,12 +61,23 @@
   旧版本 addon 上遇到时 `fc_reload_document` 重开文档即恢复。
 - `fc_parts_list` 读零件库目录；未装 FreeCAD 零件库插件时返回空。插入走 `mergeProject`。
 
+## 原生装配（fc_assembly）的边界
+
+- 只封装 9 种关节：Fixed / Revolute / Cylindrical / Slider / Ball / Distance / Parallel / Perpendicular / Angle；
+  Gears / Belt / RackPinion / Screw 耦合关节未封装（用 `fc_rt_do` 兜底）。
+- 不做 Simulation 时间轴 / 动力学 / BOM。
+- 关节 JCS 必须显式给（零件局部 point + Z 轴 + 可选 x_axis），不依赖 UI 面拾取；`ref1/ref2` 默认 Face1 只作锚点。
+- 必须先 `ground` 一个零件，否则 `solve` 返回 0 但机构不动。
+- 重开文档后 FreeCAD 26.3 的关节 `ViewObject.Proxy` 会坏（int）→ 工具自动 heal（置 None；关节标记不再显示，不影响求解）。
+- `drive` 用「Fixed + 把运动件直接放到目标位形 + 必要时小扰动重解」；`solve` 返回 0 但实测值 ≠ 目标 → `ASSEMBLY_DRIVE_FAILED`。
+- 详细配方与实测坑见 `skills/freecad-modeling/references/assembly.md`。
+
 ## 数据安全
 
 - 快照是**文件级** FCStd 副本（默认 `~/Documents/freecad-snapshots`）；
   恢复前自动做 `pre_restore` 安全快照。**安全快照失败默认中止恢复、不关闭当前文档**（`force=true` 可跳过）。
 - `fc_reload_document` 重载前自动做 `pre_reload` 安全快照；失败则中止重载（`force=true` 可跳过）。
-- `fc_sketch` / `fc_spreadsheet` / `fc_partdesign` 的写操作包事务，失败回滚；三者还支持 `dry_run=true`：
+- `fc_sketch` / `fc_spreadsheet` / `fc_partdesign` / `fc_assembly` 的写操作包事务，失败回滚；四者还支持 `dry_run=true`：
   在文档临时副本上真实执行并校验，原文档不动，回执标 `dry_run: true · 已回滚（未写入文档）`。
 - 无遥测、无云端、无网络请求——模型与导出全部留在本机（XML-RPC 只连本机 `127.0.0.1`）。
 
