@@ -17,6 +17,12 @@
 > **v2.2.1 更新（2026-12-20）**：修 `fc_assembly drive` 的 Revolute 角度回绕误判（yaw ∈ (−180, 180]，drive 195° 读回 −165° 被误判失败）——`_asm_err()` 按模 360 取最短差，`achieved` 报等价角；单测 117。
 >
 > **v2.2.2 更新（2026-12-21）**：修 `fc_assembly` 关节引用只 1 子元素、重开文档刷 invalid-reference 警告——补全为 (element, vertex)，vertex 取离 JCS 点最近者（局部点先经 `obj.Placement` 转全局再比距）；单测 118。
+>
+> **v2.3.0 更新（2026-12-21）**：新增外壳生成契约 op `fc_enclosure`（第 34 个工具，写）——板子尺寸 → 自动出盒 + 卡扣，一次调用自带五关验收判据（fit / holes 实测孔距 / snap 抬盖测试 / audit / mesh）；closure: snap（悬臂卡扣，45° lead-in 斜坡 + undercut 卡肩）/ press（压合唇）；内建 z 带避让（接口带与卡扣窗口带自动错开）；board 预设 rpi4b；单测 126 / host 19 / docs 13 / 新增 `tests/e2e-enclosure.mjs`。
+>
+> **v2.4.0 更新（2026-12-21）**：新增 `BOARD_PRESETS.rpi5`（官方 STEP 实测：front USB-C 11.2 / micro HDMI 25.8、39.2；right 网口 10.2 / USB 3.0 叠层 29.05 / USB 2.0 叠层 47.0；cav_z 27.0 → 外形 90.8×61.8×29.4）；新增 `PORT_SIZES.usb_stack`（15.0×16.5）；预设可给 cav_z；接口带高度计入板厚（`want = board_t + max_h + 1.0`）且腔高不够直接报错；修 rpi4b 预设左右镜像（USB/网口在 right）与坐标；回执加 `dims.port_band`；单测 128 / host 20 / e2e-enclosure 加 D 段（rpi5 + 实体探针）；工具数仍 34。
+>
+> **v2.5.0 更新（2026-12-21）**：新增 `BOARD_PRESETS.zero2w`（Raspberry Pi Zero 2 W，官方机械图 RP-008358-DS + STEP 实测：65×30、板厚 1.6、孔距 58×23、Ø2.7；front 长边 mini HDMI 12.4 / micro USB 41.4（OTG）/ micro USB 54.0（PWR）；cav_z 16.0 → 外形 70.8×35.8×18.4、接口带 [6.4,13.0]）；新增 `PORT_SIZES.mini_hdmi`（12.0×4.0）与 `micro_usb`（8.8×3.2）；单测 129 / host 21 / e2e-enclosure 加 E 段（zero2w + 实体探针）；工具数仍 34。
 
 ---
 
@@ -212,4 +218,4 @@
 
 ---
 
-*最后更新：2026-12-21 · v2.2.2（fc_assembly 关节引用补全）· 历史计划依据 ROADMAP e74e0fd*
+*最后更新：2026-12-21 · v2.5.0（zero2w 预设）· 历史计划依据 ROADMAP e74e0fd*

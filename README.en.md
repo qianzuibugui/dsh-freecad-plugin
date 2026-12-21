@@ -111,14 +111,14 @@ fc_scene_info      # See what documents are open
 ```
 
 After that, just state your request. The AI uses the bundled `freecad-modeling` skill
-to know how these 33 tools work, in which order, and which pitfalls to avoid (see below).
+to know how these 34 tools work, in which order, and which pitfalls to avoid (see below).
 
 ---
 
-## How the AI learns these 33 tools
+## How the AI learns these 34 tools
 
 The plugin ships one skill: **`freecad-modeling`**. It does not stuff full manuals of all
-33 tools into the AI's context (that would blow it up); it uses **progressive disclosure**:
+34 tools into the AI's context (that would blow it up); it uses **progressive disclosure**:
 
 - **SKILL.md** (always resident): four iron rules + the full pipeline SOP (health check → task card →
   mm units → modeling → viewport check → audit → FEM → export) + a tool quick-reference.
@@ -147,8 +147,8 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 
 | Layer | File | Verifies | Needs FreeCAD? |
 |---|---|---|---|
-| Pure functions | `tests/unit.mjs` | **118 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) | No, seconds |
-| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **17 + 13 assertions**: 33-tool registration contract / argument validation / timeout budgets; README / SKILL / locale / package / matrix consistent with the tool surface | No, seconds |
+| Pure functions | `tests/unit.mjs` | **129 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) + **fc_enclosure** (presets / z-band / criteria) | No, seconds |
+| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **21 + 13 assertions**: 34-tool registration contract / argument validation / timeout budgets; README / SKILL / locale / package / matrix consistent with the tool surface | No, seconds |
 | End-to-end | `tests/e2e.mjs` | **Full flow** against a real FreeCAD: modeling / audit / four-format export (with readback verification) / measurement / async / object CRUD / FEM / snapshot restore / comments / mesh / sketch / parameter table / feature tree / pattern+chamfer / **full flange-package acceptance (through the tool layer)** / **assembly e2e (`tests/e2e-assembly.mjs`: create → ground → add_joint → drive → release → explode → resume)** | Yes, 2–4 minutes |
 | Behavior matrix | `tests/BEHAVIOR_MATRIX.md` | One table tracing "every tool → underlying method → which tests cover it"; **no uncovered tool allowed** | — |
 
@@ -194,7 +194,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 
 ---
 
-## Tool list (33 = 13 read + 20 write)
+## Tool list (34 = 13 read + 21 write)
 
 ### Diagnostics / read-only (13)
 
@@ -214,7 +214,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `fc_parts_list` | Parts-library .FCStd listing |
 | `fc_comment_list` | List spatial comments (resolved ones hidden by default) |
 
-### Execution / write (20)
+### Execution / write (21)
 
 | Tool | Description |
 |---|---|
@@ -232,6 +232,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `fc_spreadsheet` | Parameter tables: create / set (cells + alias + formulas) / status / bind (object property ← expression) / unbind; `dry_run=true` preflights and rolls back |
 | `fc_partdesign` | Feature tree: create_body / add_feature (pad / pocket / fillet / chamfer / pattern) / status; failures roll back the transaction; `dry_run=true` preflights and rolls back |
 | `fc_assembly` | Native assembly: create / add_part (move in or App::Link) / ground / add_joint (Fixed·Revolute·Cylindrical·Slider·Ball·Distance·Parallel·Perpendicular·Angle; explicit JCS: point + Z axis + optional x_axis) / solve / status / drive (Revolute deg · Slider mm) / release / suppress / delete / explode / resume → solve code + components + joints; auto-heals a broken joint ViewObject.Proxy after reopen; `dry_run=true` preflights and rolls back |
+| `fc_enclosure` | Enclosure generator · contract op: board dimensions → automatic box + snap-fit, one call with five built-in acceptance criteria (fit / holes measured pitch / snap lift-test locks / audit solids / mesh watertight); give a board preset (rpi4b / rpi5 / zero2w, with its own cav_z) or board_w/h + mount_pitch_x/y + ports (incl. usb_stack / mini_hdmi / micro_usb); closure: snap (cantilever snap, 45° lead-in ramp + undercut catch shoulder) / press (press-fit lip); built-in z-band avoidance (port band and snap-window band auto-offset); `dry_run=true` preflights and rolls back |
 
 ---
 

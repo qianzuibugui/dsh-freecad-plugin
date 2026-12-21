@@ -15,7 +15,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { auditScript, exportScript, snapshotScript, restoreScript, reloadSafetyScript, femProbeScript, activate3DViewScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript, measureScript, assemblyScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, reloadSafetyScript, femProbeScript, activate3DViewScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript, measureScript, assemblyScript, enclosureScript } from '../lib/scripts.js';
 import { parseSkillFrontmatter } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute, capText } from '../lib/sanitize.js';
 import { findPython, pingDaemons, __test as rpcTest } from '../lib/rpc.js';
@@ -424,6 +424,8 @@ t('py_compile: 全部生成脚本语法通过', () => {
                 point1: [10, 8, 4], point2: [0, 6, -4], ref1: 'Face6', ref2: 'Face1',
             }),
             assemblyDry: assemblyScript({ action: 'add_joint', jointName: 'J1', jointType: 'Fixed', part1: 'A', part2: 'B', dryRun: true }),
+            enclosure: enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49, ports: { front: [["usbc", 11.5]], left: [["eth", 42]] } }),
+            enclosureDry: enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49, dryRun: true }),
             sketchDry: sketchScript({ action: 'add', sketchName: 'Sk', dryRun: true }),
             spreadsheetDry: spreadsheetScript({ action: 'set', sheetName: 'Params', cells: [{ cell: 'A1', value: '1' }], dryRun: true }),
             partDesignDry: partDesignScript({ action: 'add_feature', feature: 'pad', profile: 'Sk', length: 10, dryRun: true }),
@@ -964,6 +966,127 @@ t('assembly: envelope 新码 ASSEMBLY_* + classifyReceipt', () => {
         assert.ok(isKnownCode(c), c);
     assert.deepEqual(classifyReceipt('fc-assembly', '✗ 文档不存在: x'), { ok: false, code: 'ASSEMBLY_FAILED' });
     assert.deepEqual(classifyReceipt('fc-assembly', '✗ 不认识的 action: x'), { ok: false, code: 'INVALID_ARGS' });
+});
+// ── scripts.js: enclosureScript（v2.3.0 外壳生成契约 op）──
+t('enclosure: FC_ENCLOSURE_JSON / ERR 标记 + 默认 closure snap', () => {
+    const s = enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49 });
+    assert.ok(s.includes('FC_ENCLOSURE_JSON'));
+    assert.ok(s.includes('FC_ENCLOSURE_ERR'));
+    assert.ok(s.includes('closure = "snap"'));
+    assert.ok(s.includes('class _EncFail(Exception):'));
+});
+t('enclosure: board / 孔距 / ports / 结构参数透传', () => {
+    const s = enclosureScript({
+        boardW: 85, boardH: 56, boardT: 1.5, pitchX: 58, pitchY: 49, inset: 3.5, mountDia: 2.75,
+        ports: { front: [["usbc", 11.5]], left: [["eth", 42]] },
+        wall: 2.4, cavZ: 16, docName: 'D',
+    });
+    for (const k of ['board_w = 85', 'board_h = 56', 'mount_pitch_x = 58', 'mount_pitch_y = 49',
+        'ports_spec = json.loads(', 'wall = 2.4', 'cav_z = 16', 'docname = "D"'])
+        assert.ok(s.includes(k), k);
+});
+t('enclosure: z 带避让 —— 接口带与卡扣窗口带错开（窗口在接口带上方，放不下时报错建议加大 cav_z）', () => {
+    const s = enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49 });
+    assert.ok(s.includes('def _enc_port_band():'));
+    assert.ok(s.includes('def _enc_snap_band():'));
+    assert.ok(s.includes('if z0 <= pz1:'));
+    assert.ok(s.includes('内腔太矮'));
+    assert.ok(s.includes('z0 = floor + standoff_h - 1.0'));
+});
+t('enclosure: 悬臂钩带 45° lead-in 斜坡（截面拉伸真几何）+ undercut 卡肩 lip 熔接实壁', () => {
+    const s = enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49 });
+    assert.ok(s.includes('def _enc_ramped_hook(axis, sign, face, along, width, hookP, hz0, hz1, ch):'));
+    assert.ok(s.includes('Part.Face(wire).extrude(extr)'));
+    assert.ok(s.includes('base = base.cut(wins).fuse(lips)'));
+    assert.ok(s.includes('snap_lead_in'));
+});
+t('enclosure: 五关验收判据 —— fit / holes（实测孔距）/ snap（抬盖测试）/ audit / mesh', () => {
+    const s = enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49 });
+    assert.ok(s.includes('def _enc_criteria(base, lid, info):'));
+    assert.ok(s.includes('def _enc_measure_holes(base):'));
+    assert.ok(s.includes('def _enc_snap_retention(base, lid):'));
+    assert.ok(s.includes('base.common(up).Volume'));
+    assert.ok(s.includes('MeshPart.meshFromShape'));
+    assert.ok(s.includes('crit["fit"]') && s.includes('crit["holes"]') && s.includes('crit["snap"]'));
+    assert.ok(s.includes('crit["audit"]') && s.includes('crit["mesh"]'));
+});
+t('enclosure: dry_run 临时副本回滚 + fc_enclosure_dry_ 标记', () => {
+    const s = enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49, dryRun: true });
+    assert.ok(s.includes('fc_enclosure_dry_'));
+    assert.ok(s.includes('saveCopy(_enc_tmp)'));
+    assert.ok(s.includes('["reverted"] = True'));
+});
+t('enclosure: formatter —— 五关判据逐行 / dry_run', () => {
+    const ok = __internals.formatEnclosure({
+        doc: 'D', closure: 'snap', all_pass: true,
+        base: { volume: 22598.7, faces: 111, solids: 1 },
+        lid: { volume: 11940.3, faces: 82, solids: 1 },
+        dims: { out: [90.8, 61.8, 18.4], cav: [86, 57] },
+        criteria: {
+            fit: { pass: true, clearance_per_side: [0.5, 0.5] },
+            holes: { pass: true, measured: { pitch_x: 58, pitch_y: 49 }, expected: [58, 49] },
+            snap: { pass: true, free_lift_mm: 0.2, engage_lift_mm: 0.4, engage_overlap_mm3: 5.4 },
+            audit: { pass: true, base_valid: true, lid_valid: true },
+            mesh: { pass: true, base: { solid: true, facets: 1228 } },
+        },
+    });
+    assert.ok(ok.startsWith('✓ fc_enclosure'));
+    assert.ok(ok.includes('closure=snap'));
+    assert.ok(ok.includes('✓ fit'));
+    assert.ok(ok.includes('实测孔距 58 × 49'));
+    assert.ok(ok.includes('咬合'));
+    assert.ok(ok.includes('全部通过'));
+    const bad = __internals.formatEnclosure({ doc: 'D', closure: 'snap', all_pass: false, criteria: { snap: { pass: false, free_lift_mm: 0.8, engage_lift_mm: null } } });
+    assert.ok(bad.startsWith('⚠ fc_enclosure'));
+    assert.ok(bad.includes('✗ snap'));
+});
+t('enclosure: usb_stack 开孔 + board_t 计入接口带 + 腔高不够不再静默截断', () => {
+    const s = enclosureScript({ boardW: 85, boardH: 56, boardT: 1.5, pitchX: 58, pitchY: 49 });
+    assert.ok(s.includes('"usb_stack": (15.0, 16.5)'), 'PORT_SIZES 缺 usb_stack');
+    assert.ok(s.includes('want = board_t + max_h + 1.0'), '接口带高应含板厚');
+    assert.ok(s.includes('接口开孔带需要'), '腔高不够应有明确报错');
+    assert.ok(s.includes('"port_band": [round(pz0, 2), round(pz1, 2)]'), 'dims 应带 port_band');
+});
+t('enclosure: zero2w 预设（65×30 / 58×23 / 板厚 1.6 / 三接口同边）+ mini_hdmi / micro_usb 开孔', () => {
+    const z = __internals.BOARD_PRESETS.zero2w;
+    assert.ok(z, 'BOARD_PRESETS 缺 zero2w');
+    assert.equal(z.board_w, 65);
+    assert.equal(z.board_h, 30);
+    assert.equal(z.board_t, 1.6);
+    assert.equal(z.mount_pitch_x, 58);
+    assert.equal(z.mount_pitch_y, 23);
+    assert.equal(z.mount_inset, 3.5);
+    assert.equal(z.mount_dia, 2.7);
+    assert.equal(z.cav_z, 16.0);
+    assert.deepEqual(z.ports.front, [['mini_hdmi', 12.4], ['micro_usb', 41.4], ['micro_usb', 54.0]]);
+    assert.equal(z.ports.right, undefined, 'zero2w 的接口都在 front 长边');
+    const s = enclosureScript({ boardW: 65, boardH: 30, boardT: 1.6, pitchX: 58, pitchY: 23 });
+    assert.ok(s.includes('"mini_hdmi": (12.0, 4.0)'), 'PORT_SIZES 缺 mini_hdmi');
+    assert.ok(s.includes('"micro_usb": (8.8, 3.2)'), 'PORT_SIZES 缺 micro_usb');
+});
+t('enclosure: formatter 显示接口带 + 预设端口类型都在 PORT_SIZES 表里', () => {
+    const txt = __internals.formatEnclosure({
+        doc: 'D', closure: 'snap', all_pass: true,
+        dims: { out: [90.8, 61.8, 29.4], cav: [86, 57], port_band: [6.4, 25.4] },
+        criteria: {},
+    });
+    assert.ok(txt.includes('接口带: z 6.4 – 25.4 mm'), txt);
+    const s = enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49 });
+    for (const [name, p] of Object.entries(__internals.BOARD_PRESETS)) {
+        for (const edge of Object.keys(p.ports)) {
+            for (const ent of p.ports[edge]) {
+                assert.ok(s.includes('"' + String(ent[0]).toLowerCase() + '":'),
+                    name + ' 用了 PORT_SIZES 里没有的类型: ' + ent[0]);
+            }
+        }
+    }
+});
+t('enclosure: envelope 新码 ENCLOSURE_* / SNAP_NOT_ENGAGED + classifyReceipt', () => {
+    for (const c of ['ENCLOSURE_PASS', 'ENCLOSURE_FAILED', 'ENCLOSURE_FIT_FAILED', 'SNAP_NOT_ENGAGED', 'ENCLOSURE_AUDIT_FAILED', 'ENCLOSURE_MESH_FAILED'])
+        assert.ok(isKnownCode(c), c);
+    assert.deepEqual(classifyReceipt('fc-enclosure', '✗ 内腔太矮：接口开孔带顶 14.5 ≥ 卡扣窗口底 15.0'), { ok: false, code: 'ENCLOSURE_FAILED' });
+    assert.equal(CODES.ENCLOSURE_PASS.ok, true);
+    assert.equal(CODES.SNAP_NOT_ENGAGED.ok, false);
 });
 t('capabilities: 全绿矩阵 + 工具状态', () => {
     const m = buildCapabilityMatrix({

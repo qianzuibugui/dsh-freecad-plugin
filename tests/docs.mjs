@@ -49,7 +49,7 @@ t('docs: package.json 版本 / 描述 / files 与工具面一致', () => {
 t('docs: README.md 工具数 / 清单同步，且不再宣传已移除工具', () => {
     const s = read('README.md');
     assert.ok(s.includes(names.length + ' 个'), 'README 应写 ' + names.length + ' 个');
-    assert.ok(s.includes(names.length + ' 个 = 13 读 + 20 写'), 'README 工具一览计数应为 33 = 13 读 + 20 写');
+    assert.ok(s.includes(names.length + ' 个 = 13 读 + 21 写'), 'README 工具一览计数应为 34 = 13 读 + 21 写');
     assert.equal(REMOVED_RE.test(s), false, 'README 仍提到已移除工具');
     assert.equal(TECH_RE.test(s), false, 'README 仍提到 techdraw / dxf');
     assert.ok(s.includes('docs/LIMITATIONS.md'), 'README 应链接 LIMITATIONS');
@@ -58,7 +58,7 @@ t('docs: README.md 工具数 / 清单同步，且不再宣传已移除工具', (
 t('docs: README.en.md 同步', () => {
     const s = read('README.en.md');
     assert.ok(s.includes(names.length + ' tools'), 'README.en 应写 30 tools');
-    assert.ok(s.includes(names.length + ' = 13 read + 20 write'), 'README.en 工具一览计数应为 33 = 13 read + 20 write');
+    assert.ok(s.includes(names.length + ' = 13 read + 21 write'), 'README.en 工具一览计数应为 34 = 13 read + 21 write');
     assert.equal(REMOVED_RE.test(s), false, 'README.en 仍提到已移除工具');
     assert.equal(TECH_RE.test(s), false, 'README.en 仍提到 techdraw / dxf');
 });
@@ -79,7 +79,7 @@ t('docs: locale zh/en 同步', () => {
     const zh = JSON.parse(read('locale/zh.json'));
     const en = JSON.parse(read('locale/en.json'));
     assert.ok(zh.meta.description.includes(names.length + ' 个工具'), 'zh 描述应写 30 个工具');
-    assert.ok(en.meta.description.includes('Thirty-three tools'), 'en 描述应以 Thirty-three tools 开头');
+    assert.ok(en.meta.description.includes('Thirty-four tools'), 'en 描述应以 Thirty-four tools 开头');
     for (const [label, s] of [['zh', zh.meta.description], ['en', en.meta.description]]) {
         assert.equal(REMOVED_RE.test(s), false, label + ' 仍提到已移除工具');
         assert.equal(TECH_RE.test(s), false, label + ' 仍提到 techdraw / dxf');
@@ -132,7 +132,7 @@ t('docs: CHANGELOG 有 2.2.0 / fc_assembly 条目', () => {
     assert.ok(s.includes('fc_assembly'), 'CHANGELOG 2.2.0 应说明 fc_assembly');
     assert.ok(read('docs/LIMITATIONS.md').includes('fc_assembly'), 'LIMITATIONS 应说明 fc_assembly 边界');
     assert.ok(read('docs/DETAIL.md').includes('fc_assembly'), 'DETAIL 应提到 fc_assembly');
-    assert.ok(read('docs/INTEGRATION.md').includes('33 个'), 'INTEGRATION 应写 33 个工具');
+    assert.ok(read('docs/INTEGRATION.md').includes('34 个'), 'INTEGRATION 应写 34 个工具');
 });
 
 t('docs: index.js 已拆分为薄入口，工具面在 lib/tool-specs.js', () => {

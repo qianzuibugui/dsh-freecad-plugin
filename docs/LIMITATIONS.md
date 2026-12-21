@@ -72,12 +72,27 @@
 - `drive` 用「Fixed + 把运动件直接放到目标位形 + 必要时小扰动重解」；`solve` 返回 0 但实测值 ≠ 目标 → `ASSEMBLY_DRIVE_FAILED`。
 - 详细配方与实测坑见 `skills/freecad-modeling/references/assembly.md`。
 
+## 外壳生成（fc_enclosure）的边界
+
+- 这是**场景生成器**，不是通用外壳黑箱：覆盖「标准板子 + 标准盒 + snap/press 闭合」高频场景；
+  异形 / 大量嵌套的外壳回落到素工具（`fc_rt_do` / `fc_partdesign`）。
+- 接口开孔 z 带与卡扣窗口 z 带自动错开（z 带避让）；接口带高 = 板厚 + 最高接口 + 1mm 余量（v2.4.0 起计入板厚）。
+  内腔矮到放不下时报错并给建议值（`内腔太矮：接口开孔带需要 … mm … 加大 cav_z（建议 ≥ …）`）；v2.4.0 起不再用 min() 静默截断。
+- 预设：`BOARD_PRESETS.rpi4b` / `rpi5`（板尺寸 / 孔距 / 接口 / 默认 cav_z=27）与 `zero2w`（Raspberry Pi Zero 2 W：65×30、孔距 58×23、板厚 1.6、cav_z=16、三个接口全在 front 长边）；显式参数优先。接口位置 = 板局部坐标：
+  `front` = y=0 长边（USB-C / micro HDMI / mini HDMI / micro USB 边），`right` = x=板宽 短边（USB / 网口边）。
+- 预设**只切接口带**：不含 microSD 卡槽、电源键、摄像头/显示排线、PCIe 排线的单独开孔
+  （Pi 5 的 SD 槽 / 电源键在 left 边、板底高度；Zero 2 W 的 microSD 槽在 +x 短边、CSI 排线座在 −x 短边）——需要时用 `fc_rt_do` 补切。
+- 顶盖只有 8 条散热槽（不是 Active Cooler 的 60×40 开口）；Pi 5 预设 cav_z=27 能容下官方 Active Cooler（~13.7mm），但没有做专用出风开口；zero2w 预设 cav_z=16（接口带 [6.4, 13.0]，卡扣窗口带 14.8–17.4），未开 GPIO 排针孔。
+- 卡扣臂高度受接口带约束（预设 cav_z=27 时臂约 3.3mm）；要更柔的臂需加高内腔或把窗口挪到无接口的墙。
+- 接口开孔尺寸查 `PORT_SIZES` 表（常见接口，含 `usb_stack` 15.0×16.5 单个 USB-A 叠层、`mini_hdmi` 12.0×4.0、`micro_usb` 8.8×3.2）；未知接口类型报错并列出支持项。
+- 抬盖测试（判据 ③）是运动学验证（重叠体积随抬升量变化），不模拟材料弹性变形 / 真实插入力。
+
 ## 数据安全
 
 - 快照是**文件级** FCStd 副本（默认 `~/Documents/freecad-snapshots`）；
   恢复前自动做 `pre_restore` 安全快照。**安全快照失败默认中止恢复、不关闭当前文档**（`force=true` 可跳过）。
 - `fc_reload_document` 重载前自动做 `pre_reload` 安全快照；失败则中止重载（`force=true` 可跳过）。
-- `fc_sketch` / `fc_spreadsheet` / `fc_partdesign` / `fc_assembly` 的写操作包事务，失败回滚；四者还支持 `dry_run=true`：
+- `fc_sketch` / `fc_spreadsheet` / `fc_partdesign` / `fc_assembly` 的写操作包事务，失败回滚；`fc_enclosure` 新建 Base / Lid 对象。五者都支持 `dry_run=true`：
   在文档临时副本上真实执行并校验，原文档不动，回执标 `dry_run: true · 已回滚（未写入文档）`。
 - 无遥测、无云端、无网络请求——模型与导出全部留在本机（XML-RPC 只连本机 `127.0.0.1`）。
 

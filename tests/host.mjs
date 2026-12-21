@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createToolSpecs, VERSION, T } from '../lib/tool-specs.js';
+import { createToolSpecs, VERSION, T, BOARD_PRESETS } from '../lib/tool-specs.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -22,6 +22,7 @@ const EXPECTED = [
     'fc_part_insert', 'fc_reload_document', 'fc_comment_create', 'fc_comment_list',
     'fc_comment_update', 'fc_comment_delete', 'fc_comment_confirm', 'fc_audit_mesh',
     'fc_mesh_repair', 'fc_sketch', 'fc_spreadsheet', 'fc_partdesign', 'fc_measure', 'fc_launch', 'fc_assembly',
+    'fc_enclosure',
 ];
 const REMOVED = ['fc_techdraw_export', 'fc_techdraw_dimension', 'fc_export_dxf'];
 
@@ -46,8 +47,8 @@ const specs = createToolSpecs(fakeCtx, {});
 const names = specs.map((s) => s.spec.name);
 const byName = (name) => specs.find((s) => s.spec.name === name);
 
-t('host: 工具面 33 个，名字与 manifest 完全一致', () => {
-    assert.equal(specs.length, 33);
+t('host: 工具面 34 个，名字与 manifest 完全一致', () => {
+    assert.equal(specs.length, 34);
     assert.deepEqual([...names].sort(), [...EXPECTED].sort());
 });
 t('host: 工具名唯一、key 唯一', () => {
@@ -73,9 +74,9 @@ t('host: 已移除的 TechDraw/DXF 工具不在工具面', () => {
         assert.equal(names.includes(name), false, name + ' 仍被注册');
     assert.equal('techdraw' in T, false);
 });
-t('host: VERSION 与 package.json 一致且为 2.2.2', () => {
+t('host: VERSION 与 package.json 一致且为 2.5.0', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
-    assert.equal(VERSION, '2.2.2');
+    assert.equal(VERSION, '2.5.0');
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {
@@ -136,7 +137,7 @@ ta('host: fc_measure 非法 timeout 被拦截（不发起 RPC）', async () => {
     assert.ok(String(r.text).includes('timeout'), String(r.text));
 });
 t('host: 写工具的 dry_run / 导出的 verify 参数契约', () => {
-    for (const name of ['fc_sketch', 'fc_spreadsheet', 'fc_partdesign', 'fc_assembly'])
+    for (const name of ['fc_sketch', 'fc_spreadsheet', 'fc_partdesign', 'fc_assembly', 'fc_enclosure'])
         assert.equal(byName(name).spec.parameters.dry_run.type, 'boolean', name + ' dry_run');
     assert.equal(byName('fc_export').spec.parameters.verify.type, 'boolean');
 });
@@ -172,6 +173,63 @@ ta('host: fc_assembly 非法 action / 缺参数被拦截（不发起 RPC）', as
     assert.ok(String(f.text).includes('需要 [x, y, z]'), String(f.text));
     const g = await spec.execute({ action: 'add_joint', joint: 'J1', type: 'Gears', part1: 'A', part2: 'B' });
     assert.ok(String(g.text).includes('不支持的关节类型'), String(g.text));
+});
+t('host: fc_enclosure 参数契约（board / closure / snap 参数 / ports / dry_run）', () => {
+    const spec = byName('fc_enclosure').spec;
+    assert.equal(spec.parameters.board.type, 'string');
+    assert.equal(spec.parameters.closure.type, 'string');
+    assert.equal(spec.parameters.ports.type, 'json');
+    for (const k of ['board_w', 'board_h', 'mount_pitch_x', 'mount_pitch_y', 'wall', 'cav_z', 'snap_gap', 'snap_hook', 'snap_lip', 'snap_lead_in'])
+        assert.equal(spec.parameters[k].type, 'number', k);
+    assert.equal(spec.parameters.dry_run.type, 'boolean');
+    assert.equal(spec.isConcurrencySafe(), false);
+    for (const kw of ['snap', 'press', 'fit', 'holes', 'ENCLOSURE_PASS', 'z 带避让'])
+        assert.ok(spec.description.includes(kw), 'description 缺 ' + kw);
+    assert.ok(Object.prototype.hasOwnProperty.call(BOARD_PRESETS, 'rpi4b'), 'BOARD_PRESETS 缺 rpi4b');
+});
+t('host: BOARD_PRESETS rpi5（85×56 / 58×49 / Ø2.7）+ rpi4b 右手性修正', () => {
+    const r5 = BOARD_PRESETS.rpi5;
+    assert.ok(r5, 'BOARD_PRESETS 缺 rpi5');
+    assert.equal(r5.board_w, 85);
+    assert.equal(r5.board_h, 56);
+    assert.equal(r5.mount_pitch_x, 58);
+    assert.equal(r5.mount_pitch_y, 49);
+    assert.equal(r5.mount_inset, 3.5);
+    assert.equal(r5.mount_dia, 2.7);
+    assert.equal(r5.cav_z, 27.0);
+    assert.deepEqual(r5.ports.front.map((p) => p[0]), ['usbc', 'hdmi', 'hdmi']);
+    assert.deepEqual(r5.ports.front.map((p) => p[1]), [11.2, 25.8, 39.2]);
+    assert.deepEqual(r5.ports.right.map((p) => p[0]), ['eth', 'usb_stack', 'usb_stack']);
+    assert.deepEqual(r5.ports.right.map((p) => p[1]), [10.2, 29.05, 47.0]);
+    assert.equal(r5.ports.left, undefined, 'Pi 5 的 USB/ETH 在 right 边');
+    // rpi4b：USB/网口在 right（旧版错写 left，官方 DXF 实测确认）
+    assert.deepEqual(BOARD_PRESETS.rpi4b.ports.right.map((p) => p[0]), ['eth', 'usb_stack', 'usb_stack']);
+    assert.equal(BOARD_PRESETS.rpi4b.ports.left, undefined, 'rpi4b 的 USB/ETH 应在 right 边');
+    assert.equal(BOARD_PRESETS.rpi4b.cav_z, 27.0);
+});
+t('host: BOARD_PRESETS zero2w（65×30 / 58×23 / Ø2.7 / 板厚 1.6 / 三接口同 front 边）', () => {
+    const z = BOARD_PRESETS.zero2w;
+    assert.ok(z, 'BOARD_PRESETS 缺 zero2w');
+    assert.equal(z.board_w, 65);
+    assert.equal(z.board_h, 30);
+    assert.equal(z.board_t, 1.6);
+    assert.equal(z.mount_pitch_x, 58);
+    assert.equal(z.mount_pitch_y, 23);
+    assert.equal(z.mount_inset, 3.5);
+    assert.equal(z.mount_dia, 2.7);
+    assert.equal(z.cav_z, 16.0);
+    assert.deepEqual(z.ports.front.map((p) => p[0]), ['mini_hdmi', 'micro_usb', 'micro_usb']);
+    assert.deepEqual(z.ports.front.map((p) => p[1]), [12.4, 41.4, 54.0]);
+    assert.equal(z.ports.right, undefined, 'zero2w 没有 right 边接口');
+});
+ta('host: fc_enclosure 非法 closure / 未知预设 / 缺板参被拦截（不发起 RPC）', async () => {
+    const spec = byName('fc_enclosure').spec;
+    const a = await spec.execute({ closure: 'weld' });
+    assert.ok(String(a.text).includes('不认识的 closure'), String(a.text));
+    const b = await spec.execute({ board: 'banana' });
+    assert.ok(String(b.text).includes('不认识的 board 预设'), String(b.text));
+    const c = await spec.execute({ board_w: 85 });
+    assert.ok(String(c.text).includes('需要 board 预设名'), String(c.text));
 });
 
 for (const [name, fn] of asyncQueue) {

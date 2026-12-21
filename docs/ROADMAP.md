@@ -54,11 +54,14 @@
 → **v2.2.0 原生装配 fc_assembly（显式 JCS 关节 / solve / drive / explode，33 工具）**。
 → **v2.2.1 修 fc_assembly drive 的 Revolute 角度回绕误判（按模 360 比较 achieved）**。
 → **v2.2.2 修 fc_assembly 关节引用（补全 element+vertex，消除重开文档 invalid-reference 警告）**。
+→ **v2.3.0 新增外壳生成契约 op fc_enclosure（板子尺寸 → 自动出盒 + 卡扣，五关验收判据，34 工具）**。
+→ **v2.4.0 新增 `BOARD_PRESETS.rpi5`（官方 STEP 实测接口布局）+ `usb_stack` 开孔 + 接口带计入板厚 + 修 rpi4b 左右镜像**。
+→ **v2.5.0 新增 `BOARD_PRESETS.zero2w`（Raspberry Pi Zero 2 W：65×30、孔距 58×23、板厚 1.6）+ `mini_hdmi` / `micro_usb` 开孔**。
 
 **非目标**：不做 FreeCAD 全 API 的机械封装（按场景挑工具）；不做没有真实场景的 BIM / CAM 深水；
 不为「看起来全」堆工具。
 
-**当前状态**：**v2.2.2** · 33 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 制造文件（STEP + STL 两件套，默认回读校验）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。**v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**；v2.1.0 新增导出回读、`fc_health` 能力矩阵、`fc_measure` 测量/干涉、写工具 `dry_run` 预检。闭环：3D（GLB / STEP / STL / 3MF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；**原生装配 `fc_assembly`（v2.2.0：create / add_part / ground / add_joint 显式 JCS / solve / drive / release / suppress / delete / explode / resume）**；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）；v2.2.1 修 `fc_assembly drive` 的 Revolute 角度回绕误判。
+**当前状态**：**v2.5.0** · 34 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 制造文件（STEP + STL 两件套，默认回读校验）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。**v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**；v2.1.0 新增导出回读、`fc_health` 能力矩阵、`fc_measure` 测量/干涉、写工具 `dry_run` 预检。闭环：3D（GLB / STEP / STL / 3MF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；**原生装配 `fc_assembly`（v2.2.0：create / add_part / ground / add_joint 显式 JCS / solve / drive / release / suppress / delete / explode / resume）**；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）；v2.2.1 修 `fc_assembly drive` 的 Revolute 角度回绕误判；v2.5.0 新增 `BOARD_PRESETS.zero2w`（Raspberry Pi Zero 2 W：65×30、58×23 孔距、板厚 1.6、cav_z 16 → 外形 70.8×35.8×18.4）+ `mini_hdmi` / `micro_usb` 开孔。
 
 ---
 
@@ -92,6 +95,9 @@
 | v2.2.0 | **原生装配 `fc_assembly`**（第 33 个工具，写）：create / add_part（移入或 App::Link）/ ground / add_joint（9 种关节，显式 JCS：point + Z 轴 + 可选 x_axis，ref 默认 Face1）/ solve / status / drive（Revolute deg · Slider mm）/ release / suppress / delete / explode / resume；自动 heal 重开文档后损坏的关节 ViewObject.Proxy；驱动走「Fixed + 直接放到目标位形 + 小扰动重解」；新码 ASSEMBLY_FAILED / ASSEMBLY_SOLVE_FAILED / ASSEMBLY_DRIVE_FAILED；单测 116 / host 16 / 新 e2e-assembly | 33 |
 | v2.2.1 | 修 `fc_assembly drive` 的 Revolute 角度回绕误判：yaw 折到 (−180, 180]，drive 195° 读回 −165° 被误判 ASSEMBLY_DRIVE_FAILED → 新增 `_asm_err()` 按模 360 取最短差，`achieved` 报等价角；单测 116 → 117 | 33 |
 | v2.2.2 | 修 `fc_assembly` 关节引用只 1 子元素、重开文档刷 "invalid reference" 警告：`migrationScript4` 按 (element, vertex) 访问引用，`ref[1][1]` 越界 → 补全为两截，vertex 取离 JCS 点最近者（局部点先经 `obj.Placement` 转全局再比距）；单测 117 → 118 | 33 |
+| v2.3.0 | **新增外壳生成契约 op `fc_enclosure`**（第 34 个工具，写）：板子尺寸 → 自动出盒 + 卡扣，一次调用自带五关验收判据（fit / holes 实测孔距 / snap 抬盖测试 / audit / mesh）；board 预设（rpi4b）或 board_w/h + mount_pitch + ports；closure: snap（悬臂卡扣，45° lead-in 斜坡 + undercut 卡肩）/ press（压合唇）；内建 z 带避让（接口带与卡扣窗口带自动错开）；新码 ENCLOSURE_PASS / ENCLOSURE_FIT_FAILED / SNAP_NOT_ENGAGED / ENCLOSURE_AUDIT_FAILED / ENCLOSURE_MESH_FAILED；单测 118 → 126 / host 17 → 19 / 新 e2e-enclosure | 34 |
+| v2.4.0 | **新增 `BOARD_PRESETS.rpi5`**（官方 STEP 实测：front USB-C 11.2 / micro HDMI 25.8、39.2；right eth 10.2 / USB 3.0 叠层 29.05 / USB 2.0 叠层 47.0；cav_z 27.0 → 外形 90.8×61.8×29.4）；新增 `PORT_SIZES.usb_stack`（15.0×16.5）；预设可给 cav_z；接口带高计入板厚（`want = board_t + max_h + 1.0`）且腔高不够直接报错（不再静默截断）；修 rpi4b 预设左右镜像（USB/网口在 right）与坐标；回执 `dims.port_band`；单测 126 → 128 / host 19 → 20 / e2e-enclosure 加 D 段（rpi5 + 实体探针）；工具数仍 34 | 34 |
+| v2.5.0 | **新增 `BOARD_PRESETS.zero2w`**（Raspberry Pi Zero 2 W，官方机械图 RP-008358-DS + STEP 实测：65×30、板厚 1.6、孔距 58×23、Ø2.7；front 长边 mini HDMI 12.4 / micro USB 41.4（OTG）/ 54.0（PWR）；cav_z 16.0 → 外形 70.8×35.8×18.4、接口带 [6.4,13.0]）；新增 `PORT_SIZES.mini_hdmi`（12.0×4.0）与 `micro_usb`（8.8×3.2）；单测 128 → 129 / host 20 → 21 / e2e-enclosure 加 E 段（zero2w + 实体探针）；工具数仍 34 | 34 |
 
 **通道架构**（贯穿各版本）：
 
@@ -103,10 +109,10 @@ DSH host（Node，index.js）
   → FreeCADMCP addon（FreeCAD 26.x 内，GUI 线程分发）
 ```
 
-**33 个工具**（按读 / 写）：
+**34 个工具**（按读 / 写）：
 
 - **只读（13）**：`fc_health` · `fc_launch` · `fc_scene_info` · `fc_rt_see` · `fc_audit` · `fc_audit_mesh` · `fc_measure` · `fc_obj_get` · `fc_selection` · `fc_task_status` · `fc_rt_job` · `fc_parts_list` · `fc_comment_list`
-- **写（20）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_mesh_repair` · `fc_sketch` · `fc_spreadsheet` · `fc_partdesign` · `fc_assembly`
+- **写（21）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_mesh_repair` · `fc_sketch` · `fc_spreadsheet` · `fc_partdesign` · `fc_assembly` · `fc_enclosure`
 
 ---
 
@@ -260,7 +266,7 @@ $base = "<本目录绝对路径>"
 
 也可以用 `npm test`（unit + host + docs，无需 FreeCAD）和 `npm run test:e2e`（端到端）；CI 见 `.github/workflows/ci.yml`。
 
-**加新工具的套路**（对齐现有 33 个）：
+**加新工具的套路**（对齐现有 34 个）：
 
 1. 脚本生成器进 `lib/scripts.js`（结果用 `FC_XXX_JSON` / `FC_XXX_ERR` 标记行回传）。
 2. 工具规格进 `lib/tool-specs.js`（`reg` + `output.render` + 超时表 `T`；`index.js` 负责 `defineTool` / `ctx.tools.register`）。
@@ -277,4 +283,4 @@ $base = "<本目录绝对路径>"
 
 ---
 
-*最后更新：2026-12-21 · v2.2.2 · 33 工具*
+*最后更新：2026-12-21 · v2.4.0 · 34 工具*

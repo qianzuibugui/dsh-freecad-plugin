@@ -103,14 +103,14 @@ fc_health          # 先自检：RPC 通不通、addon 在不在、Python 找没
 fc_scene_info      # 看现在开着什么文档
 ```
 
-之后直接说需求就行。AI 会靠随包的 `freecad-modeling` skill 知道这 33 个工具怎么用、
+之后直接说需求就行。AI 会靠随包的 `freecad-modeling` skill 知道这 34 个工具怎么用、
 按什么顺序用、哪里有哪些坑（见下节）。
 
 ---
 
-## AI 是怎么学会用这 33 个工具的
+## AI 是怎么学会用这 34 个工具的
 
-插件随包一个 skill：**`freecad-modeling`**。它不是把 33 个工具的说明书全塞给 AI
+插件随包一个 skill：**`freecad-modeling`**。它不是把 34 个工具的说明书全塞给 AI
 （那样上下文会爆），而是**渐进披露**：
 
 - **SKILL.md**（常驻）：四条铁律 + 完整流水线 SOP（健康检查 → 任务卡 → mm 单位 →
@@ -139,8 +139,8 @@ fc_scene_info      # 看现在开着什么文档
 
 | 层 | 文件 | 验证什么 | 要开 FreeCAD？ |
 |---|---|---|---|
-| 纯函数 | `tests/unit.mjs` | **118 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码） | 否，秒级 |
-| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **17 + 13 条断言**：33 个工具注册契约 / 参数校验 / 超时预算；README / SKILL / locale / package / 矩阵与工具面一致 | 否，秒级 |
+| 纯函数 | `tests/unit.mjs` | **129 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）+ **fc_enclosure**（预设 / z 带 / 判据） | 否，秒级 |
+| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **21 + 13 条断言**：34 个工具注册契约 / 参数校验 / 超时预算；README / SKILL / locale / package / 矩阵与工具面一致 | 否，秒级 |
 | 端到端 | `tests/e2e.mjs` | **全流程**真连 FreeCAD 跑：建模 / 体检 / 四格式导出（含回读校验）/ 测量 / 异步 / 对象 CRUD / FEM / 快照恢复 / 注释 / 网格 / 草图 / 参数表 / 特征树 / pattern+chamfer / **法兰盘整包验收（走工具层）** / **装配 e2e（`tests/e2e-assembly.mjs`：create → ground → add_joint → drive → release → explode → resume）** | 是，2–4 分钟 |
 | 行为矩阵 | `tests/BEHAVIOR_MATRIX.md` | 一张表追溯「每个工具 → 底层方法 → 哪些测试覆盖」，**不允许有没覆盖的工具** | — |
 
@@ -175,7 +175,7 @@ fc_scene_info      # 看现在开着什么文档
 
 ---
 
-## 工具一览（33 个 = 13 读 + 20 写）
+## 工具一览（34 个 = 13 读 + 21 写）
 
 ### 诊断 / 只读（13）
 
@@ -195,7 +195,7 @@ fc_scene_info      # 看现在开着什么文档
 | `fc_parts_list` | 零件库 .FCStd 列表 |
 | `fc_comment_list` | 列空间注释（默认不含已解决） |
 
-### 执行 / 写入（20）
+### 执行 / 写入（21）
 
 | 工具 | 说明 |
 |---|---|
@@ -213,6 +213,7 @@ fc_scene_info      # 看现在开着什么文档
 | `fc_spreadsheet` | 参数表：create / set（cells + alias + 公式）/ status / bind（对象属性 ← 表达式）/ unbind；`dry_run=true` 预检后回滚 |
 | `fc_partdesign` | 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ status；失败事务回滚；`dry_run=true` 预检后回滚 |
 | `fc_assembly` | 原生装配 Assembly：create / add_part（移入或 App::Link）/ ground / add_joint（Fixed·Revolute·Cylindrical·Slider·Ball·Distance·Parallel·Perpendicular·Angle，显式 JCS：point + Z 轴 + 可选 x_axis）/ solve / status / drive（Revolute 角度 deg · Slider 距离 mm）/ release / suppress / delete / explode / resume → solve 返回码 + components + joints；重开后自动 heal 损坏的关节 ViewObject.Proxy；`dry_run=true` 预检后回滚 |
+| `fc_enclosure` | 外壳生成 · 契约 op：板子尺寸 → 自动出盒 + 卡扣，一次调用自带五关验收判据（fit 板装得进 / holes 实测孔距 / snap 抬盖测试锁得住 / audit 实体 / mesh 水密）；给 board 预设名（rpi4b / rpi5 / zero2w，预设带 cav_z）或 board_w/h + mount_pitch_x/y + ports（含 usb_stack 叠层 / mini_hdmi / micro_usb）；closure: snap（悬臂卡扣，45° lead-in 斜坡 + undercut 卡肩）/ press（压合定位唇）；内建 z 带避让（接口开孔带与卡扣窗口带自动错开）；`dry_run=true` 预检后回滚 |
 
 ---
 

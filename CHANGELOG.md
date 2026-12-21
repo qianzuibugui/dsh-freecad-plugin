@@ -5,6 +5,56 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-21
+
+### Added
+- **`BOARD_PRESETS.zero2w`（Raspberry Pi Zero 2 W 预设）**：65×30 小板、板厚 1.6、孔距 58×23（3.5 inset、Ø2.7）；
+  三个外部接口都在 **front（y=0）长边**：mini HDMI 12.4、micro USB 41.4（数据 OTG）、micro USB 54.0（PWR）。
+  数值按官方机械图 RP-008358-DS（65 / 30 / 58 / 23 / 3.5 / 12.4 / 41.4 / 54）与 STEP 实测
+  （板厚 1.6；连接器口宽 11.2 / 8.0、板上高度 3.45 / 2.7）。
+  - `cav_z` 预设值 16.0 → 外形 70.8×35.8×18.4，接口带 z=[6.4,13.0]，卡扣窗口带 14.8–17.4（在接口带上方）。
+  - 另一条长边是 40-pin GPIO（未开孔）；microSD 槽在 +x 短边、CSI 排线座在 −x 短边（本工具只切接口带，未含）。
+- **`PORT_SIZES.mini_hdmi`（12.0×4.0）与 `PORT_SIZES.micro_usb`（8.8×3.2）**：mini HDMI / micro USB 开孔类型（Zero 2 W 用）。
+
+### Tests
+- unit 128 → **129**（zero2w 预设字段 + mini_hdmi / micro_usb 在 PORT_SIZES 表里）
+- host 20 → **21**（zero2w 预设字段 / 三接口都在 front 边断言）
+- `tests/e2e-enclosure.mjs` 新增 E 段：zero2w + snap → ENCLOSURE_PASS（dims 70.8×35.8×18.4、port_band [6.4,13.0]、holes 实测 58×23），
+  实体探针确认 front 三接口被挖空、带上下 / back / left / right 墙实心。
+- 文档同步（README ×2 / SKILL / DETAIL / ROADMAP / PLAN / LIMITATIONS / BEHAVIOR_MATRIX / package description）；工具数仍 34（无新工具）。
+
+## [2.4.0] - 2026-12-21
+
+### Added
+- **`BOARD_PRESETS.rpi5`（Raspberry Pi 5 预设）**：与 Pi 4 同外形（85×56、58×49 孔距、3.5 inset、Ø2.7 孔），接口布局按官方 STEP（RP-004882-DD）实测：
+  - front（y=0 长边）：USB-C 11.2、micro HDMI 25.8 / 39.2
+  - right（x=85 短边）：网口 10.2、USB 3.0 叠层 29.05、USB 2.0 叠层 47.0（网口与 USB 叠层相对 Pi 4 换了位置）
+  - 无 3.5mm 音频口；microSD / 电源键在 left 边（本工具只切接口带，未含）
+  - `cav_z` 预设值 27.0 → 外形 90.8×61.8×29.4，接口带 z=[6.4, 25.4]，容得下叠层 USB-A（最高 ~16.5mm）与官方 Active Cooler（~13.7mm）
+- **`PORT_SIZES.usb_stack`**：单个 USB-A 叠层开孔（15.0 × 16.5 mm），Pi 5 有 2 个、Pi 4 也有 2 个。
+- **预设可给 `cav_z` 默认值**：`fc_enclosure` 的 `cav_z` 现在按「显式参数 → 预设 → 16.0」取值（此前预设的 cav_z 被忽略）。
+- 回执 `dims.port_band`（接口开孔带的 z 范围）+ 文本回执多一行「接口带: z … – … mm」。
+
+### Fixed
+- **`rpi4b` 预设左右镜像**：官方 DXF 实测 USB/网口在 **right** 边（x=85，USB 叠层 8.6 / 27.3，网口 45.75），旧预设错写成 left；正面 USB-C 11.2 / HDMI 26.0、39.5 / audio 54.0 也按 DXF 重校。
+- **接口带高度漏了板厚**：`want = max_h + 1.0` → `want = board_t + max_h + 1.0`（`max_h` 是板上表面以上的高度）。旧公式带顶只到「板底 + max_h」，叠层 USB-A / 网口上沿会被墙挡住。
+- **腔高不够时不再静默截断接口带**：`band_h < want` 现在直接报 `内腔太矮：接口开孔带需要 … mm，cav_z=… 只给 … mm；加大 cav_z（建议 ≥ …）`（旧版取 min() 静默缩小，五关判据仍全绿）。
+- 两个预设的 `cav_z` 都改为 27.0（旧 16.0 只够 8mm 接口带，盖不住 14–16mm 高的接口）。
+
+### Tests
+- unit 126 → **128**（usb_stack / board_t 接口带公式 / 腔高报错 / port_band 回执 / 预设端口类型都在 PORT_SIZES 表里）
+- host 19 → **20**（rpi5 预设字段 + rpi4b 右手性修正断言）
+- `tests/e2e-enclosure.mjs` 新增 D 段：rpi5 + snap → ENCLOSURE_PASS（dims 90.8×61.8×29.4、port_band [6.4,25.4]），并用实体探针确认开孔真的落在官方坐标上（front USB-C/HDMI、right eth/USB 叠层均被挖空；band 上下与墙实心）+ rpi4b 右手性探针。
+- 文档同步（README ×2 / SKILL / DETAIL / ROADMAP / PLAN / LIMITATIONS / BEHAVIOR_MATRIX / locale）；工具数仍 34（无新工具）。
+
+## [2.3.0] - 2026-12-21
+
+- **新增外壳生成契约 op `fc_enclosure`（第 34 个工具，写）**：「板子尺寸 → 自动出盒 + 卡扣」一次调用——生成 Base（外形 / 内腔 / 铜柱 + M2.5 底孔 / 接口开孔 / 底部散热槽）+ Lid（平板 / 卡扣臂或压合唇 / 散热槽）+ 卡扣窗口与 undercut 卡肩（snap 闭合时）。
+    - **设计沉淀**（来自 2026-12-21 RPi 4 盒子会话）：① z 带避让——接口开孔占一条 z 带，卡扣窗口自动抬到该带上方，零冲突；② gap / lip / hook 联动——卡臂间隙给卡肩让位、钩外凸形成咬合、窗口顶部 lip 熔接实壁形成 undercut；③ lead-in 斜坡——钩底外缘 45° 导入角（截面拉伸真几何）；④ 抬盖测试——重叠体积随抬升量变化证明咬合。
+    - **五关验收判据**（机读 `criteria`）：fit（板装得进）/ holes（实测孔距 == 孔距）/ snap（抬盖测试证明锁得住）/ audit（实体有效）/ mesh（水密）。全过 → `ENCLOSURE_PASS`；某关不过 → `ENCLOSURE_FIT_FAILED` / `SNAP_NOT_ENGAGED` / `ENCLOSURE_AUDIT_FAILED` / `ENCLOSURE_MESH_FAILED`。
+    - **板子预设**：`BOARD_PRESETS.rpi4b`（85×56、58×49 孔距、接口布局）；显式参数优先。closure: `snap`（默认）/ `press`。`dry_run=true` 预检回滚。
+    - 单测 118 → **126**（enclosureScript 标记 / 透传 / z 带避让 / 斜坡钩 / 五判据 / dry_run / formatter / 新码 + py_compile 门）；host 17 → **19**（34 工具 manifest + fc_enclosure 参数契约 + 缺参拦截）；新增 `tests/e2e-enclosure.mjs`（snap / dry_run / press 三段）；README / README.en / SKILL / DETAIL / ROADMAP / PLAN / LIMITATIONS / INTEGRATION / locale 同步（34 个工具 = 13 读 + 21 写）。
+
 ## [2.2.2] - 2026-12-21
 
 ### Fixed

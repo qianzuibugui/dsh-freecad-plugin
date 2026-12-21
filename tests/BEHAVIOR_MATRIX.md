@@ -5,9 +5,9 @@
 | 层 | 文件 | 验证什么 | 需要 FreeCAD？ |
 |---|---|---|---|
 | 纯函数层 | `tests/unit.mjs` | 脚本生成的字符串正确性（pyLit / 格式分支 / 精度注入 / 标记行）+ skill frontmatter 解析 + 统一回执信封分类 + 生成脚本 `py_compile` 语法门 | 否 |
-| 工具面 / 文档一致性 | `tests/host.mjs` + `tests/docs.mjs` | `createToolSpecs` 的 33 个工具契约（名称 / 参数 / execute / 回执 / 超时预算）+ README / SKILL / locale / package / 矩阵与工具面一致 | 否 |
+| 工具面 / 文档一致性 | `tests/host.mjs` + `tests/docs.mjs` | `createToolSpecs` 的 34 个工具契约（名称 / 参数 / execute / 回执 / 超时预算）+ README / SKILL / locale / package / 矩阵与工具面一致 | 否 |
 | 通道 + 脚本层 | `tests/e2e.mjs` | RPC 通道 + 脚本在真实 FreeCAD 里的端到端行为（建模 / 体检 / 导出 / FEM / 快照…） | 是 |
-| 工具注册层 | `tests/host.mjs` + `install_bundle` → `applied` | 全部 33 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活；工具名 / 参数 / 回执契约由 host 测试断言 | 否 |
+| 工具注册层 | `tests/host.mjs` + `install_bundle` → `applied` | 全部 34 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活；工具名 / 参数 / 回执契约由 host 测试断言 | 否 |
 
 ## 跑法
 
@@ -65,6 +65,7 @@ $base = '<本目录绝对路径>'
 | `fc_partdesign` | execute_code（partDesignScript） | ✓ pd_create_body / pd_pad / pd_pocket / pd_fillet / pd_bad_pad / pd_rollback / pd_pattern_sketch / pd_pattern_pad / pd_pattern_pocket / pd_pattern / pd_pattern_props / pd_chamfer_sketch / pd_chamfer_pad / pd_chamfer / pd_extra_cleanup | create_body → rect 草图 → pad 6000 → pocket ThroughAll ≈5214.6 → fillet UseAllEdges（变小仍 valid）→ open-wire pad 失败 → 事务回滚无残留；pattern spacing=20/occurrences=3 体积 5748.67（只切 2 孔，x=70 副本落板外 no-op）且 Spacings=[20,20]；chamfer size=1 valid 且体积变小 |
 | （端到端）法兰盘验收 | 多工具组合（spreadsheet + sketch + partdesign + rt_do + audit + audit_mesh + export） | ✓ flange_build / flange_change / flange_audit / flange_mesh_audit / flange_step / flange_stl | 参数化建模 + 改参数重算体积断言 + solid-ok + 网格 PASS + STEP/STL 两件套 md5；v2.0.0 起走工具包装层 |
 | `fc_assembly` | execute_code（assemblyScript） | ✓ `tests/e2e-assembly.mjs`：A.create / add_part / add_link / ground / add_joint / drive90 / drive0 / release / suppress / explode / resume / dry_run / delete / status；B.build / create / add_part ×4 / ground / add_joint ×4 / solve / drive60（Crank yaw 60、Rod yaw −21.152、滑块销 x 186.9151 解析式）/ drive30 回位 / release | v2.2.0：显式 JCS（point + Z 轴 + x_axis）+ Detach + 9 种关节；drive = Fixed + 目标位形 + 小扰动重解 + achieved 校验（ASSEMBLY_DRIVE_FAILED）；重开后 ViewObject.Proxy 损坏自动 heal；新码 ASSEMBLY_FAILED / ASSEMBLY_SOLVE_FAILED / ASSEMBLY_DRIVE_FAILED |
+| `fc_enclosure` | execute_code（enclosureScript） | ✓ `tests/e2e-enclosure.mjs`：A.snap（rpi4b 预设 → ENCLOSURE_PASS，五关判据 fit/holes/snap/audit/mesh，Base/Lid 进文档）/ B.dry_run（reverted，零残留）/ C.press（ENCLOSURE_PASS）/ D.rpi5（rpi5 预设 → ENCLOSURE_PASS，dims 90.8×61.8×29.4，port_band [6.4,25.4] + 实体探针验开孔坐标 + rpi4b 右手性探针）/ E.zero2w（zero2w 预设 → ENCLOSURE_PASS，dims 70.8×35.8×18.4，port_band [6.4,13.0] + 实体探针验 front 三接口与三面实心墙） | v2.3.0 契约 op：板子尺寸→自动出盒+卡扣；z 带避让（接口带与卡扣窗口带错开）+ 悬臂卡扣（45° lead-in 斜坡 + undercut 卡肩）+ 抬盖测试证明咬合；新码 ENCLOSURE_PASS / ENCLOSURE_FAILED / ENCLOSURE_FIT_FAILED / SNAP_NOT_ENGAGED / ENCLOSURE_AUDIT_FAILED / ENCLOSURE_MESH_FAILED；v2.4.0 加 rpi5 预设 + usb_stack + 接口带含板厚 + 修 rpi4b 左右镜像；v2.5.0 加 zero2w 预设 + mini_hdmi / micro_usb 开孔 |
 
 ## unit.mjs 覆盖（116 断言）
 

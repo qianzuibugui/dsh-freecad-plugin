@@ -1,7 +1,7 @@
 # dsh-freecad-plugin 详情（v2.2.2）
 
-DSH × FreeCAD 直连插件：让 AI agent 通过 33 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
-v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出（原 33 工具 → 30），并新增 fc_launch 启动诊断 / 拉起（→ 31）；v2.1.0 新增 fc_measure 测量 / 干涉检查（→ 32）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）；v2.2.0 新增原生装配 `fc_assembly`（→ 33，13 读 + 20 写）；v2.2.1 修复 `fc_assembly drive` 的 Revolute 角度回绕误判（195° 读回 −165° 不再算失败）；v2.2.2 修复 `fc_assembly` 关节引用只 1 子元素、重开文档刷 invalid-reference 警告（补全为 element+vertex）。
+DSH × FreeCAD 直连插件：让 AI agent 通过 34 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
+v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出（原 33 工具 → 30），并新增 fc_launch 启动诊断 / 拉起（→ 31）；v2.1.0 新增 fc_measure 测量 / 干涉检查（→ 32）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）；v2.2.0 新增原生装配 `fc_assembly`（→ 33，13 读 + 20 写）；v2.2.1 修复 `fc_assembly drive` 的 Revolute 角度回绕误判（195° 读回 −165° 不再算失败）；v2.2.2 修复 `fc_assembly` 关节引用只 1 子元素、重开文档刷 invalid-reference 警告（补全为 element+vertex）；v2.3.0 新增外壳生成契约 op `fc_enclosure`（→ 34，13 读 + 21 写）：板子尺寸 → 自动出盒 + 卡扣，五关验收判据；v2.4.0 新增 `BOARD_PRESETS.rpi5`（官方 STEP 实测接口布局）+ `usb_stack` 开孔 + 预设可给 cav_z + 接口带高计入板厚（腔高不够直接报错）+ 修 rpi4b 左右镜像；v2.5.0 新增 `BOARD_PRESETS.zero2w`（Raspberry Pi Zero 2 W：65×30、孔距 58×23、板厚 1.6）+ `mini_hdmi` / `micro_usb` 开孔，工具数仍 34。
 
 ## 架构
 
@@ -71,6 +71,7 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 | `fc_spreadsheet` | Spreadsheet 参数表：create / set（cells + alias + 公式）/ status / bind（对象属性 ← 表达式）/ unbind → 每格 contents/value/alias + used_range + state + errors + 表达式引用清单；`dry_run=true` 预检回滚 | 写 |
 | `fc_partdesign` | PartDesign 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ status → valid / solids / volume / area / bbox / tip / group；失败事务回滚（openTransaction → abortTransaction，无残留）；`dry_run=true` 预检回滚 | 写 |
 | `fc_assembly` | 原生装配 Assembly（Ondsel 求解器）：create / add_part（移入或 App::Link）/ ground / add_joint（9 种：Fixed·Revolute·Cylindrical·Slider·Ball·Distance·Parallel·Perpendicular·Angle；显式 JCS：point + Z 轴 + 可选 x_axis；ref 默认 Face1）/ solve / status / drive（Revolute 角度 deg · Slider 距离 mm）/ release / suppress / delete / explode / resume → solve 返回码 + components + joints；自动 heal 重开后损坏的关节 ViewObject.Proxy；`dry_run=true` 预检回滚 | 写 |
+| `fc_enclosure` | 外壳生成契约 op：板子尺寸 → 自动出盒 + 卡扣，一次调用自带五关验收判据（fit / holes 实测孔距 / snap 抬盖测试 / audit / mesh）；board 预设名（rpi4b / rpi5 / zero2w，预设带 cav_z）或 board_w/h + mount_pitch_x/y + ports（含 usb_stack 叠层 / mini_hdmi / micro_usb）；closure: snap（悬臂卡扣，45° lead-in 斜坡 + undercut 卡肩）/ press（压合唇）；内建 z 带避让（接口带高含板厚，腔高不够报错）；`dry_run=true` 预检回滚 | 写 |
 
 ## 回执信封（v2.1.0）
 
@@ -127,7 +128,7 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
   （pyLit / 格式分支 / 精度注入 / 标记行）+ skill.js frontmatter 解析 + 出口消毒门 + 生成脚本
   `python -m py_compile` 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+
   统一回执信封分类（`lib/envelope.js`）、导出回读 / dry_run / 测量 / 能力矩阵、daemon 看护（busy 跳过 / 不误杀）、fc_measure timeout 预算、**fc_assembly**（JCS / 驱动 / heal / 回执 / 新码），**116 断言**。
-- `tests/host.mjs` —— **工具面层**（无需 FreeCAD）：`createToolSpecs` 的 33 个工具注册契约、参数校验、
+- `tests/host.mjs` —— **工具面层**（无需 FreeCAD）：`createToolSpecs` 的 34 个工具注册契约、参数校验、
   超时预算，**17 断言**。
 - `tests/docs.mjs` —— **文档一致性**（无需 FreeCAD）：README / SKILL / locale / package / 矩阵
   与工具面一致，**13 断言**。

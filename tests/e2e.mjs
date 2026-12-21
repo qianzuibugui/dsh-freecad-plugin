@@ -80,15 +80,15 @@ say('ping', ping);
 if (!ping.ok)
     die('ping 失败: ' + String(ping.error));
 
-// 1b) v2.1.0：fc_health 能力矩阵（结构化 capabilities + 文本矩阵 + 32 工具）
+// 1b) v2.1.0：fc_health 能力矩阵（结构化 capabilities + 文本矩阵 + 34 工具）
 const health = await e2eTool('fc_health').execute({}, {});
 say('health', { ok: health.ok, code: health.code, summary: health.capabilities && health.capabilities.summary });
 expect('health.ok', health.ok === true, health.text.slice(0, 200));
 expect('health.matrix', health.capabilities && health.capabilities.rpc.state === 'ok' &&
-    health.capabilities.summary && health.capabilities.summary.registered === 32 &&
-    Array.isArray(health.capabilities.tools) && health.capabilities.tools.length === 32,
+    health.capabilities.summary && health.capabilities.summary.registered === 34 &&
+    Array.isArray(health.capabilities.tools) && health.capabilities.tools.length === 34,
     'capabilities=' + JSON.stringify(health.capabilities && health.capabilities.summary));
-expect('health.matrix.text', String(health.text).includes('能力矩阵:') && String(health.text).includes('tools: 32 已注册'),
+expect('health.matrix.text', String(health.text).includes('能力矩阵:') && String(health.text).includes('tools: 34 已注册'),
     String(health.text).slice(-300));
 
 // 2) 清掉旧测试文档（软失败：不阻断，但重名导致 create 失败会被下面的断言抓到）
