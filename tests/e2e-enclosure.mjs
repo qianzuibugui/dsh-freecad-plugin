@@ -197,7 +197,7 @@ expect('A-tall.no_residual', tallN === 0, 'object count = ' + tallN + ' raw=' + 
 // ─────────────────────────── B) dry_run 回滚（零残留）───────────────────────────
 const crB = await rpcCall('create_document', ['fc_enclosure_e2e_dry'], { timeoutMs: 20000 });
 const docB = String(resOf(crB).document_name);
-r = await call({ board: 'rpi4b', closure: 'snap', doc_name: docB, dry_run: true });
+r = await call({ board: 'rpi4b', closure: 'snap', doc_name: docB, dry_run: true, timeout: 240 });
 expect('B.dry_run', r.ok === true && resOf(r).dry_run === true && resOf(r).reverted === true, String(r.text).slice(0, 300));
 const dryObjsPy =
     'import FreeCAD as App\n' +
@@ -378,6 +378,21 @@ for (const k of ['front_wall_solid', 'band_above', 'band_below', 'back_wall', 'l
     'front_micro_usb_otg_high', 'front_micro_usb_pwr_high', 'front_mini_hdmi_above', 'corner_material', 'seam_material'])
     expect('E.probe.' + k, probeE[k] === true, '期望实心，得到 ' + String(probeE[k]) + ' raw=' + probeETxt.slice(0, 200));
 expect('E.probe.notch_lid', lprobeE.notch_lid === false, '顶盖指槽应被挖空，得到 ' + String(lprobeE.notch_lid) + ' raw=' + probeETxt.slice(0, 200));
+
+// ─────────── F) v2.7.0 host 参数校验：非法参数在进入 FreeCAD 之前被拦截 ───────────
+const hostBad = [
+    [{ board: 'rpi4b', wall: 0 }, 'wall'],
+    [{ board: 'rpi4b', ports: { front: [['usbc', 2]] } }, '接口开窗越界'],
+    [{ board: 'rpi4b', ports: { front: [['usbc', 10], ['hdmi', 13]] } }, '接口开窗重叠'],
+    [{ board: 'rpi4b', snap_sides: 'left,diagonal' }, '不认识的卡扣边'],
+    [{ board: 'rpi4b', cav_z: 12 }, 'snap_sides 与接口带冲突'],
+];
+for (const [args, needle] of hostBad) {
+    const hr = await enc.execute(args, {});
+    say('host_invalid_' + needle, { ok: hr.ok, code: hr.code });
+    expect('F.host_invalid.' + needle, hr.ok === false && hr.code === 'INVALID_ARGS' &&
+        String(hr.text).includes(needle), JSON.stringify(hr).slice(0, 300));
+}
 
 // 收尾：关掉本测试的文档
 const cleanEnd = await rpcCall('execute_code', [cleanupPy, null, false], { timeoutMs: 30000 });

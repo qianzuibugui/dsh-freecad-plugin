@@ -2,7 +2,7 @@
 
 [中文](README.md) · English
 
-**Current version: v2.6.1** (34 tools · 13 read + 21 write)
+**Current version: v2.7.0** (34 tools · 13 read + 21 write)
 
 **Let the AI operate FreeCAD on your own computer directly, turning a one-sentence request into a manufacturable, recomputable mechanical-part engineering package.**
 
@@ -149,8 +149,8 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 
 | Layer | File | Verifies | Needs FreeCAD? |
 |---|---|---|---|
-| Pure functions | `tests/unit.mjs` | **141 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) + **fc_enclosure** (presets / z-band / criteria / v2.6.0 per-port openings / outer fillets / seam chamfer / two-sided snaps / finger notch) + v2.6.1 quality-gate / axis measurement / transaction / detection fixes | No, seconds |
-| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **21 + 16 assertions**: 34-tool registration contract / argument validation / timeout budgets; README / SKILL / locale / package / matrix consistent with the tool surface; VERSION / market-entry.json current state | No, seconds |
+| Pure functions | `tests/unit.mjs` | **158 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) + **fc_enclosure** (presets / z-band / criteria / v2.6.0 per-port openings / outer fillets / seam chamfer / two-sided snaps / finger notch) + v2.6.1 quality-gate / axis measurement / transaction / detection fixes + v2.7.0 host argument validation / timeout budgets / still_running / incremental UTF-8 decoding | No, seconds |
+| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **25 + 16 assertions**: 34-tool registration contract / argument validation / timeout budgets; README / SKILL / locale / package / matrix consistent with the tool surface; VERSION / market-entry.json current state | No, seconds |
 | End-to-end | `tests/e2e.mjs` | **Full flow** against a real FreeCAD: modeling / audit / four-format export (with readback verification) / measurement / async / object CRUD / FEM / snapshot restore / comments / mesh / sketch / parameter table / feature tree / pattern+chamfer / **full flange-package acceptance (through the tool layer)** / **assembly e2e (`tests/e2e-assembly.mjs`: create → ground → add_joint → drive → release → explode → resume)** | Yes, 2–4 minutes |
 | Behavior matrix | `tests/BEHAVIOR_MATRIX.md` | One table tracing "every tool → underlying method → which tests cover it"; **no uncovered tool allowed** | — |
 
@@ -234,7 +234,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `fc_spreadsheet` | Parameter tables: create / set (cells + alias + formulas) / status / bind (object property ← expression) / unbind; `dry_run=true` preflights and rolls back |
 | `fc_partdesign` | Feature tree: create_body / add_feature (pad / pocket / fillet / chamfer / pattern) / status; failures roll back the transaction; `dry_run=true` preflights and rolls back |
 | `fc_assembly` | Native assembly: create / add_part (move in or App::Link) / ground / add_joint (Fixed·Revolute·Cylindrical·Slider·Ball·Distance·Parallel·Perpendicular·Angle; explicit JCS: point + Z axis + optional x_axis) / solve / status / drive (Revolute deg · Slider mm) / release / suppress / delete / explode / resume → solve code + components + joints; auto-heals a broken joint ViewObject.Proxy after reopen; `dry_run=true` preflights and rolls back |
-| `fc_enclosure` | Enclosure generator · contract op: board dimensions → automatic box + snap-fit, one call with five built-in acceptance criteria (fit / holes measured pitch / snap lift-test locks / audit solids / mesh watertight); give a board preset (rpi4b / rpi5 / zero2w, with its own cav_z) or board_w/h + mount_pitch_x/y + ports (incl. usb_stack / mini_hdmi / micro_usb); closure: snap (cantilever snap, 45° lead-in ramp + undercut catch shoulder) / press (press-fit lip); built-in z-band avoidance (port band and snap-window band auto-offset); v2.6.0 styling: per-port openings at real connector height (rounded corners + outer chamfer), outer vertical fillets + seam/bottom/top chamfers, two default snaps (auto picks the opposite pair with fewest ports) + finger notch on a non-snap side; `dry_run=true` preflights and rolls back |
+| `fc_enclosure` | Enclosure generator · contract op: board dimensions → automatic box + snap-fit, one call with five built-in acceptance criteria (fit / holes measured pitch / snap lift-test locks / audit solids / mesh watertight); give a board preset (rpi4b / rpi5 / zero2w, with its own cav_z) or board_w/h + mount_pitch_x/y + ports (incl. usb_stack / mini_hdmi / micro_usb); closure: snap (cantilever snap, 45° lead-in ramp + undercut catch shoulder) / press (press-fit lip); built-in z-band avoidance (port band and snap-window band auto-offset); v2.6.0 styling: per-port openings at real connector height (rounded corners + outer chamfer), outer vertical fillets + seam/bottom/top chamfers, two default snaps (auto picks the opposite pair with fewest ports) + finger notch on a non-snap side; v2.7.0 host argument validation (finite positive numbers / ports shape·bounds·overlap / snap-band conflicts → INVALID_ARGS) + optional timeout (default 300s / max 1800s); `dry_run=true` preflights and rolls back |
 
 ---
 
@@ -260,7 +260,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | [`docs/DETAIL.md`](docs/DETAIL.md) | Architecture, prerequisites, troubleshooting, tools and configuration |
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | Host integration contract (egress sanitization gate / daemon supervision / registration isolation) |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | Install guide written for AI |
-| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.6.1) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.7.0) |
 | `skills/freecad-modeling/SKILL.md` | Modeling / FEM / delivery SOP (the AI's operations manual) |
 | `tests/BEHAVIOR_MATRIX.md` | Test-coverage traceability |
 

@@ -5,7 +5,7 @@ description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，34 �
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-> 当前版本：v2.6.1 · 34 个 `fc_*` 工具
+> 当前版本：v2.7.0 · 34 个 `fc_*` 工具
 
 用 34 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
 
@@ -151,6 +151,7 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 - **FreeCAD 没开**：先 `fc_launch` 诊断（端口通不通、FreeCAD.exe / addon 装没装到）；确需启动再显式传 `launch=true`（默认只诊断、绝不 spawn）。拉起的进程不受插件管理，插件卸载不会 kill 它。
 - **RPC 前提**：FreeCAD 启动 + FreeCADMCP addon（`auto_start_rpc` 配置已就位）。addon 装在**版本化**配置目录 `%APPDATA%\FreeCAD\v26-3\Mod\FreeCADMCP`——根目录 `FreeCAD\Mod` 不会被扫描。
 - **GUI 线程约束**：`execute_code` 同步占 GUI 线程，FreeCAD 窗口卡住是正常现象——此时等它跑完，别反复重试堆积任务。超时后任务可能还在跑：回执带 task_id 与 mutation=still_running，先 `fc_health` 看 quiescent 再动，重活直接改 `fc_rt_do_async`。
+- **可选 timeout（v2.7.0）**：`fc_sketch` / `fc_spreadsheet` / `fc_partdesign` / `fc_enclosure` 可传 `timeout` 秒（默认 300，上限 1800），重活调大；`still_running` 回执保留 `task_id`（`TIMEOUT_STILL_RUNNING`），先 `fc_task_status` 取结果，别重发。
 - **命名空间持久**：`_EXEC_NAMESPACE` 是 addon 模块级字典，跨所有 `fc_rt_do`/`fc_rt_do_async` 调用存活——变量不用每次重取；给变量加任务前缀（如 `flange_shape`），避免短名字覆盖别的任务的变量。
 - **文档名净化**：`newDocument("My Doc")` 实际叫 `My_Doc`；重名自动加后缀。一切后续调用用返回体里的实际名。
 - **rollback 的边界**：`fc_rt_do rollback=true` 只恢复 undo 可记录的改动；Boolean / 删面这类拓扑改动回不去。risky 操作前先 `fc_rt_see` 截图存证 / `fc_snapshot`。
@@ -195,7 +196,7 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 | `fc_spreadsheet` | Spreadsheet 参数表（create / set cells+alias+公式 / status / bind 对象属性←表达式 / unbind → 每格值 + state + errors + 引用清单；`dry_run=true` 预检回滚） | 写 |
 | `fc_partdesign` | PartDesign 特征树（create_body / add_feature pad·pocket·fillet·chamfer·pattern / status → valid·solids·volume·area·bbox·tip·group；失败事务回滚无残留；`dry_run=true` 预检回滚） | 写 |
 | `fc_assembly` | 原生装配 Assembly（create / add_part / ground / add_joint 显式 JCS / solve / status / drive / release / suppress / delete / explode / resume → solve 返回码 + components + joints；drive 按关节局部轴量转角（components 带 quaternion / axis_angle）；写操作事务化（失败回滚 + rolled_back）；自动 heal 重开后的关节 Proxy；`dry_run=true` 预检回滚） | 写 |
-| `fc_enclosure` | 外壳生成契约 op：板子尺寸 → 自动出盒 + 卡扣，一次调用自带五关验收判据（fit / holes 实测孔距 / snap 抬盖测试 / audit / mesh）；board 预设名（rpi4b / rpi5 / zero2w，预设带 cav_z）或 board_w/h + mount_pitch + ports（含 usb_stack / mini_hdmi / micro_usb）；closure: snap（悬臂卡扣，45° lead-in 斜坡 + undercut 卡肩）/ press（压合唇）；内建 z 带避让（实际开孔包络，腔高不够报错）；v2.6.0 造型：接口按真实高度独立开窗（port_clearance / port_fillet / port_chamfer）、外竖边 corner_radius + 接缝 seam_chamfer + 底/顶倒角、默认双卡扣（snap_sides=auto）+ 无卡扣边指槽（finger_notch）；`dry_run=true` 预检回滚 | 写 |
+| `fc_enclosure` | 外壳生成契约 op：板子尺寸 → 自动出盒 + 卡扣，一次调用自带五关验收判据（fit / holes 实测孔距 / snap 抬盖测试 / audit / mesh）；board 预设名（rpi4b / rpi5 / zero2w，预设带 cav_z）或 board_w/h + mount_pitch + ports（含 usb_stack / mini_hdmi / micro_usb）；closure: snap（悬臂卡扣，45° lead-in 斜坡 + undercut 卡肩）/ press（压合唇）；内建 z 带避让（实际开孔包络，腔高不够报错）；v2.6.0 造型：接口按真实高度独立开窗（port_clearance / port_fillet / port_chamfer）、外竖边 corner_radius + 接缝 seam_chamfer + 底/顶倒角、默认双卡扣（snap_sides=auto）+ 无卡扣边指槽（finger_notch）；v2.7.0 host 参数校验（数值有限为正 / ports 形状·边界·重叠 / snap 带冲突 → INVALID_ARGS）+ timeout 可选（默认 300s / 上限 1800s）；`dry_run=true` 预检回滚 | 写 |
 
 ## 深水参考（随包 references/，按分支取读）
 

@@ -27,6 +27,8 @@
 > **v2.6.0 更新（2026-12-21）**：`fc_enclosure` 造型优化——接口按真实高度独立开窗（`port_clearance` 0.4 / `port_fillet` 0.8 / `port_chamfer` 0.4），外竖边 `corner_radius` 2.4 + 接缝 `seam_chamfer` 0.5 + 底/顶倒角，默认只保留对边 2 个卡扣（`snap_sides=auto` 选端口最少的对边）并在无卡扣边做 8×1.2 指槽（`finger_notch`）；回执加 `dims.ports` / `dims.style` 与「造型 / 卡扣 / 指槽」行；`dims.port_band` 改为实际开孔包络（rpi4b/rpi5 [8.5,25.4]、zero2w [8.6,13.0]）；单测 132 / host 21 / e2e-enclosure 更新 D/E 段（实际孔高 + 双卡扣 + 指槽 + 圆角/倒角探针）；工具数仍 34。
 >
 > **v2.6.1 更新（2026-12-21）**：质量门 / 诊断 / 事务纠偏——`fc_enclosure` 五关判据改用真实几何（fit 板实体 common + 包络 + 四边实测间隙 + z 净空；holes n==4 且中心位置对；snap 逐边咬合；mesh 纳入 self_int / invalid_points / corrupted_facets；audit 体积 > 0）；`fc_assembly drive` 按关节 JCS 局部 Z（四元数）量转角（components 加 quaternion / axis_angle，yaw 保留）；写操作统一事务回滚（fc_enclosure / fc_assembly / fc_partdesign create_body，失败 abort + rolled_back + 实际对象名）；`fc_health` restricted 下所有写工具 degraded、RPC down 时 fc_launch 不再 unavailable、detectAddonDir 版本化目录优先；单测 141 / host 21 / docs 16；工具数仍 34。
+>
+> **v2.7.0 更新（2026-12-21）**：参数可靠性——新增 `lib/enclosure-args.js` 做 `fc_enclosure` host 层校验（有限正数 / ports 形状·边界·重叠 / snap_sides 合法 / snap 带冲突 → `INVALID_ARGS`，不进入 FreeCAD）；`fc_enclosure` / `fc_sketch` / `fc_spreadsheet` / `fc_partdesign` 可选 `timeout`（默认 300s / 上限 1800s，RPC 预算 +15s，`T.model=HOST_MAX`），`still_running` 回执保留 `task_id`（`TIMEOUT_STILL_RUNNING`）并指引 `fc_task_status`；RPC 子进程 stdout/stderr 改用 `StringDecoder` 增量解码（`createUtf8Stream`）修复多字节 UTF-8 跨 chunk 截断；单测 158 / host 25 / docs 16；工具数仍 34。
 
 ---
 
@@ -222,4 +224,4 @@
 
 ---
 
-*最后更新：2026-12-21 · v2.6.1（质量门 / 诊断 / 事务纠偏）· 历史计划依据 ROADMAP e74e0fd*
+*最后更新：2026-12-21 · v2.7.0（参数可靠性）· 历史计划依据 ROADMAP e74e0fd*

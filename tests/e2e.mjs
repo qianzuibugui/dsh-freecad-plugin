@@ -226,9 +226,9 @@ const measureClosePy = [
 const measureClose = await rpcCall('execute_code', [measureClosePy, null, false], { timeoutMs: 30000 });
 expect('measure.cleanup', execTextOf(measureClose).includes('MEASURE_CLEAN'), execTextOf(measureClose).slice(0, 180));
 
-const drySketch = await e2eTool('fc_sketch').execute({ action: 'create', doc_name: docName, sketch: 'E2EDrySketch', dry_run: true }, {});
-const drySheet = await e2eTool('fc_spreadsheet').execute({ action: 'create', doc_name: docName, sheet: 'E2EDrySheet', dry_run: true }, {});
-const dryBody = await e2eTool('fc_partdesign').execute({ action: 'create_body', doc_name: docName, body: 'E2EDryBody', dry_run: true }, {});
+const drySketch = await e2eTool('fc_sketch').execute({ action: 'create', doc_name: docName, sketch: 'E2EDrySketch', dry_run: true, timeout: 120 }, {});
+const drySheet = await e2eTool('fc_spreadsheet').execute({ action: 'create', doc_name: docName, sheet: 'E2EDrySheet', dry_run: true, timeout: 120 }, {});
+const dryBody = await e2eTool('fc_partdesign').execute({ action: 'create_body', doc_name: docName, body: 'E2EDryBody', dry_run: true, timeout: 120 }, {});
 say('dry_run', { sketch: drySketch.ok, sheet: drySheet.ok, body: dryBody.ok });
 expect('dry_run.sketch', drySketch.ok === true && drySketch.text.includes('dry_run: true') && drySketch.text.includes('已回滚'),
     drySketch.text.slice(0, 200));

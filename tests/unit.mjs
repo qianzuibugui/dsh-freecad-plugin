@@ -18,10 +18,11 @@ import { fileURLToPath } from 'node:url';
 import { auditScript, exportScript, snapshotScript, restoreScript, reloadSafetyScript, femProbeScript, activate3DViewScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript, measureScript, assemblyScript, enclosureScript } from '../lib/scripts.js';
 import { parseSkillFrontmatter } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute, capText } from '../lib/sanitize.js';
-import { findPython, pingDaemons, __test as rpcTest } from '../lib/rpc.js';
+import { findPython, pingDaemons, createUtf8Stream, __test as rpcTest } from '../lib/rpc.js';
 import { probePort, freecadExeCandidates, findFreeCADExe, formatLaunchReport, addonDirCandidates, detectAddonDir, isLegacyAddonDir } from '../lib/launch.js';
 import { applyEnvelope, classifyReceipt, CODES, isKnownCode } from '../lib/envelope.js';
 import { createToolSpecs, __internals } from '../lib/tool-specs.js';
+import { validateEnclosureArgs } from '../lib/enclosure-args.js';
 import { buildCapabilityMatrix, formatCapabilityMatrix, EXPORT_FORMATS } from '../lib/capabilities.js';
 import net from 'node:net';
 
@@ -1166,6 +1167,224 @@ t('enclosure: envelope 新码 ENCLOSURE_* / SNAP_NOT_ENGAGED + classifyReceipt',
     assert.deepEqual(classifyReceipt('fc-enclosure', '✗ 内腔太矮：接口开孔带顶 14.5 ≥ 卡扣窗口底 15.0'), { ok: false, code: 'ENCLOSURE_FAILED' });
     assert.equal(CODES.ENCLOSURE_PASS.ok, true);
     assert.equal(CODES.SNAP_NOT_ENGAGED.ok, false);
+});
+
+// ── enclosure-args.js: host 参数校验（v2.7.0）──
+t('enclosure-args: rpi4b 预设通过校验并展开全部默认值', () => {
+    const v = validateEnclosureArgs({}, __internals.BOARD_PRESETS.rpi4b);
+    assert.equal(v.error, undefined, v.error);
+    const x = v.value;
+    assert.equal(x.boardW, 85);
+    assert.equal(x.boardH, 56);
+    assert.equal(x.boardT, 1.5);
+    assert.equal(x.pitchX, 58);
+    assert.equal(x.pitchY, 49);
+    assert.equal(x.mountDia, 2.7);
+    assert.equal(x.cavZ, 27);
+    assert.equal(x.wall, 2.4);
+    assert.equal(x.floor, 2.4);
+    assert.equal(x.clearance, 0.5);
+    assert.equal(x.standoffH, 5);
+    assert.equal(x.standoffOd, 6);
+    assert.equal(x.pilotDia, 2.2);
+    assert.equal(x.snapGap, 0.8);
+    assert.equal(x.snapHook, 2);
+    assert.equal(x.snapLip, 0.5);
+    assert.equal(x.snapLeadIn, 1);
+    assert.equal(x.cornerRadius, 2.4);
+    assert.equal(x.seamChamfer, 0.5);
+    assert.equal(x.portClearance, 0.4);
+    assert.equal(x.portFillet, 0.8);
+    assert.equal(x.portChamfer, 0.4);
+    assert.equal(x.notchWidth, 8);
+    assert.equal(x.notchHeight, 1.2);
+    assert.equal(x.closure, 'snap');
+    assert.equal(x.snapSides, 'auto');
+    assert.equal(x.fingerNotch, true);
+    assert.deepEqual(x.ports, __internals.BOARD_PRESETS.rpi4b.ports);
+});
+t('enclosure-args: 显式参数优先 + 数字字符串 + ports JSON + 大小写/分号规范化', () => {
+    const v = validateEnclosureArgs({
+        board: 'zero2w', board_w: '70', cav_z: '18',
+        ports: '{"front":[["USBC",11.5]]}',
+        closure: 'press', snap_sides: ' left ; right , left ', finger_notch: false,
+    }, __internals.BOARD_PRESETS.zero2w);
+    assert.equal(v.error, undefined, v.error);
+    assert.equal(v.value.board, 'zero2w');
+    assert.equal(v.value.boardW, 70);
+    assert.equal(v.value.cavZ, 18);
+    assert.equal(v.value.closure, 'press');
+    assert.equal(v.value.snapSides, 'left,right');
+    assert.equal(v.value.fingerNotch, false);
+    assert.deepEqual(v.value.ports, { front: [['usbc', 11.5]] });
+});
+t('enclosure-args: 无预设时只要求四个板参，其余落默认值', () => {
+    const v = validateEnclosureArgs({ board_w: 40, board_h: 30, mount_pitch_x: 25, mount_pitch_y: 20 });
+    assert.equal(v.error, undefined, v.error);
+    assert.equal(v.value.board, '');
+    assert.equal(v.value.boardT, 1.5);
+    assert.equal(v.value.inset, 3.5);
+    assert.equal(v.value.mountDia, 2.75);
+    assert.equal(v.value.wall, 2.4);
+    assert.equal(v.value.cavZ, 16);
+    assert.equal(v.value.snapSides, 'auto');
+    assert.deepEqual(v.value.ports, {});
+});
+t('enclosure-args: 数值必须有限为正（负数 / 0 / NaN / Infinity / 布尔 / 空串 / 非数字串）', () => {
+    for (const bad of [-1, 0, NaN, Infinity, -Infinity, true, false, '', '   ', 'abc', [], {}]) {
+        const v = validateEnclosureArgs({ wall: bad }, __internals.BOARD_PRESETS.rpi4b);
+        assert.ok(v.error && v.error.includes('wall'), 'wall=' + String(bad) + ' → ' + JSON.stringify(v));
+    }
+});
+t('enclosure-args: 描述为「0 = 关闭」的五个参数允许 0，其他参数不接受 0', () => {
+    const v = validateEnclosureArgs({
+        corner_radius: 0, seam_chamfer: '0', port_clearance: 0, port_fillet: 0, port_chamfer: 0,
+    }, __internals.BOARD_PRESETS.rpi4b);
+    assert.equal(v.error, undefined, v.error);
+    assert.equal(v.value.cornerRadius, 0);
+    assert.equal(v.value.seamChamfer, 0);
+    assert.equal(v.value.portClearance, 0);
+    assert.equal(v.value.portFillet, 0);
+    assert.equal(v.value.portChamfer, 0);
+    const bad = validateEnclosureArgs({ wall: 0 }, __internals.BOARD_PRESETS.rpi4b);
+    assert.ok(bad.error && bad.error.includes('wall'), bad.error);
+});
+t('enclosure-args: 结构关系 —— 底孔 < 铜柱外径，安装孔不越板边', () => {
+    const a = validateEnclosureArgs({ pilot_dia: 6, standoff_od: 6 }, __internals.BOARD_PRESETS.rpi4b);
+    assert.ok(a.error && a.error.includes('pilot_dia 必须 < standoff_od'), a.error);
+    const b = validateEnclosureArgs({ mount_inset: 1, mount_dia: 2.75 }, __internals.BOARD_PRESETS.rpi4b);
+    assert.ok(b.error && b.error.includes('安装孔越界'), b.error);
+    const c = validateEnclosureArgs({ mount_pitch_x: 90 }, __internals.BOARD_PRESETS.rpi4b);
+    assert.ok(c.error && c.error.includes('安装孔越界'), c.error);
+    const d = validateEnclosureArgs({ mount_pitch_y: 60 }, __internals.BOARD_PRESETS.rpi4b);
+    assert.ok(d.error && d.error.includes('安装孔越界'), d.error);
+});
+t('enclosure-args: ports 形状错误（JSON / 对象 / 边名 / 数组 / 两元组 / 类型 / 位置）', () => {
+    const cases = [
+        ['not json', 'ports 不是合法 JSON'],
+        [[], 'ports 必须是对象'],
+        [{ top: [] }, '不认识的边'],
+        [{ front: 'usbc' }, 'ports.front 必须是数组'],
+        [{ front: [['usbc']] }, '需要 [type, pos] 两元数组'],
+        [{ front: [['blueray', 10]] }, '不认识的接口类型'],
+        [{ front: [['usbc', 'x']] }, '位置必须是有限数值'],
+        [{ front: [['usbc', true]] }, '位置必须是有限数值'],
+    ];
+    for (const [ports, needle] of cases) {
+        const v = validateEnclosureArgs({ ports }, __internals.BOARD_PRESETS.rpi4b);
+        assert.ok(v.error && v.error.includes(needle), JSON.stringify(ports) + ' → ' + JSON.stringify(v));
+    }
+});
+t('enclosure-args: 接口开窗越界（长边量 board_w、短边量 board_h）与同边重叠', () => {
+    const a = validateEnclosureArgs({ ports: { front: [['usbc', 2]] } }, __internals.BOARD_PRESETS.rpi4b);
+    assert.ok(a.error && a.error.includes('接口开窗越界'), a.error);
+    const b = validateEnclosureArgs({ ports: { right: [['eth', 5]] } }, __internals.BOARD_PRESETS.rpi4b);
+    assert.ok(b.error && b.error.includes('接口开窗越界'), b.error);
+    const c = validateEnclosureArgs({
+        ports: { front: [['usbc', 10], ['hdmi', 13]] },
+    }, __internals.BOARD_PRESETS.rpi4b);
+    assert.ok(c.error && c.error.includes('接口开窗重叠'), c.error);
+});
+t('enclosure-args: 相邻接口开窗刚好贴边不算重叠', () => {
+    const v = validateEnclosureArgs({
+        ports: { front: [['usbc', 10], ['hdmi', 18.75]] },
+    }, __internals.BOARD_PRESETS.rpi4b);
+    assert.equal(v.error, undefined, v.error);
+    assert.deepEqual(v.value.ports.front, [['usbc', 10], ['hdmi', 18.75]]);
+});
+t('enclosure-args: snap_sides 规范化 + 空 / 非法值', () => {
+    const a = validateEnclosureArgs({ snap_sides: ' left ; right , left ' }, __internals.BOARD_PRESETS.rpi4b);
+    assert.equal(a.error, undefined, a.error);
+    assert.equal(a.value.snapSides, 'left,right');
+    assert.equal(validateEnclosureArgs({}, __internals.BOARD_PRESETS.rpi4b).value.snapSides, 'auto');
+    assert.equal(validateEnclosureArgs({ snap_sides: 'AUTO' }, __internals.BOARD_PRESETS.rpi4b).value.snapSides, 'auto');
+    assert.equal(validateEnclosureArgs({ snap_sides: '' }, __internals.BOARD_PRESETS.rpi4b).value.snapSides, 'auto');
+    const b = validateEnclosureArgs({ snap_sides: 'left,diagonal' }, __internals.BOARD_PRESETS.rpi4b);
+    assert.ok(b.error && b.error.includes('不认识的卡扣边'), b.error);
+    const c = validateEnclosureArgs({ snap_sides: ' , ' }, __internals.BOARD_PRESETS.rpi4b);
+    assert.ok(c.error && c.error.includes('snap_sides 不能为空'), c.error);
+});
+t('enclosure-args: snap 窗口带与接口带冲突 → 明确建议加大 cav_z；press 不受限', () => {
+    const c = validateEnclosureArgs({ cav_z: 12 }, __internals.BOARD_PRESETS.rpi4b);
+    assert.ok(c.error && c.error.includes('snap_sides 与接口带冲突'), c.error);
+    assert.ok(c.error.includes('加大 cav_z'), c.error);
+    assert.ok(c.error.includes('建议 ≥'), c.error);
+    const p = validateEnclosureArgs({ cav_z: 12, closure: 'press' }, __internals.BOARD_PRESETS.rpi4b);
+    assert.equal(p.error, undefined, p.error);
+    const n = validateEnclosureArgs({ cav_z: 12, ports: {} }, __internals.BOARD_PRESETS.rpi4b);
+    assert.equal(n.error, undefined, n.error);
+});
+t('enclosure-args: 缺板参时列出缺失项，错误可累计', () => {
+    const m = validateEnclosureArgs({ board_w: 85 }, null);
+    assert.ok(m.error && m.error.includes('需要 board 预设名'), m.error);
+    for (const k of ['board_h', 'mount_pitch_x', 'mount_pitch_y'])
+        assert.ok(m.error.includes(k), m.error);
+    const n = validateEnclosureArgs(null);
+    assert.ok(n.error && n.error.includes('board_w'), n.error);
+    const multi = validateEnclosureArgs({
+        wall: -1, floor: 0, ports: { top: [] },
+    }, __internals.BOARD_PRESETS.rpi4b);
+    assert.ok(multi.error.includes('wall') && multi.error.includes('floor') && multi.error.includes('不认识的边'), multi.error);
+});
+t('v2.7: invalidArgs 统一 INVALID_ARGS + ✗ 前缀', () => {
+    const a = __internals.invalidArgs('bad arg');
+    assert.equal(a.ok, false);
+    assert.equal(a.code, 'INVALID_ARGS');
+    assert.equal(a.text, '✗ bad arg');
+    assert.equal(__internals.invalidArgs('✗ already').text, '✗ already');
+});
+t('v2.7: stillRunningResult 保留 task_id，指引 fc_task_status 而不是重发', () => {
+    assert.equal(__internals.stillRunningResult('fc_sketch', { mutation_outcome: 'completed' }), null);
+    assert.equal(__internals.stillRunningResult('fc_sketch', null), null);
+    const a = __internals.stillRunningResult('fc_sketch', {
+        mutation_outcome: 'still_running', task_id: 'fc:12', error: 'GUI dispatch timed out',
+    });
+    assert.equal(a.ok, false);
+    assert.equal(a.code, 'TIMEOUT_STILL_RUNNING');
+    assert.equal(a.task_id, 'fc:12');
+    assert.ok(a.text.includes('task_id: fc:12'), a.text);
+    assert.ok(a.text.includes('fc_task_status'), a.text);
+    assert.ok(a.text.includes('不要直接重发'), a.text);
+    assert.ok(a.text.includes('GUI dispatch timed out'), a.text);
+    const b = __internals.stillRunningResult('fc_measure', { mutation_outcome: 'still_running' });
+    assert.equal(b.ok, false);
+    assert.equal(b.code, 'TIMEOUT_STILL_RUNNING');
+    assert.equal(Object.prototype.hasOwnProperty.call(b, 'task_id'), false);
+    assert.ok(b.text.includes('fc_task_status'), b.text);
+});
+t('v2.7: resolveExecTimeout 默认 300s / 显式值 / 上限 1800s / 非法值', () => {
+    assert.deepEqual(__internals.resolveExecTimeout(), { seconds: 300, rpcMs: 315000 });
+    assert.deepEqual(__internals.resolveExecTimeout(undefined, 60), { seconds: 60, rpcMs: 75000 });
+    assert.deepEqual(__internals.resolveExecTimeout('600'), { seconds: 600, rpcMs: 615000 });
+    assert.deepEqual(__internals.resolveExecTimeout(9999), { seconds: 1800, rpcMs: 1815000 });
+    assert.deepEqual(__internals.resolveMeasureTimeout(600), { seconds: 600, rpcMs: 615000 });
+    for (const bad of [0, -5, NaN, Infinity, -Infinity, true, false, '', '  ', 'abc', [], {}]) {
+        const r = __internals.resolveExecTimeout(bad);
+        assert.ok(r.error && r.error.includes('timeout'), 'timeout=' + String(bad) + ' → ' + JSON.stringify(r));
+    }
+});
+t('v2.7: createUtf8Stream 跨 chunk 保留未完成字节（中文 / 符号 / 4 字节 emoji）', () => {
+    const text = '中文 ✓ 😀 结束';
+    let out = '';
+    const s = createUtf8Stream((t) => { out += t; });
+    for (const byte of Buffer.from(text, 'utf8'))
+        s.write(Buffer.from([byte]));
+    s.end();
+    assert.equal(out, text);
+    assert.equal(out.includes('\uFFFD'), false);
+});
+t('v2.7: createUtf8Stream 明确拆开单个中文字符 + 字符串 chunk 透传', () => {
+    const bytes = Buffer.from('中', 'utf8');
+    let out = '';
+    const s = createUtf8Stream((t) => { out += t; });
+    s.write(bytes.subarray(0, 1));
+    assert.equal(out, '', '不完整字节不应提前产出替换字符');
+    s.write(bytes.subarray(1));
+    assert.equal(out, '中');
+    s.write('A');
+    assert.equal(out, '中A');
+    s.end();
+    assert.equal(out, '中A');
 });
 t('enclosure v2.6.1: 判据收紧 —— mesh 纳入 self_int / holes 要 4 孔 / snap 逐边 / fit 实测间隙 + z 净空', () => {
     const s = enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49 });

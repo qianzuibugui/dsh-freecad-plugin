@@ -74,9 +74,9 @@ t('host: 已移除的 TechDraw/DXF 工具不在工具面', () => {
         assert.equal(names.includes(name), false, name + ' 仍被注册');
     assert.equal('techdraw' in T, false);
 });
-t('host: VERSION 与 package.json 一致且为 2.6.1', () => {
+t('host: VERSION 与 package.json 一致且为 2.7.0', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
-    assert.equal(VERSION, '2.6.1');
+    assert.equal(VERSION, '2.7.0');
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {
@@ -88,6 +88,7 @@ t('host: 超时预算覆盖内部最坏值', () => {
     assert.ok(T.fem >= 1815000, 'fem=' + T.fem);
     assert.ok(T.measure >= 1815000, 'measure=' + T.measure);
     assert.ok(T.assembly >= 1815000, 'assembly=' + T.assembly);
+    assert.ok(T.model >= 1815000, 'model=' + T.model);
     assert.ok(T.reload >= 90000, 'reload=' + T.reload);
 });
 
@@ -179,6 +180,7 @@ t('host: fc_enclosure 参数契约（board / closure / snap / 造型 / ports / d
     assert.equal(spec.parameters.board.type, 'string');
     assert.equal(spec.parameters.closure.type, 'string');
     assert.equal(spec.parameters.ports.type, 'json');
+    assert.equal(spec.parameters.timeout.type, 'number');
     for (const k of ['board_w', 'board_h', 'mount_pitch_x', 'mount_pitch_y', 'wall', 'cav_z', 'snap_gap', 'snap_hook', 'snap_lip', 'snap_lead_in',
         'corner_radius', 'seam_chamfer', 'port_clearance', 'port_fillet', 'port_chamfer', 'notch_width', 'notch_height'])
         assert.equal(spec.parameters[k].type, 'number', k);
@@ -189,6 +191,14 @@ t('host: fc_enclosure 参数契约（board / closure / snap / 造型 / ports / d
     for (const kw of ['snap', 'press', 'fit', 'holes', 'ENCLOSURE_PASS', 'z 带避让', '造型', '独立开窗', '指槽'])
         assert.ok(spec.description.includes(kw), 'description 缺 ' + kw);
     assert.ok(Object.prototype.hasOwnProperty.call(BOARD_PRESETS, 'rpi4b'), 'BOARD_PRESETS 缺 rpi4b');
+});
+t('host: v2.7.0 timeout 契约 —— sketch / spreadsheet / partdesign / enclosure 均有 timeout，宿主预算覆盖最坏值', () => {
+    for (const name of ['fc_sketch', 'fc_spreadsheet', 'fc_partdesign', 'fc_enclosure']) {
+        const spec = byName(name).spec;
+        assert.equal(spec.parameters.timeout.type, 'number', name + ' timeout');
+        assert.ok(spec.timeoutMs >= 1815000, name + ' timeoutMs=' + String(spec.timeoutMs));
+    }
+    assert.ok(T.model >= 1815000, 'T.model=' + String(T.model));
 });
 t('host: BOARD_PRESETS rpi5（85×56 / 58×49 / Ø2.7）+ rpi4b 右手性修正', () => {
     const r5 = BOARD_PRESETS.rpi5;
@@ -233,6 +243,68 @@ ta('host: fc_enclosure 非法 closure / 未知预设 / 缺板参被拦截（不�
     assert.ok(String(b.text).includes('不认识的 board 预设'), String(b.text));
     const c = await spec.execute({ board_w: 85 });
     assert.ok(String(c.text).includes('需要 board 预设名'), String(c.text));
+});
+ta('host: v2.7.0 fc_sketch / fc_spreadsheet / fc_partdesign 非法 timeout → INVALID_ARGS（不发起 RPC）', async () => {
+    for (const name of ['fc_sketch', 'fc_spreadsheet', 'fc_partdesign']) {
+        const r = await byName(name).spec.execute({ action: 'status', timeout: 0 });
+        assert.equal(r.ok, false, name + ' ok');
+        assert.equal(r.code, 'INVALID_ARGS', name + ' code=' + String(r.code));
+        assert.ok(String(r.text).includes('timeout'), name + ' text=' + String(r.text).slice(0, 120));
+    }
+});
+ta('host: v2.7.0 fc_enclosure 非法数值 / ports / snap 参数 → INVALID_ARGS（不发起 RPC）', async () => {
+    const spec = byName('fc_enclosure').spec;
+    const cases = [
+        [{ board: 'rpi4b', wall: 0 }, 'wall'],
+        [{ board: 'rpi4b', board_w: NaN }, 'board_w'],
+        [{ board: 'rpi4b', ports: [] }, 'ports 必须是对象'],
+        [{ board: 'rpi4b', ports: { front: [['usbc', 2]] } }, '接口开窗越界'],
+        [{ board: 'rpi4b', ports: { front: [['usbc', 10], ['hdmi', 13]] } }, '接口开窗重叠'],
+        [{ board: 'rpi4b', snap_sides: 'left,diagonal' }, '不认识的卡扣边'],
+        [{ board: 'rpi4b', cav_z: 12 }, 'snap_sides 与接口带冲突'],
+    ];
+    for (const [args, needle] of cases) {
+        const r = await spec.execute(args);
+        assert.equal(r.ok, false, JSON.stringify(args) + ' ok');
+        assert.equal(r.code, 'INVALID_ARGS', JSON.stringify(args) + ' code=' + String(r.code));
+        assert.ok(String(r.text).includes(needle), JSON.stringify(args) + ' → ' + String(r.text).slice(0, 160));
+    }
+});
+ta('host: v2.7.0 timeout 透传 + still_running 保留 task_id（注入 rpc，不依赖 FreeCAD）', async () => {
+    const calls = [];
+    const fakeRpc = async (method, args, timeoutMs) => {
+        calls.push({ method, args, timeoutMs });
+        return {
+            ok: true,
+            result: { success: false, mutation_outcome: 'still_running', task_id: 'fc:77', error: 'GUI dispatch timed out' },
+        };
+    };
+    const fakeSpecs = createToolSpecs(fakeCtx, { rpcImpl: fakeRpc });
+    const fakeSpec = (name) => fakeSpecs.find((s) => s.spec.name === name).spec;
+    const cases = [
+        ['fc_sketch', { action: 'status', timeout: 600 }],
+        ['fc_spreadsheet', { action: 'status', timeout: 600 }],
+        ['fc_partdesign', { action: 'status', timeout: 600 }],
+        ['fc_enclosure', { board: 'rpi4b', timeout: 600 }],
+    ];
+    for (const [name, args] of cases) {
+        calls.length = 0;
+        const r = await fakeSpec(name).execute(args, {});
+        assert.equal(r.ok, false, name + ' ok');
+        assert.equal(r.code, 'TIMEOUT_STILL_RUNNING', name + ' code=' + String(r.code));
+        assert.equal(r.task_id, 'fc:77', name + ' task_id=' + String(r.task_id));
+        assert.ok(String(r.text).includes('fc_task_status'), name + ' text=' + String(r.text).slice(0, 160));
+        assert.equal(calls.length, 1, name + ' calls=' + String(calls.length));
+        assert.equal(calls[0].method, 'execute_code', name + ' method');
+        assert.equal(calls[0].args[1], 600, name + ' addon timeout=' + String(calls[0].args[1]));
+        assert.equal(calls[0].args[2], false, name + ' rollback');
+        assert.equal(calls[0].timeoutMs, 615000, name + ' rpcMs=' + String(calls[0].timeoutMs));
+    }
+    calls.length = 0;
+    const def = await fakeSpec('fc_sketch').execute({ action: 'status' }, {});
+    assert.equal(def.code, 'TIMEOUT_STILL_RUNNING');
+    assert.equal(calls[0].args[1], 300, 'default timeout=' + String(calls[0].args[1]));
+    assert.equal(calls[0].timeoutMs, 315000, 'default rpcMs=' + String(calls[0].timeoutMs));
 });
 
 for (const [name, fn] of asyncQueue) {

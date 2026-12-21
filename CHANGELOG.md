@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0] - 2026-12-21
+
+### Added
+- **`fc_enclosure` host 层参数校验（`lib/enclosure-args.js`，纯函数 / 无 IO）**：
+  - 数值必须有限且为正；明确「0 = 关闭」的 `corner_radius` / `seam_chamfer` / `port_clearance` / `port_fillet` / `port_chamfer` 允许 0；缺板参时列出 `board_w/h + mount_pitch_x/y` 缺失项。
+  - 结构关系：`pilot_dia < standoff_od`；安装孔（含孔径边缘）不越板边；接口开窗不越板边（front/back 按 `board_w`，left/right 按 `board_h`）；同边接口窗口区间不重叠（贴边不算重叠）。
+  - `ports` 形状校验：合法 JSON 字符串 / 对象、边名、`[type, pos]` 两元组、类型白名单、有限数值位置；`snap_sides` 规范化并校验 `auto` / 逗号列表。
+  - snap 窗口带与接口带冲突预检（复用 Python 端 z 带公式）：腔高不够时直接报错并建议 `cav_z`，`press` 不受此限制。
+  - 所有失败统一 `ok:false` / `code:"INVALID_ARGS"`，在生成 / 执行 Python 之前拦截，不发起 RPC。
+  - `PORT_SIZES` 单一真源：`lib/scripts.js` 的 Python 端表由 `enclosure-args.js` 导出生成，避免 host / Python 两处漂移。
+- **可选 `timeout`（秒）**：`fc_enclosure` / `fc_sketch` / `fc_spreadsheet` / `fc_partdesign` 新增参数（默认 300s，上限 1800s）；RPC 预算 = `timeout + 15s`，`T.model = HOST_MAX`（1830000ms）覆盖内部最坏值。
+- **`still_running` 回执保留 `task_id`**：上述工具收到 `mutation_outcome:"still_running"` 时返回 `TIMEOUT_STILL_RUNNING`（`ok:false`）并指引用 `fc_task_status` 取最终结果，不再落到「没有产出回执」。
+- **RPC 子进程 UTF-8 增量解码**：`lib/rpc.js` 导出 `createUtf8Stream`（`StringDecoder`），daemon 与一次性 spawn 两条路径的 stdout/stderr 均使用；多字节 UTF-8（中文 / ✓ / emoji）跨 chunk 不再被 `String(d)` 截坏。
+
+### Changed
+- `fc_enclosure` execute 改为 `resolveExecTimeout` → `validateEnclosureArgs` → `enclosureScript`，参数错误统一走 `invalidArgs`；`fc_measure` / `fc_assembly` 的非法 timeout 也统一 `INVALID_ARGS`。
+- `fc_enclosure` / `fc_sketch` / `fc_spreadsheet` / `fc_partdesign` 的 `timeoutMs` 统一用 `T.model`（或 `T.do`）覆盖最坏内部预算；`__internals` 增加 `resolveExecTimeout` / `invalidArgs` / `stillRunningResult` / `validateEnclosureArgs`。
+- 版本 / 文件头注释 / README ×2 / SKILL / DETAIL / ROADMAP / PLAN / BEHAVIOR_MATRIX / market-entry.json 同步到 **v2.7.0**；工具数仍 34。
+
+### Tests
+- unit 141 → **158**：新增 enclosure-args 校验（预设展开、数值、ports 形状/边界/重叠、snap_sides、snap 带冲突、缺板参、错误累计）+ invalidArgs / stillRunningResult / resolveExecTimeout / createUtf8Stream 跨 chunk UTF-8。
+- host 21 → **25**：新增 timeout 参数契约 + T.model 预算；sketch / spreadsheet / partdesign 非法 timeout → `INVALID_ARGS`；fc_enclosure 非法数值 / ports / snap → `INVALID_ARGS`（均不发起 RPC）。
+- docs 16（VERSION 2.7.0 / 计数与实测一致）；`tests/e2e.mjs` 的 sketch / spreadsheet / partdesign dry-run 带 `timeout` 冒烟；`tests/e2e-enclosure.mjs` 的 B 段带 `timeout`，新增 F 段 host `INVALID_ARGS` 负向（wall 0 / 接口越界 / 重叠 / 卡扣边 / snap 带冲突）。
+
 ## [2.6.1] - 2026-12-21
 
 ### Fixed
