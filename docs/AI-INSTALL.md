@@ -36,6 +36,8 @@ plugin_manager action=install_bundle target=dsh-freecad-plugin@latest
 | `rpcPort` | `9875` | addon 监听别的端口 |
 | `python` | 自动探测 | Python 探测失败时给绝对路径 |
 | `exportsDir` | `~/Documents/freecad-exports` | fc_export 默认落盘目录 |
+| `freecadExe` | 自动扫描 | fc_launch 拉起 GUI 用的 FreeCAD.exe（缺省扫 Program Files / (x86) / `%LOCALAPPDATA%\Programs` 下 `FreeCAD*\bin\FreeCAD.exe`） |
+| `freecadCmdExe` | 自动推导 | fc_headless 无头通道用的 freecadcmd.exe（缺省：config → `FC_FREECAD_CMD` → freecadExe 同目录 → 安装目录扫描；只要求 FreeCAD 已安装，不需要 GUI 运行） |
 
 ## 验证（装完必跑）
 
@@ -43,13 +45,14 @@ plugin_manager action=install_bundle target=dsh-freecad-plugin@latest
 fc_health
 ```
 
-- **✓ 输出** = 各层可达：RPC 可达 + addon/协议版本 + 持久 daemon 状态 + GUI dispatch + FEM 工具链（ccx/gmsh）+ 零件库 + Python 路径。
-- **✗ 输出** = 按回执里的「修法」定位：FreeCAD 没开 / addon RPC 没起 / Python 找不到。
+- **✓ 输出** = 各层可达：RPC 可达 + addon/协议版本 + 持久 daemon 状态 + GUI dispatch + FEM 工具链（ccx/gmsh）+ 零件库 + Python 路径 + 无头通道（freecadcmd 探测）。
+- **✗ 输出** = 按回执里的「修法」定位：FreeCAD 没开 / addon RPC 没起 / Python 找不到 / freecadcmd 没找到（只影响无头通道，GUI 通道不受影响）。
 
 ## 常见断点
 
 - **connection refused** → FreeCAD 没开，或 addon 没起 RPC（查 `auto_start_rpc`）。
 - **无法启动 Python** → 设 config.python 为绝对路径，或设环境变量 `FC_PYTHON`。
 - **fc_rt_see 返回空** → FreeCAD 没有可见 3D 视口（最小化 / 无显示会话），恢复窗口再截。
+- **fc_headless 报 HEADLESS_CHANNEL** → freecadcmd.exe 没找到（只影响无头通道）：确认 FreeCAD 已安装，或设 config.freecadCmdExe / 环境变量 `FC_FREECAD_CMD`。
 
 排查详见 [`DETAIL.md`](DETAIL.md) 故障排查节；开发与重载流程见 [`ROADMAP.md`](ROADMAP.md)。

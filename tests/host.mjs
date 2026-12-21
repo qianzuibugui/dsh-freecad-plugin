@@ -22,7 +22,7 @@ const EXPECTED = [
     'fc_part_insert', 'fc_reload_document', 'fc_comment_create', 'fc_comment_list',
     'fc_comment_update', 'fc_comment_delete', 'fc_comment_confirm', 'fc_audit_mesh',
     'fc_mesh_repair', 'fc_sketch', 'fc_spreadsheet', 'fc_partdesign', 'fc_measure', 'fc_launch', 'fc_assembly',
-    'fc_enclosure',
+    'fc_enclosure', 'fc_headless',
 ];
 const REMOVED = ['fc_techdraw_export', 'fc_techdraw_dimension', 'fc_export_dxf'];
 
@@ -47,8 +47,8 @@ const specs = createToolSpecs(fakeCtx, {});
 const names = specs.map((s) => s.spec.name);
 const byName = (name) => specs.find((s) => s.spec.name === name);
 
-t('host: 工具面 34 个，名字与 manifest 完全一致', () => {
-    assert.equal(specs.length, 34);
+t('host: 工具面 35 个，名字与 manifest 完全一致', () => {
+    assert.equal(specs.length, 35);
     assert.deepEqual([...names].sort(), [...EXPECTED].sort());
 });
 t('host: 工具名唯一、key 唯一', () => {
@@ -74,9 +74,9 @@ t('host: 已移除的 TechDraw/DXF 工具不在工具面', () => {
         assert.equal(names.includes(name), false, name + ' 仍被注册');
     assert.equal('techdraw' in T, false);
 });
-t('host: VERSION 与 package.json 一致且为 2.8.0', () => {
+t('host: VERSION 与 package.json 一致且为 2.9.0', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
-    assert.equal(VERSION, '2.8.0');
+    assert.equal(VERSION, '2.9.0');
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {
@@ -89,6 +89,7 @@ t('host: 超时预算覆盖内部最坏值', () => {
     assert.ok(T.measure >= 1815000, 'measure=' + T.measure);
     assert.ok(T.assembly >= 1815000, 'assembly=' + T.assembly);
     assert.ok(T.model >= 1815000, 'model=' + T.model);
+    assert.ok(T.headless >= 1815000, 'headless=' + T.headless);
     assert.ok(T.reload >= 90000, 'reload=' + T.reload);
 });
 
@@ -371,6 +372,65 @@ ta('host: v2.8.0 fc_export 接受 iges / brep（注入 rpc，不依赖 FreeCAD�
     const bad = await ex.execute({ format: 'iges', path: '/tmp/probe.brep' }, {});
     assert.ok(String(bad.text).includes('后缀与 format'), String(bad.text));
     assert.equal(calls.length, 0);
+});
+t('host: v2.9.0 fc_headless 参数契约（code/script 互斥 + doc + timeout；独立进程可并行）', () => {
+    const spec = byName('fc_headless').spec;
+    assert.equal(spec.parameters.code.type, 'string');
+    assert.equal(spec.parameters.script.type, 'string');
+    assert.equal(spec.parameters.doc.type, 'string');
+    assert.equal(spec.parameters.timeout.type, 'number');
+    assert.equal(spec.isConcurrencySafe(), true, '无头是独立进程，应可并行');
+    assert.ok(spec.timeoutMs >= 1815000, 'timeoutMs=' + String(spec.timeoutMs));
+    for (const kw of ['freecadcmd', '无 GUI', '批处理', 'CI', 'fc_hl_emit', 'access_policy', 'exit code 仍是 0'])
+        assert.ok(spec.description.includes(kw), 'description 缺 ' + kw);
+});
+ta('host: v2.9.0 fc_headless 参数校验 → INVALID_ARGS（注入 headlessImpl，不依赖 freecadcmd）', async () => {
+    const calls = [];
+    const fakeHl = async (o) => {
+        calls.push(o);
+        return { ok: true, result: { ok: true, result: { n: 1 } }, meta: { ms: 5, exitCode: 0 } };
+    };
+    const fakeSpecs = createToolSpecs(fakeCtx, { headlessImpl: fakeHl });
+    const hl = fakeSpecs.find((s) => s.spec.name === 'fc_headless').spec;
+    const a = await hl.execute({});
+    assert.equal(a.ok, false, '空参数');
+    assert.equal(a.code, 'INVALID_ARGS');
+    const b = await hl.execute({ code: 'x', script: 'y.py' });
+    assert.equal(b.code, 'INVALID_ARGS', 'code+script 互斥');
+    assert.ok(String(b.text).includes('互斥'), String(b.text));
+    const c = await hl.execute({ code: 'x', doc: path.join(here, 'no-such-file.FCStd') });
+    assert.equal(c.code, 'INVALID_ARGS', 'doc 不存在');
+    const d = await hl.execute({ code: 'x', doc: path.join(here, '..', 'package.json') });
+    assert.equal(d.code, 'INVALID_ARGS', 'doc 后缀不是 .FCStd');
+    assert.equal(calls.length, 0, '非法参数不应触发无头运行');
+    // 合法路径 → 透传 userSource / timeoutMs / doc
+    const e = await hl.execute({ code: 'fc_hl_emit({"ok": true})', timeout: 600 });
+    assert.equal(e.ok, true);
+    assert.equal(e.code, 'OK');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].timeoutMs, 600000);
+    assert.equal(calls[0].userSource, 'fc_hl_emit({"ok": true})');
+});
+ta('host: v2.9.0 fc_headless 回执折算（SCRIPT_FAILED / HEADLESS_TIMEOUT / stdout 尾部 / 修法）', async () => {
+    const mk = (impl) => createToolSpecs(fakeCtx, { headlessImpl: impl }).find((s) => s.spec.name === 'fc_headless').spec;
+    // 传输成功但脚本失败 → SCRIPT_FAILED（error 在 result 里）
+    const r1 = await mk(async () => ({ ok: true, result: { ok: false, error: 'ValueError: boom' }, meta: { ms: 9 } })).execute({ code: 'x' });
+    assert.equal(r1.ok, false);
+    assert.equal(r1.code, 'SCRIPT_FAILED');
+    assert.ok(String(r1.text).includes('ValueError: boom'), String(r1.text));
+    // 传输失败 → HEADLESS_<KIND> + 修法 + 尾部
+    const r2 = await mk(async () => ({ ok: false, kind: 'timeout', error: '无头进程超时', hint: '检查死循环', meta: { stdoutTail: 'tail-out', stderrTail: 'tail-err' } })).execute({ code: 'x' });
+    assert.equal(r2.ok, false);
+    assert.equal(r2.code, 'HEADLESS_TIMEOUT');
+    assert.ok(String(r2.text).includes('检查死循环'), String(r2.text));
+    assert.ok(String(r2.text).includes('tail-out'), String(r2.text));
+    // channel 不可用 → HEADLESS_CHANNEL + freecadCmdExe 修法
+    const r3 = await mk(async () => ({ ok: false, kind: 'channel', error: '未找到 freecadcmd.exe', hint: '设 config.freecadCmdExe' })).execute({ code: 'x' });
+    assert.equal(r3.code, 'HEADLESS_CHANNEL');
+    assert.ok(String(r3.text).includes('freecadCmdExe'), String(r3.text));
+});
+t('host: v2.9.0 fc_health 描述含 headless 能力行', () => {
+    assert.ok(byName('fc_health').spec.description.includes('headless'), 'fc_health 描述应列 headless');
 });
 
 for (const [name, fn] of asyncQueue) {

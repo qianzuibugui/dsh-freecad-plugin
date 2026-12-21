@@ -65,11 +65,11 @@
 **非目标**：不做 FreeCAD 全 API 的机械封装（按场景挑工具）；不做没有真实场景的 BIM / CAM 深水；
 不为「看起来全」堆工具。
 
-**当前状态**：**v2.8.0** · 34 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 制造文件（STEP + STL 两件套，默认回读校验）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。**v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**；v2.1.0 新增导出回读、`fc_health` 能力矩阵、`fc_measure` 测量/干涉、写工具 `dry_run` 预检。闭环：3D（GLB / STEP / STL / 3MF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；**原生装配 `fc_assembly`（v2.2.0：create / add_part / ground / add_joint 显式 JCS / solve / drive / release / suppress / delete / explode / resume）**；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）；v2.2.1 修 `fc_assembly drive` 的 Revolute 角度回绕误判；v2.5.0 新增 `BOARD_PRESETS.zero2w`（Raspberry Pi Zero 2 W：65×30、58×23 孔距、板厚 1.6、cav_z 16 → 外形 70.8×35.8×18.4）+ `mini_hdmi` / `micro_usb` 开孔；v2.6.0 外壳造型优化：接口按真实高度独立开窗（圆角 + 外口倒角）、外竖边圆角 + 接缝/底边/顶边倒角、默认双卡扣 + 无卡扣边指槽；v2.6.1 质量门 / 诊断 / 事务纠偏；v2.7.0 参数可靠性：`fc_enclosure` host 层参数校验 + `INVALID_ARGS`，`fc_sketch` / `fc_spreadsheet` / `fc_partdesign` / `fc_enclosure` 可选 `timeout`（默认 300s / 上限 1800s）并保留 `still_running` 的 `task_id`，RPC UTF-8 增量解码；v2.8.0 常用建模能力补齐：`fc_partdesign` PolarPattern（`pattern_kind=polar`，法兰螺栓孔走工具层）、`fc_export` iges / brep、`fc_assembly` 9 种关节全 e2e smoke（Parallel 标 experimental）（见 §二）。
+**当前状态**：**v2.9.0** · 35 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 制造文件（STEP + STL 两件套，默认回读校验）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。**v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出**；v2.1.0 新增导出回读、`fc_health` 能力矩阵、`fc_measure` 测量/干涉、写工具 `dry_run` 预检。闭环：3D（GLB / STEP / STL / 3MF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；**原生装配 `fc_assembly`（v2.2.0：create / add_part / ground / add_joint 显式 JCS / solve / drive / release / suppress / delete / explode / resume）**；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）；v2.2.1 修 `fc_assembly drive` 的 Revolute 角度回绕误判；v2.5.0 新增 `BOARD_PRESETS.zero2w`（Raspberry Pi Zero 2 W：65×30、58×23 孔距、板厚 1.6、cav_z 16 → 外形 70.8×35.8×18.4）+ `mini_hdmi` / `micro_usb` 开孔；v2.6.0 外壳造型优化：接口按真实高度独立开窗（圆角 + 外口倒角）、外竖边圆角 + 接缝/底边/顶边倒角、默认双卡扣 + 无卡扣边指槽；v2.6.1 质量门 / 诊断 / 事务纠偏；v2.7.0 参数可靠性：`fc_enclosure` host 层参数校验 + `INVALID_ARGS`，`fc_sketch` / `fc_spreadsheet` / `fc_partdesign` / `fc_enclosure` 可选 `timeout`（默认 300s / 上限 1800s）并保留 `still_running` 的 `task_id`，RPC UTF-8 增量解码；v2.8.0 常用建模能力补齐：`fc_partdesign` PolarPattern（`pattern_kind=polar`，法兰螺栓孔走工具层）、`fc_export` iges / brep、`fc_assembly` 9 种关节全 e2e smoke（Parallel 标 experimental）；v2.9.0 无头通道：`fc_headless` spawn 独立 freecadcmd 进程跑脚本（批处理 / CI / 无桌面会话；FC_HL_JSON 标记协议 + harness gbk→utf-8 / base64 内嵌 / 异常兜底；stl·3mf 走网格路径；glb / 截图 / 选择仍 GUI-only；不经 addon 不受 access_policy 限制；fc_health 加 headless 行 + config.freecadCmdExe）（见 §二）。
 
 ---
 
-## 二、已完成（v0.1.0 → v2.8.0）
+## 二、已完成（v0.1.0 → v2.9.0）
 
 逐版细节见 [`CHANGELOG.md`](../CHANGELOG.md)，这里只列能力里程碑：
 
@@ -106,6 +106,7 @@
 | v2.6.1 | **质量门 / 诊断 / 事务纠偏**：`fc_enclosure` 五关判据改用真实几何（fit 板实体 common + 包络 + 四边实测间隙 + z 净空；holes n==4 且中心位置对；snap 逐边咬合；mesh 纳入 self_int / invalid_points / corrupted_facets；audit 体积 > 0）；`fc_assembly drive` 按关节 JCS 局部 Z（四元数）量转角，X / Y / 斜轴 e2e 60° 通过，components 加 quaternion / axis_angle；`fc_health` restricted 下所有写工具 degraded、RPC down 时 fc_launch 不再 unavailable、detectAddonDir 版本化目录优先 + 根目录 fallback 标注；`fc_enclosure` / `fc_assembly` 全部 mutating action / `fc_partdesign create_body` 事务化（solve≠0 / drive_mismatch / 异常 → abort + rolled_back，回执带实际对象名）；docs 由 VERSION + manifest 推导 + market-entry.json 同步；单测 132 → 141 / host 21 / docs 13 → 16；工具数仍 34 | 34 |
 | v2.7.0 | **参数可靠性**：新增 `lib/enclosure-args.js` host 层校验（数值有限为正 / 0 仅限明确关闭项 / pilot_dia < standoff_od / 安装孔与接口开窗不越板边 / 同边接口窗口不重叠 / ports 形状 / snap_sides 合法 / snap 窗口带与接口带冲突）→ 统一 `INVALID_ARGS`（不发起 RPC）；`fc_enclosure` / `fc_sketch` / `fc_spreadsheet` / `fc_partdesign` 新增可选 `timeout` 秒（默认 300s，上限 1800s，RPC 预算 = timeout + 15s，`T.model = HOST_MAX` 覆盖最坏值）；execute_code 返回 `still_running` 时保留 `task_id` + `TIMEOUT_STILL_RUNNING` 指引用 `fc_task_status`，不落「无回执」；RPC 子进程 stdout/stderr 改用 `StringDecoder` 增量解码，修复多字节 UTF-8 跨 chunk 截断（`createUtf8Stream`）；单测 141 → 158 / host 21 → 25 / e2e-enclosure 加 F 段 host INVALID_ARGS 负向 + timeout 冒烟；工具数仍 34 | 34 |
 | v2.8.0 | **常用建模能力补齐**：`fc_partdesign` 新增 `pattern_kind=polar`（PolarPattern 圆周阵列：angle 总角度默认 360 + occurrences，默认轴 Body Z_Axis；FreeCAD 26.3 实测 Angle=360 按 occurrences 均布、部分角度 Angle/(occ−1) 含两端点），法兰螺栓孔不再需要 `fc_rt_do` 裸写（e2e 法兰段已切到工具层）；`fc_export` 新增 iges / brep（`Part.export` + 回读 `Part.read`——IGES 曲面制豁免实体体积同 glb、BREP 严格体积同 step）；`fc_assembly` 其余 7 种关节（Fixed / Cylindrical / Ball / Distance / Angle / Perpendicular / Parallel）全部 e2e smoke + 几何不变量断言，Parallel 标 experimental（强制力依赖初始位形）、Perpendicular 注明两 JCS 平行初始位形限制（JointObject.preventParallel）；单测 158 → 161 / host 25 → 28 / e2e 六格式导出 + 9m-3 polar + D 段关节 smoke；工具数仍 34 | 34 |
+| v2.9.0 | **无头通道**：新增 `fc_headless`（第 35 个工具，写）——spawn 独立 freecadcmd 进程跑 Python（code 内联或 script 文件，二选一；doc 可选 .FCStd 先开文档再跑），批处理 / CI / 无桌面会话；新增 `lib/headless.js`（候选探测 config → FC_FREECAD_CMD → freecadExe 同目录 → 安装目录扫描 / `FC_HL_JSON` 标记解析 / base64 内嵌 harness / one-shot 进程管理）；探针实测（FreeCAD 26.3）：stdout 默认 gbk 且 PYTHONIOENCODING 无效（harness 脚本内 reconfigure + ensure_ascii=True）、未捕获异常 exit code 仍是 0（失败检测只认结果标记）、`doc.FCStd script.py` 文档名 = 文件名干、PartDesign / Assembly 求解 / 事务 / 存盘重开无头可用、glb（ImportGui）/ 截图 / 选择 / ShapeColor GUI-only、stl·3mf 走 MeshPart 网格路径；fc_health 能力矩阵加 headless 行 + `freecadCmdExe` 配置 + references/headless.md（第 9 份）+ e2e-headless 七段（全程不需要 GUI）；单测 161 → 172 / host 28 → 32 | 35 |
 
 **通道架构**（贯穿各版本）：
 
@@ -117,10 +118,10 @@ DSH host（Node，index.js）
   → FreeCADMCP addon（FreeCAD 26.x 内，GUI 线程分发）
 ```
 
-**34 个工具**（按读 / 写）：
+**35 个工具**（按读 / 写）：
 
 - **只读（13）**：`fc_health` · `fc_launch` · `fc_scene_info` · `fc_rt_see` · `fc_audit` · `fc_audit_mesh` · `fc_measure` · `fc_obj_get` · `fc_selection` · `fc_task_status` · `fc_rt_job` · `fc_parts_list` · `fc_comment_list`
-- **写（21）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_mesh_repair` · `fc_sketch` · `fc_spreadsheet` · `fc_partdesign` · `fc_assembly` · `fc_enclosure`
+- **写（22）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_mesh_repair` · `fc_sketch` · `fc_spreadsheet` · `fc_partdesign` · `fc_assembly` · `fc_enclosure` · `fc_headless`
 
 ---
 
@@ -130,7 +131,7 @@ DSH host（Node，index.js）
 
 按「价值 / 可行性」排序，★★★ 最该先做。可行性依据是 FreeCAD 26.3 实装的工作台（`Assembly` `BIM` `CAM` `Sketcher` `Spreadsheet` `PartDesign` `Mesh` `MeshPart` `TechDraw` `FEM` …，见安装目录 `Mod\`）。
 
-> 已完成：v2.3.0 `fc_enclosure` 外壳生成契约 op · v2.4.0 rpi5 预设 · v2.5.0 zero2w 预设 · v2.6.0 外壳造型优化 · **v2.6.1 质量门 / 诊断 / 事务纠偏** · **v2.7.0 参数可靠性** · **v2.8.0 常用建模能力补齐（PolarPattern / iges·brep / 关节 smoke）**。**Assembly 装配已于 v2.2.0 完成**（`fc_assembly`，见 §二）。
+> 已完成：v2.3.0 `fc_enclosure` 外壳生成契约 op · v2.4.0 rpi5 预设 · v2.5.0 zero2w 预设 · v2.6.0 外壳造型优化 · **v2.6.1 质量门 / 诊断 / 事务纠偏** · **v2.7.0 参数可靠性** · **v2.8.0 常用建模能力补齐（PolarPattern / iges·brep / 关节 smoke）** · **v2.9.0 无头通道（`fc_headless`）**。**Assembly 装配已于 v2.2.0 完成**（`fc_assembly`，见 §二）。
 
 ### ★★★ v2.6.1 已完成的纠偏（质量门先可信）
 
@@ -153,15 +154,23 @@ DSH host（Node，index.js）
 - 其余 7 种关节的 e2e smoke（`tests/e2e-assembly.mjs` D 段）：Fixed / Cylindrical / Ball / Distance / Angle 断言几何不变量；Perpendicular 用非平行初始位形（求解器限制：两 JCS 平行时不收敛，JointObject.preventParallel 记载）；Parallel 标 **experimental**（强制力依赖初始位形：两 JCS 恰垂直且共轴时返回 0 但不挪零件），e2e 用一般 45° 初始位形断言 Z 轴平行收敛。
 - `fc_export` 可选 IGES / BREP：与 step 同走 `Part.export`，回读 `Part.read`；IGES 曲面制（solids=0）豁免实体体积校验（同 glb），BREP 保留实体（严格体积，同 step）。
 
+### ★★ v2.9.0 已完成的无头通道
+
+- `fc_headless`（第 35 个工具）：spawn 独立 freecadcmd 进程跑 Python——批处理 / CI / 无桌面会话。code 内联或 script 文件路径（二选一），doc 可选 .FCStd 先开文档再跑（`freecadcmd doc.FCStd script.py`，文档名 = 文件名干）。`fc_hl_emit({...})` 回结构化结果；timeout 默认 300s / 上限 1800s。
+- `lib/headless.js`：候选探测（config.freecadCmdExe → FC_FREECAD_CMD → freecadExe 同目录推导 → 安装目录扫描，只缓存命中）+ `FC_HL_JSON` 标记解析（取最后一个）+ base64 内嵌 harness + one-shot 进程管理（StringDecoder UTF-8 / 超时 kill / 临时脚本即删 / 不抛异常折回执）。
+- 探针实测沉淀（FreeCAD 26.3，写进 references/headless.md）：stdout 默认 **gbk** 且 PYTHONIOENCODING 无效（harness 脚本内 reconfigure utf-8 + 标记 ensure_ascii=True）；**未捕获异常 exit code 仍是 0**（失败检测只认结果标记）；⚠ 用户源码不能走「JSON 字面量 + json.loads」（Python 解析期还原 \n 破坏编码）——base64 内嵌；PartDesign（Origin + Z_Axis + PolarPattern）/ Assembly 求解（Fixed 关节 JCS 重合挪件）/ 事务 / 存盘重开 / step·brep·iges 无头可用；glb（ImportGui "Cannot load Gui module"）/ 截图 / 选择 / ShapeColor（ViewObject 恒 None，AttributeError）GUI-only；stl·3mf 走 MeshPart 网格路径（Part.export 报 File format not supported）。
+- 通道分离的诚实边界：fc_health 能力矩阵加 headless 行（只 existsSync 探测不 spawn）；fc_headless 工具状态只看 headless 探测（RPC 挂了它照样能用）；不经 addon 不受 access_policy 限制（LIMITATIONS 安全边界已注）。
+- 覆盖：单测 161 → 172 / host 28 → 32（headlessImpl 注入）/ e2e-headless 七段（Part 布尔 / 异常兜底 / 导出回读含 glb 边界 / PartDesign 解析体积 / Assembly 求解挪件 / doc 生命周期 / ViewObject 边界，**全程不需要 GUI**；freecadcmd 探测不到时 SKIP）；references 第 9 份 headless.md。
+
 ### ★★ v2.8.0 待做（等稳定后再评估）
 
 - 事务模板（法兰 / 支架 / 外壳）——等 PolarPattern / 关节 smoke 在真实场景跑稳后再做。
 
 ### ★ v3.0.0 部署与自动化（探索，L）
 
-- 可选无头通道（`freecadcmd`）用于批处理 / CI；与 GUI 通道分开，不能假装无头也能截图 / 选择。
+- ~~可选无头通道（`freecadcmd`）用于批处理 / CI；与 GUI 通道分开，不能假装无头也能截图 / 选择。~~ **v2.9.0 已完成**（`fc_headless` + `lib/headless.js` + e2e-headless；通道分离与能力面见 references/headless.md）。
 - 配置 schema / 设置页卡片；`freecadExe` 等配置项在 AI-INSTALL 中补全。
-- CI 的 Windows self-hosted runner / nightly e2e。
+- CI 的 Windows self-hosted runner / nightly e2e（无头通道已就位，e2e-headless 不需要 GUI——runner 装 FreeCAD 即可跑）。
 - TechDraw / DXF 已在 v2.0.0 移除，除非用户明确要求，否则不建议在 v2.x 恢复；先把 3D 质量门做可信。
 
 ### 工程效率（按需）
@@ -273,8 +282,8 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 
 **四层验证**（任何断言失败 `exit 1`，绿灯 = 全链路绿）：
 
-- `tests/unit.mjs`——**纯函数层**（无需 FreeCAD，秒级）：`lib/scripts.js` 各脚本生成器的字符串正确性 + skill frontmatter 解析 + 出口消毒门 + 生成脚本 `python -m py_compile` 语法门 + 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护 + fc_assembly（JCS / 驱动 / heal / 回执 / 新码）+ fc_enclosure 判据与 v2.6.1 纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 + v2.8.0 PolarPattern / IGES·BREP 导出分支，161 断言。
-- `tests/host.mjs`——**工具面层**（无需 FreeCAD）：`createToolSpecs` 的 34 个工具注册契约、参数校验、超时预算 + v2.7.0 timeout / INVALID_ARGS 契约 + v2.8.0 pattern_kind / iges / brep 契约（注入 rpc），28 断言。
+- `tests/unit.mjs`——**纯函数层**（无需 FreeCAD，秒级）：`lib/scripts.js` 各脚本生成器的字符串正确性 + skill frontmatter 解析 + 出口消毒门 + 生成脚本 `python -m py_compile` 语法门 + 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护 + fc_assembly（JCS / 驱动 / heal / 回执 / 新码）+ fc_enclosure 判据与 v2.6.1 纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 + v2.8.0 PolarPattern / IGES·BREP 导出分支 + v2.9.0 headless 通道（标记解析 / base64 内嵌往返 / 候选优先级 / 缓存 / 假 spawn 三路径），172 断言。
+- `tests/host.mjs`——**工具面层**（无需 FreeCAD）：`createToolSpecs` 的 35 个工具注册契约、参数校验、超时预算 + v2.7.0 timeout / INVALID_ARGS 契约 + v2.8.0 pattern_kind / iges / brep 契约 + v2.9.0 fc_headless 参数校验 / 回执折算（注入 headlessImpl），32 断言。
 - `tests/docs.mjs`——**文档一致性**（无需 FreeCAD）：README / SKILL / locale / package / 矩阵与工具面一致，并从 VERSION + manifest 推导当前状态（含 market-entry.json），16 断言。
 - `tests/e2e.mjs`——**通道 + 脚本层**（需 FreeCAD + addon RPC，约 2–4 分钟含 FEM 求解）：建模 / 体检 / 六格式导出（含回读校验，v2.8.0 加 iges / brep）/ 测量 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 / 注释 / 网格体检修复 / 草图 / 参数表 / 特征树（含 pattern 间距 / PolarPattern / chamfer）/ 法兰盘整包验收（走工具层，圆周阵列已走 fc_partdesign polar）的端到端行为。
 - `tests/e2e-assembly.mjs`——**装配层**（需 FreeCAD + addon RPC）：create → add_part → ground → add_joint（Revolute）→ solve → drive → release → suppress → explode → resume → delete，断言 solve 0、yaw、滑块销 x 解析值、回执码 + v2.8.0 D 段其余 7 种关节 smoke（几何不变量）。
@@ -292,7 +301,7 @@ $base = "<本目录绝对路径>"
 
 也可以用 `npm test`（unit + host + docs，无需 FreeCAD）和 `npm run test:e2e`（端到端）；CI 见 `.github/workflows/ci.yml`。
 
-**加新工具的套路**（对齐现有 34 个）：
+**加新工具的套路**（对齐现有 35 个）：
 
 1. 脚本生成器进 `lib/scripts.js`（结果用 `FC_XXX_JSON` / `FC_XXX_ERR` 标记行回传）。
 2. 工具规格进 `lib/tool-specs.js`（`reg` + `output.render` + 超时表 `T`；`index.js` 负责 `defineTool` / `ctx.tools.register`）。
@@ -309,4 +318,4 @@ $base = "<本目录绝对路径>"
 
 ---
 
-*最后更新：2026-12-21 · v2.8.0 · 34 工具*
+*最后更新：2026-12-21 · v2.9.0 · 35 工具*

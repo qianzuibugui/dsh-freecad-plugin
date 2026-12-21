@@ -1,13 +1,13 @@
 ---
 name: freecad-modeling
-description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，34 个 fc_* 工具）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/3mf/IGES/BREP、做 FEM 仿真、给模型加空间注释时用。
+description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，35 个 fc_* 工具）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/3mf/IGES/BREP、做 FEM 仿真、给模型加空间注释、批量导出 / 批量体检（无头通道 fc_headless）时用。
 ---
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-> 当前版本：v2.8.0 · 34 个 `fc_*` 工具
+> 当前版本：v2.9.0 · 35 个 `fc_*` 工具
 
-用 34 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
+用 35 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（`Part.makeBox` 等）一律毫米，文档的单位显示设置不影响 API；用户说 cm 就 ×10。
@@ -141,6 +141,29 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 - 恢复后文档名 = 快照文件名干（如 `flange_20261218-204500`），后续调用都用新名；恢复前的状态在 `*_pre_restore_*` 安全快照里，丢不了。
 - 快照目录默认 `~/Documents/freecad-snapshots`。
 
+## 无头通道：fc_headless（v2.9.0）
+
+批处理 / CI / 没有桌面会话（RDP 断开、会话锁定）时，GUI 通道不可用——用 `fc_headless`
+spawn 独立的 **freecadcmd** 进程跑脚本。通道与 GUI 分开，能力面更窄，**别假装无头能截图 / 选择**：
+
+```
+fc_headless: code="import FreeCAD as App, Part\nb = Part.makeBox(10,10,10)\nfc_hl_emit({'ok': True, 'result': {'volume': b.Volume}})"
+fc_headless: script="D:\\jobs\\batch-export.py", doc="D:\\parts\\flange.FCStd", timeout=600
+```
+
+- **code 与 script 二选一**；script 是 .py 文件绝对路径（读入走同一 harness）。
+- **doc 可选** .FCStd 绝对路径：freecadcmd 先打开文档再跑脚本（批处理改既有文件的入口）。
+  ⚠ 探针实测：文件参数打开的文档名 = **文件名干**（`flange.FCStd` → `App.getDocument("flange")`），不是文件内部 Name。
+- 脚本里要**自己 import** FreeCAD / Part 等；调 `fc_hl_emit({...})` 回结构化结果（不调则 stdout 尾部随回执带回）。
+- **失败检测只认 `FC_HL_JSON` 标记**：freecadcmd 未捕获异常 exit code 仍是 0（实测）；harness 已内置
+  try/except，脚本异常折成 `ok:false` 带 traceback（`SCRIPT_FAILED`）。传输层失败按 kind 分支：
+  `HEADLESS_CHANNEL`（freecadcmd 没找到 → 设 config.freecadCmdExe）/ `HEADLESS_TIMEOUT` / `HEADLESS_NO_RESULT`。
+- **无头不可用**：视口截图 / 选择读取 / ShapeColor 等 ViewObject 属性（无头 ViewObject 恒为 None，
+  ShapeColor 直接 AttributeError）；glb 导出（ImportGui 报 "Cannot load Gui module in console application"）。
+  stl / 3mf 是网格格式，`Part.export` 不支持——走 `MeshPart.meshFromShape` + `Mesh` 写（与 GUI 通道 fc_export 同款）。
+- **不经 addon**，不受 access_policy 限制——写权限自己负责；独立进程可并行（isConcurrencySafe=true）。
+- 完整契约与探针结论见 `references/headless.md`。
+
 ## 人机协同与任务环
 
 - **fc_selection**：用户在 FreeCAD 窗口里选中对象/面/边/点，AI 读选择锚点（object_name + subelement + position + 几何签名），对"用户选中的那个东西"操作。没选择时回执会提示用户先选。
@@ -197,6 +220,7 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 | `fc_partdesign` | PartDesign 特征树（create_body / add_feature pad·pocket·fillet·chamfer·pattern / status → valid·solids·volume·area·bbox·tip·group；pattern 支持 `pattern_kind=linear`（间距）与 `polar`（PolarPattern 圆周阵列：angle 默认 360 + occurrences）；失败事务回滚无残留；`dry_run=true` 预检回滚） | 写 |
 | `fc_assembly` | 原生装配 Assembly（create / add_part / ground / add_joint 显式 JCS / solve / status / drive / release / suppress / delete / explode / resume → solve 返回码 + components + joints；drive 按关节局部轴量转角（components 带 quaternion / axis_angle）；写操作事务化（失败回滚 + rolled_back）；自动 heal 重开后的关节 Proxy；`dry_run=true` 预检回滚） | 写 |
 | `fc_enclosure` | 外壳生成契约 op：板子尺寸 → 自动出盒 + 卡扣，一次调用自带五关验收判据（fit / holes 实测孔距 / snap 抬盖测试 / audit / mesh）；board 预设名（rpi4b / rpi5 / zero2w，预设带 cav_z）或 board_w/h + mount_pitch + ports（含 usb_stack / mini_hdmi / micro_usb）；closure: snap（悬臂卡扣，45° lead-in 斜坡 + undercut 卡肩）/ press（压合唇）；内建 z 带避让（实际开孔包络，腔高不够报错）；v2.6.0 造型：接口按真实高度独立开窗（port_clearance / port_fillet / port_chamfer）、外竖边 corner_radius + 接缝 seam_chamfer + 底/顶倒角、默认双卡扣（snap_sides=auto）+ 无卡扣边指槽（finger_notch）；v2.7.0 host 参数校验（数值有限为正 / ports 形状·边界·重叠 / snap 带冲突 → INVALID_ARGS）+ timeout 可选（默认 300s / 上限 1800s）；`dry_run=true` 预检回滚 | 写 |
+| `fc_headless` | 无头通道：spawn 独立 freecadcmd 进程跑脚本（code 内联或 script 文件，二选一；doc 可选 .FCStd 先开文档）。无 GUI / 无视口 / 不占 GUI 线程——批处理 / CI / 无桌面会话；`fc_hl_emit({...})` 回结构化结果，异常折成 ok:false 带 traceback（exit code 不可信，只认 FC_HL_JSON 标记）；截图 / 选择 / ShapeColor / glb 无头不可用；不经 addon 不受 access_policy 限制；timeout 默认 300s / 上限 1800s | 写 |
 
 ## 深水参考（随包 references/，按分支取读）
 
@@ -205,6 +229,7 @@ fc_restore: snapshot_path="<回执 path>"           # 自动先做 pre_restore �
 - **FEM 仿真**——做结构仿真（应力 / 位移），`fc_fem_run` CalculiX 求解 → `references/fem-simulation.md`：完整配方（试件 → 分析 → 材料 → 网格 → 约束 → 求解）+ ConstraintForce 三件套 + 单位字符串 + Face 编号。
 - **空间注释**——模型里做标记（干涉 / 待修），`fc_comment_*` → `references/spatial-comments.md`：锚点四种给法 + open→proposed→resolved 生命周期 + confirm 留给用户。
 - **异步执行**——重活超出 GUI 耐心或 `fc_rt_do` 已超时，`fc_rt_do_async` + `fc_rt_job` → `references/async-execution.md`：`commit(fn)` 线程安全契约 + 持久命名空间 + SOP。
+- **无头通道**——批处理 / CI / 无桌面会话，`fc_headless` → `references/headless.md`：FC_HL_JSON 标记协议 + harness（gbk→utf-8 / base64 内嵌 / 异常兜底）+ freecadcmd 探针结论（exit code 不可信 / glb·截图 GUI-only / stl·3mf 走网格路径 / 文档名=文件名干）+ 批量配方。
 - **网格体检 + 修复**——3D 打印前（导出 STL 前）跑网格质量门 → `references/mesh-audit.md`：`fc_audit_mesh`（solid / 非流形 / 自交 → PASS/FAIL）+ `fc_mesh_repair`（补洞 / 去重 / 法线）。
 - **Sketcher 约束草图**——画几何 + 加约束 + 全约束校验 → `references/sketch.md`：矩形 4 线 + 11 约束的完整配方、几何 / 约束写法、solve 码 / DoF / 冲突索引、set_datum 改值 + 面积断言、实测坑。
 - **Spreadsheet 参数表**——改一张表驱动整个模型 → `references/spreadsheet.md`：create/set/bind 配方、alias + 公式、表达式绑定对象属性、改单元格重算、errors / Invalid 排错、实测坑。

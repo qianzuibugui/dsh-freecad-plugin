@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.0] - 2026-12-21
+
+### Added
+- **无头通道 `fc_headless`**（第 35 个工具，写）：spawn 独立的 **freecadcmd** 进程跑 Python——批处理 / CI / 无桌面会话（RDP 断开、会话锁定）场景，不接管用户的 FreeCAD、不占 GUI 线程。
+  - 参数：`code`（内联 Python）与 `script`（.py 绝对路径）二选一；`doc` 可选 .FCStd 绝对路径（`freecadcmd doc.FCStd script.py`——先开文档再跑脚本，批处理改既有文件的入口）；`timeout` 秒（默认 300，上限 1800）。
+  - 脚本调 `fc_hl_emit({...})` 回结构化结果；不调则 stdout 尾部随回执带回。独立进程 → `isConcurrencySafe=true` 可并行。
+- **`lib/headless.js`**：与 GUI 通道（lib/rpc.js → addon XML-RPC）平行的第二条传输。
+  - 候选探测：config.freecadCmdExe → `FC_FREECAD_CMD` → freecadExe 同目录推导 → 安装目录扫描（Program Files / (x86) / LOCALAPPDATA\Programs 下 FreeCAD*\bin\）；只缓存命中。
+  - `FC_HL_JSON` 标记协议：脚本打标记（`ensure_ascii=True` 纯 ASCII），传输侧按行扫描取最后一个解析 JSON；**不靠 exit code**（实测 freecadcmd 未捕获异常 exit code 仍是 0）。
+  - harness：脚本内 `sys.stdout.reconfigure(encoding="utf-8")`（freecadcmd 默认 gbk，PYTHONIOENCODING 实测无效）+ 用户源码 **base64 内嵌**（⚠ JSON 字面量 + json.loads 会被 Python 解析期还原 \n 破坏编码）+ try/except 异常折成 `{ok:false, error:traceback}` + 没 emit 补默认 note。
+  - one-shot 进程管理：StringDecoder UTF-8 增量解码 / 超时 kill（独立进程，不影响用户 GUI）/ 临时脚本即删 / 全程不抛异常折回执。
+- **fc_health 能力矩阵 headless 行**：只 existsSync 探测（不 spawn，诊断不等 ~2s）；fc_headless 工具状态只看 headless 探测——RPC 挂了它照样能用。回执加「无头通道（freecadcmd）」行。
+- **`freecadCmdExe` 配置**（cordis.patch.yml config 段）。
+- **`references/headless.md`**（skill 第 9 份 reference）：FC_HL_JSON 协议 + harness + 探针结论 + 批量配方（一次 spawn 跑一批，别一文件一进程）+ SOP。
+- **`tests/e2e-headless.mjs`**（七段，**全程不需要 GUI**——通道分离做对了的验收判据）：A Part 布尔体积 / B 异常兜底 / C 导出回读（step·brep·iges + stl·3mf 网格路径 + glb 边界）/ D PartDesign 解析体积（Origin + Z_Axis + PolarPattern）/ E Assembly 求解挪件（Fixed 关节 JCS 重合）/ F doc 生命周期（文件参数 + 文档名 = 文件名干）/ G ViewObject 边界（ShapeColor AttributeError）。freecadcmd 探测不到时 SKIP + exit 0。
+
+### Changed
+- **探针实测沉淀**（FreeCAD 26.3，2026-12-21，写进 lib/headless.js 文件头 + references/headless.md + LIMITATIONS + BEHAVIOR_MATRIX）：
+  - freecadcmd stdout 默认 **gbk**（中文 Windows），PYTHONIOENCODING 环境变量对它无效；
+  - 无头可用：Part 布尔 / Sketcher solve / PartDesign 全套（Body Origin + XY_Plane + Z_Axis，pad/pocket/PolarPattern 体积与解析值一致）/ Spreadsheet（公式 + 中文）/ Assembly（JointObject + 求解器真的挪零件）/ 事务 abort / 存盘重开 / step·brep·iges 导出回读；
+  - GUI-only（诚实拒绝，不静默降级）：glb（ImportGui "Cannot load Gui module in console application"）/ 截图 / 选择 / ShapeColor（ViewObject 恒 None，AttributeError）；
+  - stl / 3mf 是网格格式：`Part.export` 报 File format not supported → 走 MeshPart.meshFromShape + Mesh 写（与 GUI 通道 fc_export 同款）；
+  - 文件参数打开的文档名 = **文件名干**（不是文件内部 Name）。
+- **通道分离的诚实边界**：LIMITATIONS「不是无头服务」改写为「GUI 工具不是无头服务 + v2.9.0 可选无头通道（能力面更窄）」；安全边界注明 fc_headless 不经 addon、不受 access_policy / restricted_mode 限制；ROADMAP v3.0.0 的无头通道条目划掉移入已完成。
+- 工具数 34 → 35（13 读 + 22 写）；单测 161 → 172 / host 28 → 32 / docs 16（计数链同步）；README×2 / SKILL / DETAIL / locale / market-entry / package 描述同步。
+
 ## [2.8.0] - 2026-12-21
 
 ### Added

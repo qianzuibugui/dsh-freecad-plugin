@@ -22,6 +22,9 @@ const REMOVED_RE = /fc_techdraw_export|fc_techdraw_dimension|fc_export_dxf/;
 const TECH_RE = /techdraw|dxf/i;
 const pkg = JSON.parse(read('package.json'));
 const market = JSON.parse(read('docs/market-entry.json'));
+// 读写分类：fc_headless（v2.9.0）是写工具（脚本可写文件 / 存文档）→ 13 读 + 22 写 = 35。
+const READ_N = 13;
+const WRITE_N = names.length - READ_N;
 
 let passed = 0;
 const failures = [];
@@ -51,7 +54,7 @@ t('docs: package.json 版本 / 描述 / files 与工具面一致', () => {
 t('docs: README.md 工具数 / 清单同步，且不再宣传已移除工具', () => {
     const s = read('README.md');
     assert.ok(s.includes(names.length + ' 个'), 'README 应写 ' + names.length + ' 个');
-    assert.ok(s.includes(names.length + ' 个 = 13 读 + 21 写'), 'README 工具一览计数应为 34 = 13 读 + 21 写');
+    assert.ok(s.includes(names.length + ' 个 = ' + READ_N + ' 读 + ' + WRITE_N + ' 写'), 'README 工具一览计数应为 ' + names.length + ' = ' + READ_N + ' 读 + ' + WRITE_N + ' 写');
     assert.equal(REMOVED_RE.test(s), false, 'README 仍提到已移除工具');
     assert.equal(TECH_RE.test(s), false, 'README 仍提到 techdraw / dxf');
     assert.ok(s.includes('docs/LIMITATIONS.md'), 'README 应链接 LIMITATIONS');
@@ -59,29 +62,31 @@ t('docs: README.md 工具数 / 清单同步，且不再宣传已移除工具', (
 
 t('docs: README.en.md 同步', () => {
     const s = read('README.en.md');
-    assert.ok(s.includes(names.length + ' tools'), 'README.en 应写 30 tools');
-    assert.ok(s.includes(names.length + ' = 13 read + 21 write'), 'README.en 工具一览计数应为 34 = 13 read + 21 write');
+    assert.ok(s.includes(names.length + ' tools'), 'README.en 应写 ' + names.length + ' tools');
+    assert.ok(s.includes(names.length + ' = ' + READ_N + ' read + ' + WRITE_N + ' write'), 'README.en 工具一览计数应为 ' + names.length + ' = ' + READ_N + ' read + ' + WRITE_N + ' write');
     assert.equal(REMOVED_RE.test(s), false, 'README.en 仍提到已移除工具');
     assert.equal(TECH_RE.test(s), false, 'README.en 仍提到 techdraw / dxf');
 });
 
-t('docs: SKILL.md 同步，references 8 份且无 techdraw.md', () => {
+t('docs: SKILL.md 同步，references 9 份且无 techdraw.md', () => {
     const s = read('skills/freecad-modeling/SKILL.md');
     assert.ok(s.includes(names.length + ' 个'), 'SKILL 应写 ' + names.length + ' 个');
     assert.equal(REMOVED_RE.test(s), false, 'SKILL 仍提到已移除工具');
     assert.equal(TECH_RE.test(s), false, 'SKILL 仍提到 techdraw / dxf');
     const refs = readdirSync(path.join(root, 'skills/freecad-modeling/references')).filter((f) => f.endsWith('.md'));
-    assert.equal(refs.length, 8, 'references 应为 8 份: ' + refs.join(','));
+    assert.equal(refs.length, 9, 'references 应为 9 份: ' + refs.join(','));
     assert.ok(refs.includes('assembly.md'), 'references 缺 assembly.md');
+    assert.ok(refs.includes('headless.md'), 'references 缺 headless.md');
     assert.ok(s.includes('fc_assembly'), 'SKILL 应提到 fc_assembly');
+    assert.ok(s.includes('fc_headless'), 'SKILL 应提到 fc_headless');
     assert.equal(existsSync(path.join(root, 'skills/freecad-modeling/references/techdraw.md')), false, 'techdraw.md 仍存在');
 });
 
 t('docs: locale zh/en 同步', () => {
     const zh = JSON.parse(read('locale/zh.json'));
     const en = JSON.parse(read('locale/en.json'));
-    assert.ok(zh.meta.description.includes(names.length + ' 个工具'), 'zh 描述应写 30 个工具');
-    assert.ok(en.meta.description.includes('Thirty-four tools'), 'en 描述应以 Thirty-four tools 开头');
+    assert.ok(zh.meta.description.includes(names.length + ' 个工具'), 'zh 描述应写 ' + names.length + ' 个工具');
+    assert.ok(en.meta.description.includes('Thirty-five tools'), 'en 描述应以 Thirty-five tools 开头');
     for (const [label, s] of [['zh', zh.meta.description], ['en', en.meta.description]]) {
         assert.equal(REMOVED_RE.test(s), false, label + ' 仍提到已移除工具');
         assert.equal(TECH_RE.test(s), false, label + ' 仍提到 techdraw / dxf');
@@ -137,8 +142,8 @@ t('docs: 当前状态不再写旧计数（断言数）', () => {
     }
 });
 t('docs: 当前状态行的工具数 = manifest（README / ROADMAP / MATRIX）', () => {
-    assert.ok(read('README.md').includes('**当前版本：v' + VERSION + '**（' + names.length + ' 个工具 · 13 读 + 21 写）'), 'README 当前版本行');
-    assert.ok(read('README.en.md').includes('**Current version: v' + VERSION + '** (' + names.length + ' tools · 13 read + 21 write)'), 'README.en 当前版本行');
+    assert.ok(read('README.md').includes('**当前版本：v' + VERSION + '**（' + names.length + ' 个工具 · ' + READ_N + ' 读 + ' + WRITE_N + ' 写）'), 'README 当前版本行');
+    assert.ok(read('README.en.md').includes('**Current version: v' + VERSION + '** (' + names.length + ' tools · ' + READ_N + ' read + ' + WRITE_N + ' write)'), 'README.en 当前版本行');
     assert.ok(read('docs/ROADMAP.md').includes('**v' + VERSION + '** · ' + names.length + ' 个工具'), 'ROADMAP 当前状态工具数');
     assert.ok(read('tests/BEHAVIOR_MATRIX.md').includes('当前版本：v' + VERSION + ' · ' + names.length + ' 个工具'), 'MATRIX 当前版本工具数');
 });
@@ -160,7 +165,7 @@ t('docs: CHANGELOG 有 2.2.0 / fc_assembly 条目', () => {
     assert.ok(s.includes('fc_assembly'), 'CHANGELOG 2.2.0 应说明 fc_assembly');
     assert.ok(read('docs/LIMITATIONS.md').includes('fc_assembly'), 'LIMITATIONS 应说明 fc_assembly 边界');
     assert.ok(read('docs/DETAIL.md').includes('fc_assembly'), 'DETAIL 应提到 fc_assembly');
-    assert.ok(read('docs/INTEGRATION.md').includes('34 个'), 'INTEGRATION 应写 34 个工具');
+    assert.ok(read('docs/INTEGRATION.md').includes(names.length + ' 个'), 'INTEGRATION 应写 ' + names.length + ' 个工具');
 });
 
 t('docs: index.js 已拆分为薄入口，工具面在 lib/tool-specs.js', () => {

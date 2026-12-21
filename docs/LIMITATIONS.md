@@ -13,13 +13,14 @@
 - **不是出图工具。** 当前工具面不含 2D 工程图 / DXF 导出，只做 3D 建模与导出；
   需要工程图请直接用 FreeCAD GUI 的绘图工作台，或等后续版本恢复。
 - **不是 CAD 内核。** 所有几何都靠 FreeCAD 算；FreeCAD 打不开的文件，这里也打不开。
-- **不是无头服务。** 需要 FreeCAD GUI 正在运行；`fc_launch`（launch=true）可代为拉起 GUI 并等 addon 就绪，但仍没有 freecadcmd 无头通道（截图 / GUI 线程工具依赖可见界面）。
+- **GUI 工具不是无头服务。** 截图 / 选择 / GUI 线程执行依赖可见的 FreeCAD GUI（需要 GUI 正在运行；`fc_launch`（launch=true）可代为拉起并等 addon 就绪）。v2.9.0 起有**可选的无头通道**（`fc_headless` → freecadcmd 独立进程）用于批处理 / CI / 无桌面会话——但能力面更窄：无截图 / 选择 / ShapeColor / glb 导出，且**不经 addon、不受 access_policy 限制**。交互建模仍走 GUI 通道；无头通道的探针结论与配方见 `skills/freecad-modeling/references/headless.md`。
 
 ## 前提与环境
 
-- FreeCAD 26.x（26.3 实测）已安装**并正在运行**，FreeCADMCP addon 已配置
+- GUI 通道：FreeCAD 26.x（26.3 实测）已安装**并正在运行**，FreeCADMCP addon 已配置
   `auto_start_rpc: true`（没运行时 `fc_launch` 可帮助诊断并拉起）。addon 必须装在**版本化**配置目录
   `%APPDATA%\FreeCAD\v26-3\Mod\FreeCADMCP`——装到根目录 `FreeCAD\Mod` 不会被扫描。
+  无头通道（`fc_headless`）只要求 FreeCAD **已安装**（freecadcmd.exe 可探测；不需要 GUI 运行）。
 - 已验证组合：Windows 11 + FreeCAD 26.3 + DSH Desktop。其他系统 / 版本未验证。
 - RPC 是 `127.0.0.1:9875` 单实例；改端口需 addon 与插件两边配置一致。
 - `fc_rt_see` 需要可见视口：FreeCAD 最小化到无显示时返回空（会自动重试一次）。
@@ -104,12 +105,14 @@
 - `fc_rt_do` / `fc_rt_do_async` 在 FreeCAD 进程内执行**任意 Python**，权限 = 当前用户权限，**不是沙箱**；
   只应交给可信的 agent / 用户。
 - addon XML-RPC（默认 `127.0.0.1:9875`）无认证；`rpcHost` 配成非 loopback 时插件会警告，请只在可信网络使用。
+- `fc_headless`（v2.9.0）在 freecadcmd 进程内执行**任意 Python**（权限 = 当前用户权限，不是沙箱），
+  且**不经 addon**——addon 的 access_policy / restricted_mode 对它无效，写权限自己负责。
 
 ## 已知短板（改进中）
 
 对照 `docs/ROADMAP.md` 与 2026-12-19 竞品调研：
 
-1. 无设置页卡片（目前只能改 `cordis.patch.yml`）。
-2. 无 freecadcmd 无头通道（依赖 GUI 常开；`fc_launch` 可诊断并显式拉起 GUI，但无一键装 FreeCAD 引导、也无无头通道）。
+1. 无设置页卡片（目前只能改 `cordis.patch.yml`；含 `freecadCmdExe` 在内的配置项都走 config 段）。
+2. 无头通道已有（v2.9.0 `fc_headless`），但仍无一键装 FreeCAD 引导；无头通道不支持 glb / 截图 / 选择（GUI-only 能力，见上文与 references/headless.md）。
 3. 2D 工程图 / DXF 已移除，传统机加工交付仍需 FreeCAD GUI 或后续版本。
 4. `fc_measure` 只做基础几何测量（距离 / 角度 / 直径 / 干涉），不做公差链、形位公差或装配 BOM。

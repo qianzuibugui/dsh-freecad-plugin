@@ -31,6 +31,8 @@
 > **v2.7.0 更新（2026-12-21）**：参数可靠性——新增 `lib/enclosure-args.js` 做 `fc_enclosure` host 层校验（有限正数 / ports 形状·边界·重叠 / snap_sides 合法 / snap 带冲突 → `INVALID_ARGS`，不进入 FreeCAD）；`fc_enclosure` / `fc_sketch` / `fc_spreadsheet` / `fc_partdesign` 可选 `timeout`（默认 300s / 上限 1800s，RPC 预算 +15s，`T.model=HOST_MAX`），`still_running` 回执保留 `task_id`（`TIMEOUT_STILL_RUNNING`）并指引 `fc_task_status`；RPC 子进程 stdout/stderr 改用 `StringDecoder` 增量解码（`createUtf8Stream`）修复多字节 UTF-8 跨 chunk 截断；单测 158 / host 25 / docs 16；工具数仍 34。
 >
 > **v2.8.0 更新（2026-12-21）**：常用建模能力补齐——`fc_partdesign` 新增 `pattern_kind=polar`（PolarPattern 圆周阵列：`angle` 总角度默认 360 + `occurrences`，默认轴 Body Z_Axis；FreeCAD 26.3 实测 Angle=360 按 occurrences 均布、部分角度 Angle/(occ−1) 含两端点），法兰螺栓孔不再需要 `fc_rt_do` 裸写（e2e 法兰段已切到工具层并保留解析体积断言）；`fc_export` 新增 iges / brep（`Part.export` + 回读 `Part.read`——IGES 曲面制豁免实体体积同 glb、BREP 严格体积同 step）；`fc_assembly` 其余 7 种关节全部 e2e smoke + 几何不变量断言（Parallel 标 experimental：强制力依赖初始位形；Perpendicular 两 JCS 平行初始位形限制，JointObject.preventParallel）；单测 161 / host 28 / docs 16；工具数仍 34。
+>
+> **v2.9.0 更新（2026-12-21）**：无头通道——新增 `fc_headless`（第 35 个工具，写）+ `lib/headless.js`：spawn 独立 freecadcmd 进程跑脚本（code 内联或 script 文件，二选一；doc 可选 .FCStd 先开文档再跑）——批处理 / CI / 无桌面会话；`FC_HL_JSON` 标记协议 + harness（gbk→utf-8 reconfigure / base64 内嵌 / 异常兜底——freecadcmd 未捕获异常 exit code 仍是 0，失败检测只认结果标记）；探针结论：PartDesign（Origin + Z_Axis + PolarPattern）/ Assembly 求解 / 事务 / 存盘重开 / step·brep·iges 无头可用，glb / 截图 / 选择 / ShapeColor GUI-only，stl·3mf 走 MeshPart 网格路径；fc_health 能力矩阵加 headless 行 + config.freecadCmdExe；单测 161 → 172 / host 28 → 32 / docs 16 / 新增 `tests/e2e-headless.mjs`（全程不需要 GUI）；工具数 34 → 35（13 读 + 22 写）。
 
 ---
 

@@ -2,7 +2,7 @@
 
 [中文](README.md) · English
 
-**Current version: v2.8.0** (34 tools · 13 read + 21 write)
+**Current version: v2.9.0** (35 tools · 13 read + 22 write)
 
 **Let the AI operate FreeCAD on your own computer directly, turning a one-sentence request into a manufacturable, recomputable mechanical-part engineering package.**
 
@@ -67,6 +67,7 @@ Grouped by what you want to do, not by tool-name piles:
 | **Solid modeling** (pad / pocket / fillet / chamfer / linear + polar pattern) | `fc_partdesign`: Pad / Pocket / Fillet / Chamfer / Pattern (linear + polar); failures roll back the transaction automatically, leaving no garbage |
 | **Multi-part assembly / mechanism drive** (joint constraints + solve) | `fc_assembly`: create → add_part → ground → add_joint (explicit JCS) → solve / drive / release; 9 joint types incl. Fixed / Revolute / Slider (Parallel is experimental, see LIMITATIONS) |
 | **Run Python directly** (for things the dedicated tools don't cover) | `fc_rt_do` (sync) · `fc_rt_do_async` (heavy work goes background; the UI never blocks) |
+| **Batch processing / CI / no desktop session** | `fc_headless`: spawn an independent freecadcmd process to run scripts — no GUI, no viewport, never blocks the GUI thread; screenshots / selection remain GUI-only (channels are separate, see LIMITATIONS) |
 | **Edit a single object** | `fc_obj_create` / `fc_obj_edit` / `fc_obj_delete` (transaction rollback + validity check) |
 | **Check whether the model is usable** | `fc_audit` (BRep audit: solid-ok / shell / invalid) · `fc_audit_mesh` (mesh audit: watertight / self-intersection / non-manifold → PASS/FAIL) · `fc_mesh_repair` (fix it) |
 | **Produce manufacturing files** | `fc_export` (STEP/STL/GLB/3MF/IGES/BREP, tunable STL precision) |
@@ -113,22 +114,23 @@ fc_scene_info      # See what documents are open
 ```
 
 After that, just state your request. The AI uses the bundled `freecad-modeling` skill
-to know how these 34 tools work, in which order, and which pitfalls to avoid (see below).
+to know how these 35 tools work, in which order, and which pitfalls to avoid (see below).
 
 ---
 
-## How the AI learns these 34 tools
+## How the AI learns these 35 tools
 
 The plugin ships one skill: **`freecad-modeling`**. It does not stuff full manuals of all
-34 tools into the AI's context (that would blow it up); it uses **progressive disclosure**:
+35 tools into the AI's context (that would blow it up); it uses **progressive disclosure**:
 
 - **SKILL.md** (always resident): four iron rules + the full pipeline SOP (health check → task card →
   mm units → modeling → viewport check → audit → FEM → export) + a tool quick-reference.
-- **references/** (8 files, read only when the matching branch is reached):
+- **references/** (9 files, read only when the matching branch is reached):
   `sketch.md` (constrained-sketch recipes) · `spreadsheet.md` (parameter tables) ·
   `partdesign.md` (feature trees) · `assembly.md` (native assembly) · `fem-simulation.md` (the full FEM recipe) ·
   `mesh-audit.md` (mesh audit and repair) ·
-  `spatial-comments.md` (comment lifecycle) · `async-execution.md` (background-execution contract).
+  `spatial-comments.md` (comment lifecycle) · `async-execution.md` (background-execution contract) ·
+  `headless.md` (headless-channel contract and probe findings).
 
 Every reference carries **field-tested pitfalls** — all genuinely hit, for example:
 
@@ -149,9 +151,9 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 
 | Layer | File | Verifies | Needs FreeCAD? |
 |---|---|---|---|
-| Pure functions | `tests/unit.mjs` | **161 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) + **fc_enclosure** (presets / z-band / criteria / v2.6.0 per-port openings / outer fillets / seam chamfer / two-sided snaps / finger notch) + v2.6.1 quality-gate / axis measurement / transaction / detection fixes + v2.7.0 host argument validation / timeout budgets / still_running / incremental UTF-8 decoding + v2.8.0 PolarPattern / IGES·BREP export branches | No, seconds |
-| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **28 + 16 assertions**: 34-tool registration contract / argument validation / timeout budgets; README / SKILL / locale / package / matrix consistent with the tool surface; VERSION / market-entry.json current state | No, seconds |
-| End-to-end | `tests/e2e.mjs` | **Full flow** against a real FreeCAD: modeling / audit / four-format export (with readback verification) / measurement / async / object CRUD / FEM / snapshot restore / comments / mesh / sketch / parameter table / feature tree / pattern+chamfer / **full flange-package acceptance (through the tool layer)** / **assembly e2e (`tests/e2e-assembly.mjs`: create → ground → add_joint → drive → release → explode → resume)** | Yes, 2–4 minutes |
+| Pure functions | `tests/unit.mjs` | **172 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) + **fc_enclosure** (presets / z-band / criteria / v2.6.0 per-port openings / outer fillets / seam chamfer / two-sided snaps / finger notch) + v2.6.1 quality-gate / axis measurement / transaction / detection fixes + v2.7.0 host argument validation / timeout budgets / still_running / incremental UTF-8 decoding + v2.8.0 PolarPattern / IGES·BREP export branches + v2.9.0 **headless channel** (marker parsing / base64 embedding round-trip / candidate priority / cache / fake-spawn three paths) | No, seconds |
+| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **32 + 16 assertions**: 35-tool registration contract / argument validation / timeout budgets / fc_headless receipt folding; README / SKILL / locale / package / matrix consistent with the tool surface; VERSION / market-entry.json current state | No, seconds |
+| End-to-end | `tests/e2e.mjs` | **Full flow** against a real FreeCAD: modeling / audit / four-format export (with readback verification) / measurement / async / object CRUD / FEM / snapshot restore / comments / mesh / sketch / parameter table / feature tree / pattern+chamfer / **full flange-package acceptance (through the tool layer)** / **assembly e2e (`tests/e2e-assembly.mjs`: create → ground → add_joint → drive → release → explode → resume)** / **headless e2e (`tests/e2e-headless.mjs`: seven sections against a freecadcmd subprocess; no GUI needed at all)** | Yes, 2–4 minutes (except the headless section) |
 | Behavior matrix | `tests/BEHAVIOR_MATRIX.md` | One table tracing "every tool → underlying method → which tests cover it"; **no uncovered tool allowed** | — |
 
 **A few engineering details:**
@@ -182,7 +184,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
   against the source objects; failure returns `ok=false` + `EXPORT_VERIFY_FAILED`. `verify=false`
   skips it, but delivery should pass by default.
 - **Capability matrix**: `fc_health` reports rpc / gui_dispatch / sync_exec / async_jobs /
-  viewport / fem / parts / launch / export / access and every tool as `ok / degraded /
+  viewport / fem / parts / launch / headless / export / access and every tool as `ok / degraded /
   unavailable / unknown`, with detail + fix when missing — explicit unsupported rather than
   failing halfway.
 - **dry_run preflight**: write actions of `fc_sketch` / `fc_spreadsheet` / `fc_partdesign` / `fc_assembly` accept
@@ -196,13 +198,13 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 
 ---
 
-## Tool list (34 = 13 read + 21 write)
+## Tool list (35 = 13 read + 22 write)
 
 ### Diagnostics / read-only (13)
 
 | Tool | Description |
 |---|---|
-| `fc_health` | RPC reachability, addon/protocol version, daemon state, FEM toolchain, parts library, Python path + **capability matrix** (per capability / per tool ok / degraded / unavailable / unknown, with detail + fix) |
+| `fc_health` | RPC reachability, addon/protocol version, daemon state, FEM toolchain, parts library, Python path, headless channel (freecadcmd probe) + **capability matrix** (per capability / per tool ok / degraded / unavailable / unknown, with detail + fix) |
 | `fc_launch` | Diagnose whether FreeCAD is running / addon RPC reachable + detect FreeCAD.exe; with explicit `launch=true` it launches the GUI for you (the process is not managed by the plugin) |
 | `fc_scene_info` | Open documents + per-document object counts / type distribution / first 15 names |
 | `fc_rt_see` | Active-viewport screenshot (standard views / focus object) → image attachment; frame dedup |
@@ -216,7 +218,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `fc_parts_list` | Parts-library .FCStd listing |
 | `fc_comment_list` | List spatial comments (resolved ones hidden by default) |
 
-### Execution / write (21)
+### Execution / write (22)
 
 | Tool | Description |
 |---|---|
@@ -235,6 +237,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `fc_partdesign` | Feature tree: create_body / add_feature (pad / pocket / fillet / chamfer / pattern) / status; pattern supports `pattern_kind=linear` (spacing pattern) and `pattern_kind=polar` (PolarPattern: angle total deg, default 360 + occurrences); failures roll back the transaction; `dry_run=true` preflights and rolls back |
 | `fc_assembly` | Native assembly: create / add_part (move in or App::Link) / ground / add_joint (Fixed·Revolute·Cylindrical·Slider·Ball·Distance·Parallel·Perpendicular·Angle; explicit JCS: point + Z axis + optional x_axis) / solve / status / drive (Revolute deg · Slider mm) / release / suppress / delete / explode / resume → solve code + components + joints; auto-heals a broken joint ViewObject.Proxy after reopen; Parallel is experimental (initial-configuration sensitive), Perpendicular cannot handle parallel-JCS initial configurations (see LIMITATIONS); `dry_run=true` preflights and rolls back |
 | `fc_enclosure` | Enclosure generator · contract op: board dimensions → automatic box + snap-fit, one call with five built-in acceptance criteria (fit / holes measured pitch / snap lift-test locks / audit solids / mesh watertight); give a board preset (rpi4b / rpi5 / zero2w, with its own cav_z) or board_w/h + mount_pitch_x/y + ports (incl. usb_stack / mini_hdmi / micro_usb); closure: snap (cantilever snap, 45° lead-in ramp + undercut catch shoulder) / press (press-fit lip); built-in z-band avoidance (port band and snap-window band auto-offset); v2.6.0 styling: per-port openings at real connector height (rounded corners + outer chamfer), outer vertical fillets + seam/bottom/top chamfers, two default snaps (auto picks the opposite pair with fewest ports) + finger notch on a non-snap side; v2.7.0 host argument validation (finite positive numbers / ports shape·bounds·overlap / snap-band conflicts → INVALID_ARGS) + optional timeout (default 300s / max 1800s); `dry_run=true` preflights and rolls back |
+| `fc_headless` | **Headless channel**: spawn an independent freecadcmd process to run Python (code inline or script file path, mutually exclusive; doc optional — opens the .FCStd first, then runs the script). No GUI / no viewport / never blocks the GUI thread — for batch processing / CI / no-desktop sessions; scripts call `fc_hl_emit({...})` for structured results, exceptions fold to ok:false with traceback (freecadcmd's exit code is 0 even on uncaught exceptions — failure detection trusts the `FC_HL_JSON` marker only); screenshots / selection / ShapeColor remain GUI-only; does not go through the addon, so access_policy does not apply; timeout default 300s / max 1800s |
 
 ---
 
@@ -247,6 +250,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `python` | auto-detected | Absolute path of the Python interpreter (probe order: config.python → FC_PYTHON → common install paths → PATH) |
 | `exportsDir` | `~/Documents/freecad-exports` | Landing directory for `fc_export` when no path is given |
 | `freecadExe` | auto-scanned | Absolute path of FreeCAD.exe for `fc_launch` (defaults to scanning `FreeCAD*\bin\FreeCAD.exe` under Program Files, Program Files (x86), and `%LOCALAPPDATA%\Programs`) |
+| `freecadCmdExe` | auto-derived | Absolute path of freecadcmd.exe for the `fc_headless` headless channel (defaults: config → `FC_FREECAD_CMD` → freecadExe's directory → install-directory scan; when not found fc_headless returns `HEADLESS_CHANNEL` + fix) |
 
 ---
 
@@ -260,7 +264,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | [`docs/DETAIL.md`](docs/DETAIL.md) | Architecture, prerequisites, troubleshooting, tools and configuration |
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | Host integration contract (egress sanitization gate / daemon supervision / registration isolation) |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | Install guide written for AI |
-| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.8.0) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.9.0) |
 | `skills/freecad-modeling/SKILL.md` | Modeling / FEM / delivery SOP (the AI's operations manual) |
 | `tests/BEHAVIOR_MATRIX.md` | Test-coverage traceability |
 

@@ -1,15 +1,15 @@
 # dsh-freecad-plugin 行为矩阵（测试覆盖追溯）
 
-> 当前版本：v2.8.0 · 34 个工具
+> 当前版本：v2.9.0 · 35 个工具
 
 本插件的测试分**四层**，各自验证不同的东西：
 
 | 层 | 文件 | 验证什么 | 需要 FreeCAD？ |
 |---|---|---|---|
 | 纯函数层 | `tests/unit.mjs` | 脚本生成的字符串正确性（pyLit / 格式分支 / 精度注入 / 标记行）+ skill frontmatter 解析 + 统一回执信封分类 + 生成脚本 `py_compile` 语法门 | 否 |
-| 工具面 / 文档一致性 | `tests/host.mjs` + `tests/docs.mjs` | `createToolSpecs` 的 34 个工具契约（名称 / 参数 / execute / 回执 / 超时预算）+ README / SKILL / locale / package / 矩阵与工具面一致 | 否 |
+| 工具面 / 文档一致性 | `tests/host.mjs` + `tests/docs.mjs` | `createToolSpecs` 的 35 个工具契约（名称 / 参数 / execute / 回执 / 超时预算）+ README / SKILL / locale / package / 矩阵与工具面一致 | 否 |
 | 通道 + 脚本层 | `tests/e2e.mjs` | RPC 通道 + 脚本在真实 FreeCAD 里的端到端行为（建模 / 体检 / 导出 / FEM / 快照…） | 是 |
-| 工具注册层 | `tests/host.mjs` + `install_bundle` → `applied` | 全部 34 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活；工具名 / 参数 / 回执契约由 host 测试断言 | 否 |
+| 工具注册层 | `tests/host.mjs` + `install_bundle` → `applied` | 全部 35 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活；工具名 / 参数 / 回执契约由 host 测试断言 | 否 |
 
 ## 跑法
 
@@ -68,8 +68,9 @@ $base = '<本目录绝对路径>'
 | （端到端）法兰盘验收 | 多工具组合（spreadsheet + sketch + partdesign + rt_do + audit + audit_mesh + export） | ✓ flange_build / flange_change / flange_audit / flange_mesh_audit / flange_step / flange_stl | 参数化建模 + 改参数重算体积断言 + solid-ok + 网格 PASS + STEP/STL 两件套 md5；v2.0.0 起走工具包装层 |
 | `fc_assembly` | execute_code（assemblyScript） | ✓ `tests/e2e-assembly.mjs`：A.create / add_part / add_link / ground / add_joint / drive90 / drive0 / release / suppress / explode / resume / dry_run / delete / status；A-txn（坏 placement 的 add_part 回滚 / 合成 solve=-3 的 abort）；B.build / create / add_part ×4 / ground / add_joint ×4 / solve / drive60（Crank yaw 60、Rod yaw −21.152、滑块销 x 186.9151 解析式）/ drive30 回位 / release；C.axis x / y / diag：drive 60° 的 achieved / axis_angle / quaternion / 解析位置；D.fixed / cylindrical / ball / distance / angle / perpendicular / parallel：solve 0 + JCS 全局帧几何不变量（v2.8.0） | v2.2.0：显式 JCS（point + Z 轴 + x_axis）+ Detach + 9 种关节；drive = Fixed + 目标位形 + 小扰动重解 + achieved 校验（ASSEMBLY_DRIVE_FAILED）；重开后 ViewObject.Proxy 损坏自动 heal；新码 ASSEMBLY_FAILED / ASSEMBLY_SOLVE_FAILED / ASSEMBLY_DRIVE_FAILED；v2.6.1：Revolute 转角按 JCS 局部 Z（四元数 2·atan2(qz,qw)）量，不再用世界 yaw；components 加 quaternion / axis_angle；每个 mutating action 包事务，solve≠0 / drive_mismatch / 异常 → abort + rolled_back |
 | `fc_enclosure` | execute_code（enclosureScript） | ✓ `tests/e2e-enclosure.mjs`：A.snap（rpi4b 预设 → ENCLOSURE_PASS，五关判据 fit/holes/snap/audit/mesh，Base/Lid 进文档）/ A-neg（自交 compound → mesh false；填孔 n=3 → holes false；切左钩 → 仅 right 咬合）/ A.repeat（Base001 / Lid001 + note）/ A-tall（cav_z=5 press → ENCLOSURE_FIT_FAILED + 事务回滚、零残留）/ B.dry_run（reverted，零残留）/ C.press（ENCLOSURE_PASS）/ D.rpi5（rpi5 预设 → ENCLOSURE_PASS，dims 90.8×61.8×29.4，port_band [8.5,25.4] + 实体探针验开孔坐标/实际孔高/双卡扣/指槽/外圆角/接缝倒角 + rpi4b 右手性探针）/ E.zero2w（zero2w 预设 → ENCLOSURE_PASS，dims 70.8×35.8×18.4，port_band [8.6,13.0] + 实体探针验 front 三接口、micro USB 顶部实心而 mini HDMI 同高仍通、三面实心墙、双卡扣、指槽、圆角/倒角）/ F.host_invalid（wall 0 / 接口越界 / 重叠 / 卡扣边 / snap 带冲突 → INVALID_ARGS） | v2.3.0 契约 op：板子尺寸→自动出盒+卡扣；z 带避让（接口带与卡扣窗口带错开）+ 悬臂卡扣（45° lead-in 斜坡 + undercut 卡肩）+ 抬盖测试证明咬合；新码 ENCLOSURE_PASS / ENCLOSURE_FAILED / ENCLOSURE_FIT_FAILED / SNAP_NOT_ENGAGED / ENCLOSURE_AUDIT_FAILED / ENCLOSURE_MESH_FAILED；v2.4.0 加 rpi5 预设 + usb_stack + 接口带含板厚 + 修 rpi4b 左右镜像；v2.5.0 加 zero2w 预设 + mini_hdmi / micro_usb 开孔；v2.6.0 造型：接口按真实高度独立开窗（圆角 + 外口倒角）、外竖边圆角 + 接缝/底边/顶边倒角、默认双卡扣（auto 选端口最少的对边）+ 无卡扣边指槽；`dims.port_band` 改为实际开孔包络；v2.6.1 五关判据改真实几何（fit 实测间隙 / 包络 / z 净空 / 干涉，holes 要 n==4 且中心对，snap 逐边，mesh 纳入 self_int / invalid_points / corrupted_facets，audit 要体积 > 0）+ 事务化 / 实际对象名；v2.7.0 host 参数校验（有限正数 / ports 形状·边界·重叠 / snap 带冲突 → INVALID_ARGS，不发起 RPC）+ timeout 可选（默认 300s / 上限 1800s）+ still_running 保留 task_id |
+| `fc_headless` | headlessRun（lib/headless.js，freecadcmd 子进程，不经 addon RPC） | ✓ `tests/e2e-headless.mjs`（v2.9.0，全程不需要 GUI）：A.basic（Part 布尔体积 + fc_hl_emit + 中文 stdout）/ B.exception（harness 兜底 → ok:false 带 traceback）/ C.export（step·brep·iges 回读 + stl·3mf 网格路径 + glb 边界：ImportGui 拒载点名 Gui）/ D.partdesign（Origin + Z_Axis + pad/pocket/PolarPattern 解析体积）/ E.assembly（ground + Fixed 关节 solve 挪件到 JCS 重合位 + ViewObject None）/ F（doc 参数生命周期：存盘 → freecadcmd 文件参数打开（文档名 = 文件名干）→ 改 → 存）/ G.viewobject（ShapeColor AttributeError 折算）；freecadcmd 探测不到时 SKIP | v2.9.0 无头通道：code/script 互斥 + doc .FCStd 校验（INVALID_ARGS 不 spawn）；FC_HL_JSON 标记协议（取最后一个）；harness gbk→utf-8 reconfigure + base64 内嵌 + 异常兜底（exit code 不可信）；候选探测 config → FC_FREECAD_CMD → freecadExe 同目录 → 扫描（只缓存命中）；传输失败 kind 分支 HEADLESS_CHANNEL / TIMEOUT / NO_RESULT / SPAWN；脚本失败 SCRIPT_FAILED；不经 addon 不受 access_policy 限制；isConcurrencySafe=true（独立进程可并行） |
 
-## unit.mjs 覆盖（161 断言）
+## unit.mjs 覆盖（172 断言）
 
 - **auditScript**：FC_AUDIT_JSON 标记 / 遍历文档对象 / 无实体体积 None / 忽略草图·基准·Origin 辅助对象 / isNull 容错
 - **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / **iges·brep→Part.export+Part.read 回读（v2.8.0：structure_ok 豁免 iges solids、brep 严格体积）** / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记 / **默认回读校验 + verify=false 跳过**
@@ -105,6 +106,8 @@ $base = '<本目录绝对路径>'
 - **rpc.js UTF-8（v2.7.0）**：createUtf8Stream 逐字节喂中文 / ✓ / 4 字节 emoji 不产生 U+FFFD；单个中文字符拆成两半保留未完成字节；字符串 chunk 透传；end() 刷新
 - **host.mjs（v2.7.0）**：fc_sketch / fc_spreadsheet / fc_partdesign / fc_enclosure timeout 参数契约 + T.model 预算；三个模型工具非法 timeout → INVALID_ARGS（不发起 RPC）；fc_enclosure 数值 / ports / 越界 / 重叠 / 卡扣边 / snap 带冲突 → INVALID_ARGS（不发起 RPC）
 - **host.mjs（v2.8.0）**：fc_partdesign pattern_kind 契约（linear / polar + 描述含 PolarPattern / Z_Axis / (0, 360]）；polar 校验（非法 kind / linear 缺 spacing / angle 越界 400·0 → 拦截不发 RPC；合法 polar → 发 rpc 且脚本含 PolarPattern 分支）；fc_export 接受 iges / brep（注入 rpc：脚本含 Part.export + 分支；path 后缀不一致仍拦截）
+- **headless.js（v2.9.0）**：parseHeadlessMarker（无标记 null / 噪声行 / 坏 JSON / 多标记取最后 / 前后空白）；buildHeadlessScript（reconfigure / 标记 / ensure_ascii / 异常兜底 / SystemExit 放行 / 默认 note + base64 往返逐字节一致——中文·引号·换行·反斜杠·三引号）；freecadCmdCandidates（config → FC_FREECAD_CMD → freecadExe 同目录推导 → LOCALAPPDATA 扫描）；findFreecadCmd（命中缓存 + 重置 + 没找到不缓存）；probeFreecadCmd 形状；headlessRun 假 spawn 三路径（标记 / no_result / 超时 kill + doc 参数顺序 + 临时脚本即删 + windowsHide）；通道不可用 → channel 回执 + 修法
+- **host.mjs（v2.9.0）**：fc_headless 参数契约（code/script/doc/timeout + isConcurrencySafe=true + T.headless 预算 + 描述关键词）；参数校验 → INVALID_ARGS 不触发无头运行（空参 / 互斥 / doc 不存在 / doc 后缀）；timeout 透传 600s → 600000ms；回执折算（SCRIPT_FAILED 带 traceback / HEADLESS_TIMEOUT 带修法+尾部 / HEADLESS_CHANNEL 带 freecadCmdExe 修法）；fc_health 描述含 headless
 
 ## 已知边界（诚实标注）
 
@@ -114,3 +117,4 @@ $base = '<本目录绝对路径>'
 - **fc_launch** 默认诊断路径不依赖 FreeCAD 已开；`launch=true` 拉起路径需真 FreeCAD + addon，未做自动化 e2e（支撑层纯函数已由 unit 覆盖）。
 - **fc_rt_see 帧去重** 已按 doc/view/focus 分 key（host 测试检查契约；实际截图去重依赖宿主 attachments 服务，e2e 只验证 RPC 截图）；**fc_health 三项探测** 的工具层逻辑依赖 GUI 状态，无自动化 e2e。
 - **dry_run 预检** 的 e2e 覆盖 create 类 action（sketch / spreadsheet / body）：回执标 `dry_run: true` 且原文档无残留对象；`add` / `set` / `bind` 的克隆回滚由 unit + 手动探针覆盖，e2e 可在后续补全。
+- **fc_headless 无头通道边界（FreeCAD 26.3 探针实测，v2.9.0）**：无头 ViewObject 恒 None——截图 / 选择 / ShapeColor 等 GUI-only 能力不可用（ShapeColor 直接 AttributeError）；glb 导出不可用（ImportGui 报 "Cannot load Gui module in console application"）；stl / 3mf 走 MeshPart 网格路径（Part.export 报 File format not supported）；freecadcmd stdout 默认 gbk 且 PYTHONIOENCODING 无效（harness 脚本内 reconfigure + 标记 ensure_ascii=True）；未捕获异常 exit code 仍是 0（失败检测只认 FC_HL_JSON 标记）；文件参数打开的文档名 = 文件名干。不经 addon，access_policy / restricted_mode 对它无效。
