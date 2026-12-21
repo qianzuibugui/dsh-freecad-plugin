@@ -74,9 +74,9 @@ t('host: 已移除的 TechDraw/DXF 工具不在工具面', () => {
         assert.equal(names.includes(name), false, name + ' 仍被注册');
     assert.equal('techdraw' in T, false);
 });
-t('host: VERSION 与 package.json 一致且为 2.6.0', () => {
+t('host: VERSION 与 package.json 一致且为 2.6.1', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
-    assert.equal(VERSION, '2.6.0');
+    assert.equal(VERSION, '2.6.1');
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {

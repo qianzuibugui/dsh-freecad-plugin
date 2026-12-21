@@ -11,7 +11,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,7 @@ import { auditScript, exportScript, snapshotScript, restoreScript, reloadSafetyS
 import { parseSkillFrontmatter } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute, capText } from '../lib/sanitize.js';
 import { findPython, pingDaemons, __test as rpcTest } from '../lib/rpc.js';
-import { probePort, freecadExeCandidates, findFreeCADExe, formatLaunchReport } from '../lib/launch.js';
+import { probePort, freecadExeCandidates, findFreeCADExe, formatLaunchReport, addonDirCandidates, detectAddonDir, isLegacyAddonDir } from '../lib/launch.js';
 import { applyEnvelope, classifyReceipt, CODES, isKnownCode } from '../lib/envelope.js';
 import { createToolSpecs, __internals } from '../lib/tool-specs.js';
 import { buildCapabilityMatrix, formatCapabilityMatrix, EXPORT_FORMATS } from '../lib/capabilities.js';
@@ -917,6 +917,16 @@ t('assembly: drive 角度回绕 —— Revolute yaw 按模 360 比较（195° �
     assert.ok(s.includes('if abs(err) > 1e-3:'));
     assert.ok(s.includes('return got - v'));
 });
+t('assembly v2.6.1: Revolute 转角按关节 JCS 局部 Z 量（四元数），components 带 quaternion / axis_angle', () => {
+    const s = assemblyScript({ action: 'drive', jointName: 'J1', value: 60 });
+    assert.ok(s.includes('q = rel.Q'), '应读相对旋转的四元数');
+    assert.ok(s.includes('2.0 * math.atan2(q[2], q[3])'), '应按局部 Z 的四元数分量算有符号转角');
+    assert.equal(s.includes('rel.getYawPitchRoll()[0]'), false, '不应再用世界 yaw 量转角');
+    assert.ok(s.includes('info["quaternion"]'));
+    assert.ok(s.includes('info["axis_angle"]'));
+    assert.ok(s.includes('"angle_deg"'));
+    assert.ok(s.includes('info["yaw"]'), 'yaw 保留兼容');
+});
 t('assembly: heal 重开后 ViewObject.Proxy 损坏 + 无 ground 提示 + solve 码', () => {
     const s = assemblyScript({ action: 'solve' });
     assert.ok(s.includes('redrawJointPlacements'));
@@ -932,8 +942,24 @@ t('assembly: 各 action 分支齐全（create/add_part/ground/add_joint/solve/dr
     assert.ok(s.includes('JointObject.GroundedJoint(g, obj)'));
     assert.ok(s.includes('j.Suppressed = True'));
     assert.ok(s.includes('doc.removeObject(nm)'));
-    assert.ok(s.includes('doc.openTransaction("fc_assembly:delete")'));
     assert.ok(s.includes('fc_assembly_dry_'));
+});
+t('assembly v2.6.1: mutating action 统一包事务；solve≠0 / drive_mismatch → abort + rolled_back', () => {
+    const s = assemblyScript({ action: 'add_joint', jointName: 'J', jointType: 'Revolute', part1: 'A', part2: 'B' });
+    assert.ok(s.includes('def _asm_dispatch(doc):'));
+    assert.ok(s.includes('doc.openTransaction("fc_assembly:" + action)'));
+    assert.ok(s.includes('doc.commitTransaction()'));
+    assert.ok(s.includes('doc.abortTransaction()'));
+    assert.ok(s.includes('out.get("solve")'));
+    assert.ok(s.includes('out.get("drive_mismatch") is True'));
+    assert.ok(s.includes('out["rolled_back"] = True'));
+    assert.equal(s.includes('doc.openTransaction("fc_assembly:delete")'), false, 'delete 不再自己开事务（外层统一）');
+});
+t('partdesign v2.6.1: create_body 也包事务（和 add_feature 对齐）', () => {
+    const s = partDesignScript({ action: 'create_body', bodyName: 'Body' });
+    assert.ok(s.includes('doc.openTransaction("fc_partdesign:create_body")'));
+    assert.ok(s.includes('doc.commitTransaction()'));
+    assert.ok(s.includes('doc.abortTransaction()'));
 });
 t('assembly: formatter —— solve 码 / 组件 / 关节 / 无 ground 警告 / dry_run', () => {
     const ok = __internals.formatAssemblyInfo({
@@ -1008,7 +1034,7 @@ t('enclosure: 五关验收判据 —— fit / holes（实测孔距）/ snap（�
     assert.ok(s.includes('def _enc_criteria(base, lid, info):'));
     assert.ok(s.includes('def _enc_measure_holes(base):'));
     assert.ok(s.includes('def _enc_snap_retention(base, lid):'));
-    assert.ok(s.includes('base.common(up).Volume'));
+    assert.ok(s.includes('base.common(up)') && s.includes('ov.Volume'));
     assert.ok(s.includes('MeshPart.meshFromShape'));
     assert.ok(s.includes('crit["fit"]') && s.includes('crit["holes"]') && s.includes('crit["snap"]'));
     assert.ok(s.includes('crit["audit"]') && s.includes('crit["mesh"]'));
@@ -1039,7 +1065,7 @@ t('enclosure: formatter —— 五关判据逐行 / dry_run', () => {
     assert.ok(ok.startsWith('✓ fc_enclosure'));
     assert.ok(ok.includes('closure=snap'));
     assert.ok(ok.includes('✓ fit'));
-    assert.ok(ok.includes('实测孔距 58 × 49'));
+    assert.ok(ok.includes('孔距 58 × 49'));
     assert.ok(ok.includes('咬合'));
     assert.ok(ok.includes('造型: 外圆角 R2.4 mm'));
     assert.ok(ok.includes('卡扣: left / right'));
@@ -1141,6 +1167,46 @@ t('enclosure: envelope 新码 ENCLOSURE_* / SNAP_NOT_ENGAGED + classifyReceipt',
     assert.equal(CODES.ENCLOSURE_PASS.ok, true);
     assert.equal(CODES.SNAP_NOT_ENGAGED.ok, false);
 });
+t('enclosure v2.6.1: 判据收紧 —— mesh 纳入 self_int / holes 要 4 孔 / snap 逐边 / fit 实测间隙 + z 净空', () => {
+    const s = enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49 });
+    assert.ok(s.includes('def _enc_fit_check(base, lid, info):'));
+    assert.ok(s.includes('def _enc_gap(base, side):'));
+    assert.ok(s.includes('def _enc_mesh_pass(m):'));
+    assert.ok(s.includes('not m["self_int"]'), 'mesh pass 应纳入 self_int');
+    assert.ok(s.includes('not m["invalid_points"]') && s.includes('not m["corrupted_facets"]'));
+    assert.ok(s.includes('hm["n"] == 4'), 'holes 应要求 4 个安装孔');
+    assert.ok(s.includes('centers_ok'));
+    assert.ok(s.includes('all_sides_engaged'));
+    assert.ok(s.includes('"per_side"'));
+    assert.ok(s.includes('"z_clearance_mm"'));
+    assert.ok(s.includes('"interference_mm3"'));
+    assert.ok(s.includes('base.common(board_box).Volume'));
+    assert.ok(s.includes('base.common(env_box).Volume'));
+    assert.ok(s.includes('z_clear >= -1e-6'));
+    assert.ok(s.includes('float(base.Volume) > 0'));
+});
+t('enclosure v2.6.1: _enc_main 包事务 + 回执返回实际对象名 + 失败回滚 + 重复调用 note', () => {
+    const s = enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49 });
+    assert.ok(s.includes('doc.openTransaction("fc_enclosure")'));
+    assert.ok(s.includes('doc.commitTransaction()'));
+    assert.ok(s.includes('doc.abortTransaction()'));
+    assert.ok(s.includes('"name": nb.Name'));
+    assert.ok(s.includes('"name": nl.Name'));
+    assert.ok(s.includes('out["rolled_back"] = True'));
+    assert.ok(s.includes('out["note"] ='));
+});
+t('enclosure v2.6.1: enclosureVerdict —— criteria → code 纯映射（含 press）', () => {
+    const base = () => ({ criteria: { fit: { pass: true }, holes: { pass: true }, audit: { pass: true }, mesh: { pass: true } }, all_pass: true });
+    assert.deepEqual(__internals.enclosureVerdict(base()), { ok: true, code: 'ENCLOSURE_PASS' });
+    const v = (patch) => __internals.enclosureVerdict({ criteria: Object.assign(base().criteria, patch), all_pass: false });
+    assert.equal(v({ fit: { pass: false } }).code, 'ENCLOSURE_FIT_FAILED');
+    assert.equal(v({ holes: { pass: false } }).code, 'ENCLOSURE_FIT_FAILED');
+    assert.equal(v({ snap: { pass: false } }).code, 'SNAP_NOT_ENGAGED');
+    assert.equal(v({ press: { pass: false } }).code, 'ENCLOSURE_FIT_FAILED');
+    assert.equal(v({ audit: { pass: false } }).code, 'ENCLOSURE_AUDIT_FAILED');
+    assert.equal(v({ mesh: { pass: false } }).code, 'ENCLOSURE_MESH_FAILED');
+    assert.equal(v({}).code, 'ENCLOSURE_FAILED');
+});
 t('capabilities: 全绿矩阵 + 工具状态', () => {
     const m = buildCapabilityMatrix({
         rpcOk: true,
@@ -1194,6 +1260,61 @@ t('capabilities: 缺失显式降级 / RPC 不可达', () => {
     assert.equal(down.tools.find((x) => x.name === 'fc_health').state, 'ok');
     assert.equal(down.tools.find((x) => x.name === 'fc_rt_do').state, 'unavailable');
     assert.ok(formatCapabilityMatrix(down).includes('rpc: unavailable'));
+});
+t('capabilities v2.6.1: restricted 下 fc_enclosure 也 degraded（写工具分类不再漏）', () => {
+    const names = ['fc_rt_do', 'fc_enclosure', 'fc_assembly', 'fc_sketch', 'fc_export'];
+    const m = buildCapabilityMatrix({
+        rpcOk: true,
+        status: {
+            gui_dispatch: { state: 'healthy', ready: true, queued_tasks: 0 },
+            script_execution: { state: 'idle' },
+            async_jobs_running: [],
+            access_policy: { mode: 'restricted' },
+        },
+        fem: { probed: true, ccx: 'ccx.exe', gmsh: 'gmsh.exe' },
+        parts: { ok: true, count: 1 },
+        launch: { exe: { path: 'FreeCAD.exe' }, addonDir: 'Mod/FreeCADMCP' },
+        toolNames: names,
+    });
+    for (const n of names)
+        assert.equal(m.tools.find((x) => x.name === n).state, 'degraded', n);
+});
+t('capabilities v2.6.1: RPC down 时 fc_launch 用本地 launch 诊断，不落 unavailable', () => {
+    const m = buildCapabilityMatrix({
+        rpcOk: false, rpcError: 'refused',
+        launch: { exe: { path: 'FreeCAD.exe' }, addonDir: 'Mod/FreeCADMCP' },
+        toolNames: ['fc_health', 'fc_launch', 'fc_rt_do'],
+    });
+    assert.equal(m.launch.state, 'ok');
+    assert.equal(m.tools.find((x) => x.name === 'fc_launch').state, 'ok');
+    assert.equal(m.tools.find((x) => x.name === 'fc_rt_do').state, 'unavailable');
+    const m2 = buildCapabilityMatrix({ rpcOk: false, rpcError: 'refused', launch: { exe: null, addonDir: null }, toolNames: ['fc_launch'] });
+    assert.equal(m2.tools.find((x) => x.name === 'fc_launch').state, 'unavailable');
+});
+t('launch v2.6.1: addon 目录候选版本化优先，根目录只是 legacy fallback', () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'fc-addon-'));
+    const root2 = mkdtempSync(path.join(os.tmpdir(), 'fc-addon-legacy-'));
+    try {
+        const legacy = path.join(root, 'FreeCAD', 'Mod', 'FreeCADMCP');
+        const ver = path.join(root, 'FreeCAD', 'v26-3', 'Mod', 'FreeCADMCP');
+        mkdirSync(legacy, { recursive: true });
+        mkdirSync(ver, { recursive: true });
+        const list = addonDirCandidates(root);
+        assert.equal(list[0], ver, '版本化目录应排第一');
+        assert.equal(list[list.length - 1], legacy, '根目录应排最后');
+        assert.equal(detectAddonDir(root), ver);
+        assert.equal(isLegacyAddonDir(ver), false);
+        assert.equal(isLegacyAddonDir(legacy), true);
+        const legacy2 = path.join(root2, 'FreeCAD', 'Mod', 'FreeCADMCP');
+        mkdirSync(legacy2, { recursive: true });
+        assert.equal(detectAddonDir(root2), legacy2);
+        assert.ok(formatLaunchReport({ state: 'not_running', host: '127.0.0.1', port: 9875, exe: null, addonDir: legacy2 })
+            .includes('旧根目录 fallback'));
+    }
+    finally {
+        rmSync(root, { recursive: true, force: true });
+        rmSync(root2, { recursive: true, force: true });
+    }
 });
 t('envelope: 新码（导出回读 / 干涉 / 测量失败）', () => {
     assert.deepEqual(classifyReceipt('fc-export', '✗ 导出回读校验失败 [step]'), { ok: false, code: 'EXPORT_VERIFY_FAILED' });

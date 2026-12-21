@@ -17,7 +17,7 @@
  * 任何断言失败 exit 1。
  */
 import { rpcCall } from '../lib/rpc.js';
-import { createToolSpecs } from '../lib/tool-specs.js';
+import { createToolSpecs, __internals } from '../lib/tool-specs.js';
 
 const failures = [];
 const report = [];
@@ -80,6 +80,14 @@ expect('A.snap', (crit.snap || {}).pass === true && (crit.snap || {}).engaged ==
     Number((crit.snap || {}).engage_overlap_mm3) > 0, JSON.stringify(crit.snap));
 expect('A.audit', (crit.audit || {}).pass === true, JSON.stringify(crit.audit));
 expect('A.mesh', (crit.mesh || {}).pass === true && (crit.mesh.base || {}).solid === true, JSON.stringify(crit.mesh));
+expect('A.holes.n', Number((crit.holes.measured || {}).n) === 4, JSON.stringify(crit.holes.measured));
+expect('A.snap.per_side', crit.snap.all_sides_engaged === true && crit.snap.per_side &&
+    crit.snap.per_side.left.engaged === true && crit.snap.per_side.right.engaged === true,
+    JSON.stringify(crit.snap.per_side));
+expect('A.fit.geometry', Number(crit.fit.z_clearance_mm) > 0 && Number(crit.fit.interference_mm3) <= 1e-6 &&
+    Number(crit.fit.clearance_envelope_mm3) <= 1e-6 && Array.isArray(crit.fit.gaps) === false &&
+    crit.fit.gaps.left >= 0.49 && crit.fit.gaps.right >= 0.49 && crit.fit.gaps.front >= 0.49 && crit.fit.gaps.back >= 0.49,
+    JSON.stringify(crit.fit));
 expect('A.volumes', Number((res.base || {}).volume) > 0 && Number((res.lid || {}).volume) > 0,
     JSON.stringify({ base: res.base, lid: res.lid }));
 
@@ -95,6 +103,96 @@ const objIdx = objsTxt.indexOf('OBJS:');
 const objNames = objIdx >= 0 ? objsTxt.slice(objIdx + 5).split('\n')[0].split(',').filter(Boolean) : [];
 expect('A.objects', objsR.ok === true && objNames.includes('Base') && objNames.includes('Lid'),
     'ok=' + objsR.ok + ' names=[' + objNames.join(',') + '] raw=' + objsTxt.slice(0, 160));
+
+// ─────────── A-neg) 判据负向 e2e：把真实几何弄坏，五关必须变红（v2.6.1）───────────
+const negPy = [
+    'import FreeCAD as App, Part, json',
+    'from FreeCAD import Vector',
+    'doc = App.getDocument(' + JSON.stringify(docA) + ')',
+    'b = doc.getObject("Base").Shape',
+    'l = doc.getObject("Lid").Shape',
+    'info = _enc_result["dims"]',
+    'out_z = floor + cav_z',
+    'def _neg_pass(c):',
+    '    return all(x["pass"] for x in c.values())',
+    'l_self = Part.makeCompound([l, Part.makeBox(6.0, 6.0, 6.0, Vector(20.0, 20.0, out_z))])',
+    'c1 = _enc_criteria(b, l_self, info)',
+    'print("NEG1 " + json.dumps({"mesh": c1["mesh"]["pass"], "self_int": bool(c1["mesh"]["base"]["self_int"] or c1["mesh"]["lid"]["self_int"]), "all_pass": _neg_pass(c1), "fit": c1["fit"]["pass"], "holes": c1["holes"]["pass"], "snap": c1["snap"]["pass"], "audit": c1["audit"]["pass"]}))',
+    'hx, hy = _enc_holes_bl()[0]',
+    'gx = wall + clearance + hx; gy = wall + clearance + hy',
+    'fill = Part.makeCylinder(pilot_dia / 2.0 + 0.2, standoff_h + (floor - 1.0), Vector(gx, gy, 1.0))',
+    'b_hole = b.fuse(fill)',
+    'c2 = _enc_criteria(b_hole, l, info)',
+    'print("NEG2 " + json.dumps({"holes": c2["holes"]["pass"], "n": c2["holes"]["measured"]["n"], "pitch_x": c2["holes"]["measured"]["pitch_x"], "pitch_y": c2["holes"]["measured"]["pitch_y"], "all_pass": _neg_pass(c2), "fit": c2["fit"]["pass"], "audit": c2["audit"]["pass"], "mesh": c2["mesh"]["pass"]}))',
+    'ly = wall + clearance + board_h / 2.0',
+    'sz0, sz1 = _enc_snap_band()',
+    'cutbox = Part.makeBox(6.0, 20.0, out_z - sz0 - 0.1, Vector(0.0, ly - 10.0, sz0))',
+    'l_side = l.cut(cutbox)',
+    'c3 = _enc_criteria(b, l_side, info)',
+    'print("NEG3 " + json.dumps({"snap": c3["snap"]["pass"], "per_side": c3["snap"]["per_side"], "engaged_sides": c3["snap"]["engaged_sides"], "all_pass": _neg_pass(c3), "fit": c3["fit"]["pass"], "audit": c3["audit"]["pass"], "mesh": c3["mesh"]["pass"]}))',
+].join('\n');
+const negR = await rpcCall('execute_code', [negPy, null, false], { timeoutMs: 120000 });
+const negTxt = String(negR.result?.message ?? '') + '\n' + String(negR.result?.output ?? '');
+const neg = {};
+for (const m of negTxt.matchAll(/NEG([123]) (\{[^\r\n]*\})/g))
+    neg[m[1]] = JSON.parse(m[2]);
+const negVerdict = (n) => __internals.enclosureVerdict({
+    criteria: {
+        fit: { pass: n.fit }, holes: { pass: n.holes }, snap: { pass: n.snap },
+        audit: { pass: n.audit }, mesh: { pass: n.mesh },
+    },
+    all_pass: n.all_pass,
+}).code;
+expect('A-neg1.self_intersection', neg[1] && neg[1].mesh === false && neg[1].self_int === true &&
+    neg[1].fit === true && neg[1].holes === true && neg[1].snap === true && neg[1].audit === true &&
+    neg[1].all_pass === false, JSON.stringify(neg[1]) + ' raw=' + negTxt.slice(0, 200));
+expect('A-neg1.code', neg[1] && negVerdict(neg[1]) === 'ENCLOSURE_MESH_FAILED', neg[1] && negVerdict(neg[1]));
+expect('A-neg2.missing_hole', neg[2] && neg[2].holes === false && neg[2].n === 3 &&
+    neg[2].pitch_x === 58 && neg[2].pitch_y === 49 && neg[2].all_pass === false &&
+    neg[2].fit === true && neg[2].audit === true && neg[2].mesh === true,
+    JSON.stringify(neg[2]) + ' raw=' + negTxt.slice(0, 200));
+expect('A-neg2.code', neg[2] && negVerdict(neg[2]) === 'ENCLOSURE_FIT_FAILED', neg[2] && negVerdict(neg[2]));
+expect('A-neg3.one_side_snap', neg[3] && neg[3].snap === false && neg[3].per_side &&
+    neg[3].per_side.left.engaged === false && neg[3].per_side.right.engaged === true &&
+    Array.isArray(neg[3].engaged_sides) && neg[3].engaged_sides.length === 1 &&
+    neg[3].engaged_sides[0] === 'right' && neg[3].all_pass === false &&
+    neg[3].fit === true && neg[3].audit === true && neg[3].mesh === true,
+    JSON.stringify(neg[3]) + ' raw=' + negTxt.slice(0, 200));
+expect('A-neg3.code', neg[3] && negVerdict(neg[3]) === 'SNAP_NOT_ENGAGED', neg[3] && negVerdict(neg[3]));
+
+// 重复调用：已有 Base / Lid → 新名字 + note，回执要带实际对象名
+r = await call({ board: 'rpi4b', closure: 'snap', doc_name: docA });
+const rep = resOf(r);
+expect('A.repeat.ok', r.ok === true && rep.code === undefined && rep.base && rep.lid, String(r.text).slice(0, 200));
+expect('A.repeat.names', rep.base && rep.base.name === 'Base001' && rep.lid && rep.lid.name === 'Lid001' &&
+    typeof rep.note === 'string' && rep.note.includes('Base001'), JSON.stringify({ base: rep.base && rep.base.name, lid: rep.lid && rep.lid.name, note: rep.note }));
+const cntPy =
+    'import FreeCAD as App\n' +
+    'doc = App.getDocument(' + JSON.stringify(docA) + ')\n' +
+    'print("N:" + str(len([o for o in doc.Objects if o.TypeId == "Part::Feature"])))';
+const cntR = await rpcCall('execute_code', [cntPy, null, false], { timeoutMs: 30000 });
+const cntTxt = String(cntR.result?.message ?? '') + '\n' + String(cntR.result?.output ?? '');
+const cntIdx = cntTxt.indexOf('N:');
+const cntN = cntIdx >= 0 ? Number(cntTxt.slice(cntIdx + 2).split('\n')[0]) : -1;
+expect('A.repeat.objects', cntN === 4, 'Part::Feature count = ' + cntN + ' raw=' + cntTxt.slice(0, 120));
+
+// 板超高（press，cav_z 只有 5）→ FIT_FAILED，并且事务回滚、不留对象
+const crT = await rpcCall('create_document', ['fc_enclosure_e2e_tall'], { timeoutMs: 20000 });
+const docT = String(resOf(crT).document_name);
+r = await call({ board: 'rpi4b', closure: 'press', cav_z: 5, doc_name: docT });
+expect('A-tall.code', r.ok === false && r.code === 'ENCLOSURE_FIT_FAILED' &&
+    resOf(r).criteria && resOf(r).criteria.fit.pass === false &&
+    Number(resOf(r).criteria.fit.z_clearance_mm) < 0, String(r.text).slice(0, 300));
+expect('A-tall.rolled_back', resOf(r).rolled_back === true, JSON.stringify(resOf(r)).slice(0, 200));
+const tallCntPy =
+    'import FreeCAD as App\n' +
+    'doc = App.getDocument(' + JSON.stringify(docT) + ')\n' +
+    'print("N:" + str(len(doc.Objects)))';
+const tallCntR = await rpcCall('execute_code', [tallCntPy, null, false], { timeoutMs: 30000 });
+const tallCntTxt = String(tallCntR.result?.message ?? '') + '\n' + String(tallCntR.result?.output ?? '');
+const tallIdx = tallCntTxt.indexOf('N:');
+const tallN = tallIdx >= 0 ? Number(tallCntTxt.slice(tallIdx + 2).split('\n')[0]) : -1;
+expect('A-tall.no_residual', tallN === 0, 'object count = ' + tallN + ' raw=' + tallCntTxt.slice(0, 120));
 
 // ─────────────────────────── B) dry_run 回滚（零残留）───────────────────────────
 const crB = await rpcCall('create_document', ['fc_enclosure_e2e_dry'], { timeoutMs: 20000 });

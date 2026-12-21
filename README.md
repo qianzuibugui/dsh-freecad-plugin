@@ -2,6 +2,8 @@
 
 [English](README.en.md) · 中文
 
+**当前版本：v2.6.1**（34 个工具 · 13 读 + 21 写）
+
 **让 AI 直接操作你电脑上的 FreeCAD，把一句话需求变成可制造、可复算的机械零件工程包。**
 
 不是「AI 写代码、你去运行」的桥接器——AI 自己画草图、加约束、拉伸挖孔、改参数重算、
@@ -139,8 +141,8 @@ fc_scene_info      # 看现在开着什么文档
 
 | 层 | 文件 | 验证什么 | 要开 FreeCAD？ |
 |---|---|---|---|
-| 纯函数 | `tests/unit.mjs` | **132 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）+ **fc_enclosure**（预设 / z 带 / 判据 / v2.6.0 接口独立开窗 / 外圆角 / 接缝倒角 / 双卡扣 / 指槽） | 否，秒级 |
-| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **21 + 13 条断言**：34 个工具注册契约 / 参数校验 / 超时预算；README / SKILL / locale / package / 矩阵与工具面一致 | 否，秒级 |
+| 纯函数 | `tests/unit.mjs` | **141 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）+ **fc_enclosure**（预设 / z 带 / 判据 / v2.6.0 接口独立开窗 / 外圆角 / 接缝倒角 / 双卡扣 / 指槽）+ v2.6.1 质量门 / 轴量测 / 事务 / 探测纠偏 | 否，秒级 |
+| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **21 + 16 条断言**：34 个工具注册契约 / 参数校验 / 超时预算；README / SKILL / locale / package / 矩阵与工具面一致；VERSION / market-entry.json 当前状态 | 否，秒级 |
 | 端到端 | `tests/e2e.mjs` | **全流程**真连 FreeCAD 跑：建模 / 体检 / 四格式导出（含回读校验）/ 测量 / 异步 / 对象 CRUD / FEM / 快照恢复 / 注释 / 网格 / 草图 / 参数表 / 特征树 / pattern+chamfer / **法兰盘整包验收（走工具层）** / **装配 e2e（`tests/e2e-assembly.mjs`：create → ground → add_joint → drive → release → explode → resume）** | 是，2–4 分钟 |
 | 行为矩阵 | `tests/BEHAVIOR_MATRIX.md` | 一张表追溯「每个工具 → 底层方法 → 哪些测试覆盖」，**不允许有没覆盖的工具** | — |
 
@@ -239,7 +241,7 @@ fc_scene_info      # 看现在开着什么文档
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | 宿主集成契约（出口消毒门 / daemon 看护 / 注册隔离） |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | 给 AI 看的安装指引 |
 | [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) | **已知限制与「它不是什么」**——报 bug / 评估场景前先读 |
-| [`CHANGELOG.md`](CHANGELOG.md) | 逐版变更（v0.1.0 → v2.6.0） |
+| [`CHANGELOG.md`](CHANGELOG.md) | 逐版变更（v0.1.0 → v2.6.1） |
 | `skills/freecad-modeling/SKILL.md` | 建模 / FEM / 交付 SOP（AI 的操作手册） |
 | `tests/BEHAVIOR_MATRIX.md` | 测试覆盖追溯 |
 

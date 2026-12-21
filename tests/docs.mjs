@@ -20,6 +20,8 @@ const names = createToolSpecs({ get: () => undefined }, {}).map((s) => s.spec.na
 const REMOVED = ['fc_techdraw_export', 'fc_techdraw_dimension', 'fc_export_dxf'];
 const REMOVED_RE = /fc_techdraw_export|fc_techdraw_dimension|fc_export_dxf/;
 const TECH_RE = /techdraw|dxf/i;
+const pkg = JSON.parse(read('package.json'));
+const market = JSON.parse(read('docs/market-entry.json'));
 
 let passed = 0;
 const failures = [];
@@ -105,13 +107,40 @@ t('docs: BEHAVIOR_MATRIX 工具行与工具面完全一致', () => {
     assert.equal(REMOVED_RE.test(read('tests/BEHAVIOR_MATRIX.md')), false, '矩阵仍提到已移除工具');
 });
 
-t('docs: ROADMAP / PLAN 反映 2.2.0 与 33 工具', () => {
-    for (const f of ['docs/ROADMAP.md', 'docs/PLAN.md']) {
-        const s = read(f);
-        assert.ok(s.includes('2.2.0'), f + ' 应提到 2.2.0');
-        assert.ok(s.includes('33'), f + ' 应提到 33 工具');
+t('docs: 当前状态版本 = VERSION（README / SKILL / DETAIL / ROADMAP / MATRIX / PLAN）', () => {
+    assert.ok(read('README.md').includes('当前版本：v' + VERSION), 'README 当前版本行');
+    assert.ok(read('README.en.md').includes('Current version: v' + VERSION), 'README.en 当前版本行');
+    assert.ok(read('skills/freecad-modeling/SKILL.md').includes('当前版本：v' + VERSION), 'SKILL 当前版本行');
+    assert.ok(read('docs/DETAIL.md').startsWith('# dsh-freecad-plugin 详情（v' + VERSION + '）'), 'DETAIL 标题版本');
+    assert.ok(read('docs/ROADMAP.md').includes('**当前状态**：**v' + VERSION + '**'), 'ROADMAP 当前状态');
+    assert.ok(read('docs/ROADMAP.md').includes('## 二、已完成（v0.1.0 → v' + VERSION + '）'), 'ROADMAP 已完成标题');
+    assert.ok(read('tests/BEHAVIOR_MATRIX.md').includes('当前版本：v' + VERSION), 'MATRIX 当前版本行');
+    assert.ok(read('docs/PLAN.md').includes('v' + VERSION + ' 更新'), 'PLAN 更新注记');
+});
+t('docs: market-entry.json 版本 / 描述 / 工具数与当前状态一致', () => {
+    assert.equal(market.versions[0].version, VERSION);
+    assert.equal(market.name, pkg.name);
+    assert.equal(String(market.repository.url).replace(/\.git$/, ''), String(pkg.repository.url).replace(/\.git$/, ''));
+    assert.ok(String(market.description.en).includes(names.length + ' tools'), 'market en 描述应写 ' + names.length + ' tools');
+    assert.ok(String(market.description.zh).includes(names.length + ' 个工具'), 'market zh 描述应写 ' + names.length + ' 个工具');
+    for (const n of ['fc_assembly', 'fc_enclosure']) {
+        assert.ok(String(market.description.en).includes(n), 'market en 描述缺 ' + n);
+        assert.ok(String(market.description.zh).includes(n), 'market zh 描述缺 ' + n);
     }
-    assert.ok(read('docs/ROADMAP.md').includes('v2.2.0'), 'ROADMAP 当前状态应为 v2.2.0');
+});
+t('docs: 当前状态不再写旧计数（断言数）', () => {
+    const stale = ['116 断言', '132 条断言', '132 断言', '17 断言', '13 断言', '17 assertions', '13 assertions'];
+    for (const f of ['README.md', 'README.en.md', 'docs/DETAIL.md', 'docs/ROADMAP.md', 'tests/BEHAVIOR_MATRIX.md']) {
+        const s = read(f);
+        for (const x of stale)
+            assert.equal(s.includes(x), false, f + ' 仍写 ' + x);
+    }
+});
+t('docs: 当前状态行的工具数 = manifest（README / ROADMAP / MATRIX）', () => {
+    assert.ok(read('README.md').includes('**当前版本：v' + VERSION + '**（' + names.length + ' 个工具 · 13 读 + 21 写）'), 'README 当前版本行');
+    assert.ok(read('README.en.md').includes('**Current version: v' + VERSION + '** (' + names.length + ' tools · 13 read + 21 write)'), 'README.en 当前版本行');
+    assert.ok(read('docs/ROADMAP.md').includes('**v' + VERSION + '** · ' + names.length + ' 个工具'), 'ROADMAP 当前状态工具数');
+    assert.ok(read('tests/BEHAVIOR_MATRIX.md').includes('当前版本：v' + VERSION + ' · ' + names.length + ' 个工具'), 'MATRIX 当前版本工具数');
 });
 
 t('docs: CHANGELOG 有 2.1.0 / 2.0.0 条目', () => {
@@ -121,10 +150,9 @@ t('docs: CHANGELOG 有 2.1.0 / 2.0.0 条目', () => {
     assert.ok(s.includes('TechDraw'), 'CHANGELOG 2.0.0 应说明移除 TechDraw');
 });
 
-t('docs: CHANGELOG / ROADMAP 有 2.1.1（daemon 看护误杀修复）', () => {
+t('docs: CHANGELOG 有 2.1.1（daemon 看护误杀修复）', () => {
     assert.ok(read('CHANGELOG.md').includes('## [2.1.1]'), 'CHANGELOG 缺 [2.1.1]');
     assert.ok(read('CHANGELOG.md').includes('pending.size'), 'CHANGELOG 2.1.1 应说明 busy 跳过探活');
-    assert.ok(read('docs/ROADMAP.md').includes('v2.1.1'), 'ROADMAP 当前状态应为 v2.1.1');
 });
 t('docs: CHANGELOG 有 2.2.0 / fc_assembly 条目', () => {
     const s = read('CHANGELOG.md');
@@ -145,13 +173,25 @@ t('docs: index.js 已拆分为薄入口，工具面在 lib/tool-specs.js', () =>
     assert.ok(existsSync(path.join(root, 'lib/tool-specs.js')), 'lib/tool-specs.js 不存在');
 });
 
-t('docs: README 的 unit 断言数与实际一致', () => {
+t('docs: 文档里的测试计数与实际一致（unit / host 实测）', () => {
     const r = spawnSync(process.execPath, [path.join(here, 'unit.mjs')], { encoding: 'utf8' });
     assert.equal(r.status, 0, 'unit.mjs 失败: ' + String(r.stderr || r.stdout).slice(-300));
     const m = /UNIT: (\d+) passed/.exec(String(r.stdout));
     assert.ok(m, 'unit 输出里没有 UNIT: N passed');
-    assert.ok(read('README.md').includes(m[1] + ' 条断言'), 'README.md 应写 ' + m[1] + ' 条断言');
-    assert.ok(read('README.en.md').includes(m[1] + ' assertions'), 'README.en.md 应写 ' + m[1] + ' assertions');
+    const h = spawnSync(process.execPath, [path.join(here, 'host.mjs')], { encoding: 'utf8' });
+    assert.equal(h.status, 0, 'host.mjs 失败: ' + String(h.stderr || h.stdout).slice(-300));
+    const hm = /HOST: (\d+) passed/.exec(String(h.stdout));
+    assert.ok(hm, 'host 输出里没有 HOST: N passed');
+    const unitN = m[1], hostN = hm[1];
+    assert.ok(read('README.md').includes(unitN + ' 条断言'), 'README.md 应写 ' + unitN + ' 条断言');
+    assert.ok(read('README.en.md').includes(unitN + ' assertions'), 'README.en.md 应写 ' + unitN + ' assertions');
+    assert.ok(read('docs/DETAIL.md').includes(unitN + ' 断言'), 'DETAIL.md 应写 ' + unitN + ' 断言');
+    assert.ok(read('docs/ROADMAP.md').includes(unitN + ' 断言'), 'ROADMAP.md 应写 ' + unitN + ' 断言');
+    assert.ok(read('tests/BEHAVIOR_MATRIX.md').includes('（' + unitN + ' 断言）'), 'MATRIX 应写 （' + unitN + ' 断言）');
+    assert.ok(read('docs/DETAIL.md').includes(hostN + ' 断言'), 'DETAIL.md 应写 host ' + hostN + ' 断言');
+    assert.ok(read('docs/ROADMAP.md').includes(hostN + ' 断言'), 'ROADMAP.md 应写 host ' + hostN + ' 断言');
+    assert.ok(read('README.md').includes(hostN + ' + '), 'README.md 工具面/文档行应写 host ' + hostN);
+    assert.ok(read('README.en.md').includes(hostN + ' + '), 'README.en.md 工具面/文档行应写 host ' + hostN);
 });
 
 console.log('');

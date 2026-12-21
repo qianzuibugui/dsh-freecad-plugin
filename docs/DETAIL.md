@@ -1,7 +1,7 @@
-# dsh-freecad-plugin 详情（v2.6.0）
+# dsh-freecad-plugin 详情（v2.6.1）
 
 DSH × FreeCAD 直连插件：让 AI agent 通过 34 个 `fc_*` 工具直接驱动本机 FreeCAD 做参数化建模、仿真与交付。
-v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出（原 33 工具 → 30），并新增 fc_launch 启动诊断 / 拉起（→ 31）；v2.1.0 新增 fc_measure 测量 / 干涉检查（→ 32）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）；v2.2.0 新增原生装配 `fc_assembly`（→ 33，13 读 + 20 写）；v2.2.1 修复 `fc_assembly drive` 的 Revolute 角度回绕误判（195° 读回 −165° 不再算失败）；v2.2.2 修复 `fc_assembly` 关节引用只 1 子元素、重开文档刷 invalid-reference 警告（补全为 element+vertex）；v2.3.0 新增外壳生成契约 op `fc_enclosure`（→ 34，13 读 + 21 写）：板子尺寸 → 自动出盒 + 卡扣，五关验收判据；v2.4.0 新增 `BOARD_PRESETS.rpi5`（官方 STEP 实测接口布局）+ `usb_stack` 开孔 + 预设可给 cav_z + 接口带高计入板厚（腔高不够直接报错）+ 修 rpi4b 左右镜像；v2.5.0 新增 `BOARD_PRESETS.zero2w`（Raspberry Pi Zero 2 W：65×30、孔距 58×23、板厚 1.6）+ `mini_hdmi` / `micro_usb` 开孔，工具数仍 34；v2.6.0 造型优化：接口按真实高度独立开窗（圆角 + 外口倒角）、外竖边圆角 + 接缝/底边/顶边倒角、默认双卡扣 + 指槽。
+v2.0.0 已彻底移除 TechDraw 工程图导出 / 尺寸标注 / DXF 导出（原 33 工具 → 30），并新增 fc_launch 启动诊断 / 拉起（→ 31）；v2.1.0 新增 fc_measure 测量 / 干涉检查（→ 32）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）；v2.2.0 新增原生装配 `fc_assembly`（→ 33，13 读 + 20 写）；v2.2.1 修复 `fc_assembly drive` 的 Revolute 角度回绕误判（195° 读回 −165° 不再算失败）；v2.2.2 修复 `fc_assembly` 关节引用只 1 子元素、重开文档刷 invalid-reference 警告（补全为 element+vertex）；v2.3.0 新增外壳生成契约 op `fc_enclosure`（→ 34，13 读 + 21 写）：板子尺寸 → 自动出盒 + 卡扣，五关验收判据；v2.4.0 新增 `BOARD_PRESETS.rpi5`（官方 STEP 实测接口布局）+ `usb_stack` 开孔 + 预设可给 cav_z + 接口带高计入板厚（腔高不够直接报错）+ 修 rpi4b 左右镜像；v2.5.0 新增 `BOARD_PRESETS.zero2w`（Raspberry Pi Zero 2 W：65×30、孔距 58×23、板厚 1.6）+ `mini_hdmi` / `micro_usb` 开孔，工具数仍 34；v2.6.0 造型优化：接口按真实高度独立开窗（圆角 + 外口倒角）、外竖边圆角 + 接缝/底边/顶边倒角、默认双卡扣 + 指槽；v2.6.1 质量门 / 诊断 / 事务纠偏：`fc_enclosure` 五关判据改用真实几何（fit 实测间隙·干涉·z 净空、holes 要 4 孔且中心对、snap 逐边咬合、mesh 纳入自交/非法点/坏面、audit 要体积 > 0）、`fc_assembly drive` 按关节 JCS 局部轴量转角（components 带 quaternion / axis_angle）、写操作统一事务回滚（回执带 rolled_back / 实际对象名）、`fc_health` 能力矩阵与 addon 探测顺序修正（版本化目录优先）。
 
 ## 架构
 
@@ -127,15 +127,16 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 - `tests/unit.mjs` —— **纯函数层**（无需 FreeCAD，秒级）：scripts.js 各脚本生成器的字符串正确性
   （pyLit / 格式分支 / 精度注入 / 标记行）+ skill.js frontmatter 解析 + 出口消毒门 + 生成脚本
   `python -m py_compile` 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+
-  统一回执信封分类（`lib/envelope.js`）、导出回读 / dry_run / 测量 / 能力矩阵、daemon 看护（busy 跳过 / 不误杀）、fc_measure timeout 预算、**fc_assembly**（JCS / 驱动 / heal / 回执 / 新码），**116 断言**。
+  统一回执信封分类（`lib/envelope.js`）、导出回读 / dry_run / 测量 / 能力矩阵、daemon 看护（busy 跳过 / 不误杀）、fc_measure timeout 预算、**fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）、**fc_enclosure** 判据与 v2.6.1 纠偏（质量门 / 轴量测 / 事务 / 探测顺序），**141 断言**。
 - `tests/host.mjs` —— **工具面层**（无需 FreeCAD）：`createToolSpecs` 的 34 个工具注册契约、参数校验、
-  超时预算，**17 断言**。
+  超时预算，**21 断言**。
 - `tests/docs.mjs` —— **文档一致性**（无需 FreeCAD）：README / SKILL / locale / package / 矩阵
-  与工具面一致，**13 断言**。
+  与工具面一致，并从 VERSION + manifest 推导当前状态（含 market-entry.json），**16 断言**。
 - `tests/e2e.mjs` —— **通道 + 脚本层**（需 FreeCAD + addon RPC，约 2-4 分钟含 FEM 求解）：
   建模 / 体检 / 四格式导出（含回读校验）/ 测量 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 / 注释 / 网格 /
   草图 / 参数表 / 特征树（含 pattern 间距 / chamfer）/ 法兰盘整包验收（走工具层）/
-  装配 e2e（`tests/e2e-assembly.mjs`：create → ground → add_joint → drive → release → explode → resume）。
+  装配 e2e（`tests/e2e-assembly.mjs`：create → ground → add_joint → drive → release → explode → resume，
+  含 X/Y/斜轴 Revolute 与事务回滚负向用例）/ 外壳 e2e（`tests/e2e-enclosure.mjs`，含自交 / 缺孔 / 单边卡扣 / 板超高负向判据）。
 
 跑法（本机无 node on PATH，用 DSH 的 Electron 当 node）：
 

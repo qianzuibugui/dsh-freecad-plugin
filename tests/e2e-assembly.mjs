@@ -99,6 +99,8 @@ r = await call({ action: 'drive', doc_name: docA, joint: 'J1', value: 90 });
 let b2 = (resOf(r).components || []).find((c) => c.name === 'Box2') || {};
 expect('A.drive90', r.ok === true && resOf(r).solve === 0 && Math.abs(Number(resOf(r).achieved) - 90) < 1e-3, String(r.text).slice(0, 300));
 expect('A.drive90.yaw', Math.abs(Number(b2.yaw) - 90) < 1e-3, JSON.stringify(b2));
+expect('A.drive90.axis_angle', b2.axis_angle && Math.abs(Number(b2.axis_angle.angle_deg) - 90) < 1e-3 &&
+    Array.isArray(b2.axis_angle.axis) && Math.abs(Number(b2.axis_angle.axis[2]) - 1) < 1e-3, JSON.stringify(b2.axis_angle));
 expect('A.drive90.pos', Math.abs(Number(b2.pos && b2.pos[0]) - 25) < 1e-2 && Math.abs(Number(b2.pos && b2.pos[1]) - 10) < 1e-2,
     JSON.stringify(b2.pos));
 
@@ -120,6 +122,43 @@ expect('A.explode', r.ok === true && (resOf(r).joints || []).every((j) => j.supp
 
 r = await call({ action: 'resume', doc_name: docA });
 expect('A.resume', r.ok === true && resOf(r).solve === 0, String(r.text).slice(0, 200));
+
+// A-txn) 事务：中途抛异常 → abort，文档回到操作前（v2.6.1）
+r = await call({ action: 'add_part', doc_name: docA, source: 'Box1', link: true, part: 'LinkBad', placement: { position: [1, 2] } });
+expect('A-txn.add_part_failed', r.ok === false, String(r.text).slice(0, 200));
+r = await call({ action: 'status', doc_name: docA });
+const txnNames = (resOf(r).components || []).map((c) => c.name).sort();
+expect('A-txn.add_part_rolled_back', !txnNames.includes('LinkBad') && txnNames.length === 3, txnNames.join(','));
+// 合成 solve 失败：_asm_assembly 代理的 solve() 返回 -3 → 必须 abort + rolled_back
+const synthPy = [
+    'import FreeCAD as App, json',
+    'doc = App.getDocument(' + JSON.stringify(docA) + ')',
+    'real_asm = _asm_assembly(doc)',
+    'class _BadAsm(object):',
+    '    def __init__(self, real):',
+    '        self._real = real',
+    '    def solve(self):',
+    '        return -3',
+    '    def __getattr__(self, name):',
+    '        return getattr(self._real, name)',
+    'orig = _asm_assembly',
+    'try:',
+    '    _asm_assembly = lambda d: _BadAsm(real_asm)',
+    '    action = "suppress"',
+    '    joint_name = "J1"',
+    '    suppressed_flag = True',
+    '    out = _asm_main(doc)',
+    'finally:',
+    '    _asm_assembly = orig',
+    'j = doc.getObject("J1")',
+    'print("SYNTH " + json.dumps({"solve": out.get("solve"), "rolled_back": out.get("rolled_back"), "suppressed": bool(j.Suppressed)}))',
+].join('\n');
+const synthR = await rpcCall('execute_code', [synthPy, null, false], { timeoutMs: 60000 });
+const synthTxt = String(synthR.result?.message ?? '') + '\n' + String(synthR.result?.output ?? '');
+const synthM = /SYNTH (\{[^\r\n]*\})/.exec(synthTxt);
+const synth = synthM ? JSON.parse(synthM[1]) : null;
+expect('A-txn.solve_failed_rolled_back', synth && synth.solve === -3 && synth.rolled_back === true &&
+    synth.suppressed === false, JSON.stringify(synth) + ' raw=' + synthTxt.slice(0, 200));
 
 r = await call({ action: 'add_joint', doc_name: docA, joint: 'JDry', type: 'Fixed', part1: 'Box1', part2: 'Box2', dry_run: true });
 expect('A.dry_run', r.ok === true && resOf(r).dry_run === true && resOf(r).reverted === true, JSON.stringify(resOf(r)).slice(0, 200));
@@ -240,6 +279,80 @@ expect('B.release', r.ok === true && resOf(r).solve === 0 && j1.type === 'Revolu
 
 r = await call({ action: 'status', doc_name: docB });
 expect('B.status', r.ok === true && (resOf(r).joints || []).length === 4 && (resOf(r).components || []).length === 4);
+
+// ─────────────────────────── C) 非 Z 轴 Revolute drive（v2.6.1）───────────────────────────
+// 关节 JCS 的局部 Z 才是转轴：绕 X / Y / 斜轴驱动 60° 必须量到 60°，不能拿世界 yaw 冒充。
+const AXES = [
+    { tag: 'x', axis: [1, 0, 0] },
+    { tag: 'y', axis: [0, 1, 0] },
+    { tag: 'diag', axis: [1, 1, 0] },
+];
+const qrot = (q, v) => {
+    const x = q[0], y = q[1], z = q[2], w = q[3];
+    const tx = 2 * (y * v[2] - z * v[1]);
+    const ty = 2 * (z * v[0] - x * v[2]);
+    const tz = 2 * (x * v[1] - y * v[0]);
+    return [
+        v[0] + w * tx + (y * tz - z * ty),
+        v[1] + w * ty + (z * tx - x * tz),
+        v[2] + w * tz + (x * ty - y * tx),
+    ];
+};
+for (const { tag, axis } of AXES) {
+    const docName = 'fc_assembly_e2e_axis_' + tag;
+    const cr = await rpcCall('create_document', [docName], { timeoutMs: 20000 });
+    const doc = String(resOf(cr).document_name);
+    if (!doc) {
+        console.log('E2E_ASSEMBLY_FAIL: create_document axis ' + tag + ' 失败 ' + JSON.stringify(cr).slice(0, 200));
+        process.exit(1);
+    }
+    const buildAxis = [
+        'import FreeCAD as App',
+        'doc = App.getDocument(' + JSON.stringify(doc) + ')',
+        'b1 = doc.addObject("Part::Box", "Box1"); b1.Length = 40; b1.Width = 40; b1.Height = 10',
+        'b2 = doc.addObject("Part::Box", "Box2"); b2.Length = 20; b2.Width = 10; b2.Height = 10; b2.Placement.Base = App.Vector(10, 15, 0)',
+        'doc.recompute()',
+        'print("BOXES_READY")',
+    ].join('\n');
+    const buildAxisR = await rpcCall('execute_code', [buildAxis, null, false], { timeoutMs: 60000 });
+    expect('C.build.' + tag, buildAxisR.ok, JSON.stringify(buildAxisR).slice(0, 200));
+    r = await call({ action: 'create', doc_name: doc, assembly: 'Asm' });
+    expect('C.create.' + tag, r.ok === true && resOf(r).created === true);
+    for (const p of ['Box1', 'Box2']) {
+        r = await call({ action: 'add_part', doc_name: doc, source: p });
+        expect('C.add_part.' + tag + '.' + p, r.ok === true, String(r.text).slice(0, 200));
+    }
+    r = await call({ action: 'ground', doc_name: doc, part1: 'Box1' });
+    expect('C.ground.' + tag, r.ok === true && resOf(r).solve === 0, String(r.text).slice(0, 200));
+    r = await call({ action: 'add_joint', doc_name: doc, joint: 'J1', type: 'Revolute', part1: 'Box1', part2: 'Box2',
+        point1: [20, 20, 5], point2: [10, 5, 5], axis1: axis, axis2: axis });
+    expect('C.add_joint.' + tag, r.ok === true && resOf(r).solve === 0, String(r.text).slice(0, 300));
+    r = await call({ action: 'drive', doc_name: doc, joint: 'J1', value: 60 });
+    const resAxis = resOf(r);
+    const compAxis = (resAxis.components || []).find((c) => c.name === 'Box2') || {};
+    expect('C.drive.' + tag, r.ok === true && resAxis.solve === 0 && resAxis.drive_mismatch !== true &&
+        Math.abs(Number(resAxis.achieved) - 60) < 1e-3, String(r.text).slice(0, 300));
+    const nrm = Math.hypot(axis[0], axis[1], axis[2]);
+    const u = axis.map((v) => v / nrm);
+    const aa = compAxis.axis_angle || {};
+    expect('C.axis_angle.' + tag, Math.abs(Number(aa.angle_deg) - 60) < 1e-3 &&
+        Array.isArray(aa.axis) && Math.abs(Number(aa.axis[0]) - u[0]) < 1e-3 &&
+        Math.abs(Number(aa.axis[1]) - u[1]) < 1e-3 && Math.abs(Number(aa.axis[2]) - u[2]) < 1e-3,
+        JSON.stringify(aa));
+    const q = compAxis.quaternion || [];
+    const s30 = Math.sin(Math.PI / 6);
+    const c30 = Math.cos(Math.PI / 6);
+    expect('C.quaternion.' + tag, Array.isArray(q) && q.length === 4 &&
+        Math.abs(Number(q[0]) - s30 * u[0]) < 1e-3 && Math.abs(Number(q[1]) - s30 * u[1]) < 1e-3 &&
+        Math.abs(Number(q[2]) - s30 * u[2]) < 1e-3 && Math.abs(Number(q[3]) - c30) < 1e-3,
+        JSON.stringify(q));
+    const rot = qrot([s30 * u[0], s30 * u[1], s30 * u[2], c30], [-10, -5, -5]);
+    const exp = [20 + rot[0], 20 + rot[1], 5 + rot[2]];
+    expect('C.pos.' + tag, Array.isArray(compAxis.pos) &&
+        Math.abs(Number(compAxis.pos[0]) - exp[0]) < 1e-2 && Math.abs(Number(compAxis.pos[1]) - exp[1]) < 1e-2 &&
+        Math.abs(Number(compAxis.pos[2]) - exp[2]) < 1e-2,
+        'got=' + JSON.stringify(compAxis.pos) + ' expect=' + JSON.stringify(exp));
+}
 
 // 收尾：关掉本测试的两个文档
 const cleanEnd = await rpcCall('execute_code', [cleanupPy, null, false], { timeoutMs: 30000 });

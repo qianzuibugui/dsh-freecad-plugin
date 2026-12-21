@@ -1,5 +1,7 @@
 # dsh-freecad-plugin 行为矩阵（测试覆盖追溯）
 
+> 当前版本：v2.6.1 · 34 个工具
+
 本插件的测试分**四层**，各自验证不同的东西：
 
 | 层 | 文件 | 验证什么 | 需要 FreeCAD？ |
@@ -64,10 +66,10 @@ $base = '<本目录绝对路径>'
 | `fc_spreadsheet` | execute_code（spreadsheetScript） | ✓ sheet_create / sheet_set / sheet_bind / sheet_status / sheet_change / sheet_unbind | create Params → set 3 cells+alias → bind ParamBox（alias 回退 + 显式表达式）→ status 3 条引用 → 改 width 20→50 → recompute → 体积 60000 → unbind |
 | `fc_partdesign` | execute_code（partDesignScript） | ✓ pd_create_body / pd_pad / pd_pocket / pd_fillet / pd_bad_pad / pd_rollback / pd_pattern_sketch / pd_pattern_pad / pd_pattern_pocket / pd_pattern / pd_pattern_props / pd_chamfer_sketch / pd_chamfer_pad / pd_chamfer / pd_extra_cleanup | create_body → rect 草图 → pad 6000 → pocket ThroughAll ≈5214.6 → fillet UseAllEdges（变小仍 valid）→ open-wire pad 失败 → 事务回滚无残留；pattern spacing=20/occurrences=3 体积 5748.67（只切 2 孔，x=70 副本落板外 no-op）且 Spacings=[20,20]；chamfer size=1 valid 且体积变小 |
 | （端到端）法兰盘验收 | 多工具组合（spreadsheet + sketch + partdesign + rt_do + audit + audit_mesh + export） | ✓ flange_build / flange_change / flange_audit / flange_mesh_audit / flange_step / flange_stl | 参数化建模 + 改参数重算体积断言 + solid-ok + 网格 PASS + STEP/STL 两件套 md5；v2.0.0 起走工具包装层 |
-| `fc_assembly` | execute_code（assemblyScript） | ✓ `tests/e2e-assembly.mjs`：A.create / add_part / add_link / ground / add_joint / drive90 / drive0 / release / suppress / explode / resume / dry_run / delete / status；B.build / create / add_part ×4 / ground / add_joint ×4 / solve / drive60（Crank yaw 60、Rod yaw −21.152、滑块销 x 186.9151 解析式）/ drive30 回位 / release | v2.2.0：显式 JCS（point + Z 轴 + x_axis）+ Detach + 9 种关节；drive = Fixed + 目标位形 + 小扰动重解 + achieved 校验（ASSEMBLY_DRIVE_FAILED）；重开后 ViewObject.Proxy 损坏自动 heal；新码 ASSEMBLY_FAILED / ASSEMBLY_SOLVE_FAILED / ASSEMBLY_DRIVE_FAILED |
-| `fc_enclosure` | execute_code（enclosureScript） | ✓ `tests/e2e-enclosure.mjs`：A.snap（rpi4b 预设 → ENCLOSURE_PASS，五关判据 fit/holes/snap/audit/mesh，Base/Lid 进文档）/ B.dry_run（reverted，零残留）/ C.press（ENCLOSURE_PASS）/ D.rpi5（rpi5 预设 → ENCLOSURE_PASS，dims 90.8×61.8×29.4，port_band [8.5,25.4] + 实体探针验开孔坐标/实际孔高/双卡扣/指槽/外圆角/接缝倒角 + rpi4b 右手性探针）/ E.zero2w（zero2w 预设 → ENCLOSURE_PASS，dims 70.8×35.8×18.4，port_band [8.6,13.0] + 实体探针验 front 三接口、micro USB 顶部实心而 mini HDMI 同高仍通、三面实心墙、双卡扣、指槽、圆角/倒角） | v2.3.0 契约 op：板子尺寸→自动出盒+卡扣；z 带避让（接口带与卡扣窗口带错开）+ 悬臂卡扣（45° lead-in 斜坡 + undercut 卡肩）+ 抬盖测试证明咬合；新码 ENCLOSURE_PASS / ENCLOSURE_FAILED / ENCLOSURE_FIT_FAILED / SNAP_NOT_ENGAGED / ENCLOSURE_AUDIT_FAILED / ENCLOSURE_MESH_FAILED；v2.4.0 加 rpi5 预设 + usb_stack + 接口带含板厚 + 修 rpi4b 左右镜像；v2.5.0 加 zero2w 预设 + mini_hdmi / micro_usb 开孔；v2.6.0 造型：接口按真实高度独立开窗（圆角 + 外口倒角）、外竖边圆角 + 接缝/底边/顶边倒角、默认双卡扣（auto 选端口最少的对边）+ 无卡扣边指槽；`dims.port_band` 改为实际开孔包络 |
+| `fc_assembly` | execute_code（assemblyScript） | ✓ `tests/e2e-assembly.mjs`：A.create / add_part / add_link / ground / add_joint / drive90 / drive0 / release / suppress / explode / resume / dry_run / delete / status；A-txn（坏 placement 的 add_part 回滚 / 合成 solve=-3 的 abort）；B.build / create / add_part ×4 / ground / add_joint ×4 / solve / drive60（Crank yaw 60、Rod yaw −21.152、滑块销 x 186.9151 解析式）/ drive30 回位 / release；C.axis x / y / diag：drive 60° 的 achieved / axis_angle / quaternion / 解析位置 | v2.2.0：显式 JCS（point + Z 轴 + x_axis）+ Detach + 9 种关节；drive = Fixed + 目标位形 + 小扰动重解 + achieved 校验（ASSEMBLY_DRIVE_FAILED）；重开后 ViewObject.Proxy 损坏自动 heal；新码 ASSEMBLY_FAILED / ASSEMBLY_SOLVE_FAILED / ASSEMBLY_DRIVE_FAILED；v2.6.1：Revolute 转角按 JCS 局部 Z（四元数 2·atan2(qz,qw)）量，不再用世界 yaw；components 加 quaternion / axis_angle；每个 mutating action 包事务，solve≠0 / drive_mismatch / 异常 → abort + rolled_back |
+| `fc_enclosure` | execute_code（enclosureScript） | ✓ `tests/e2e-enclosure.mjs`：A.snap（rpi4b 预设 → ENCLOSURE_PASS，五关判据 fit/holes/snap/audit/mesh，Base/Lid 进文档）/ A-neg（自交 compound → mesh false；填孔 n=3 → holes false；切左钩 → 仅 right 咬合）/ A.repeat（Base001 / Lid001 + note）/ A-tall（cav_z=5 press → ENCLOSURE_FIT_FAILED + 事务回滚、零残留）/ B.dry_run（reverted，零残留）/ C.press（ENCLOSURE_PASS）/ D.rpi5（rpi5 预设 → ENCLOSURE_PASS，dims 90.8×61.8×29.4，port_band [8.5,25.4] + 实体探针验开孔坐标/实际孔高/双卡扣/指槽/外圆角/接缝倒角 + rpi4b 右手性探针）/ E.zero2w（zero2w 预设 → ENCLOSURE_PASS，dims 70.8×35.8×18.4，port_band [8.6,13.0] + 实体探针验 front 三接口、micro USB 顶部实心而 mini HDMI 同高仍通、三面实心墙、双卡扣、指槽、圆角/倒角） | v2.3.0 契约 op：板子尺寸→自动出盒+卡扣；z 带避让（接口带与卡扣窗口带错开）+ 悬臂卡扣（45° lead-in 斜坡 + undercut 卡肩）+ 抬盖测试证明咬合；新码 ENCLOSURE_PASS / ENCLOSURE_FAILED / ENCLOSURE_FIT_FAILED / SNAP_NOT_ENGAGED / ENCLOSURE_AUDIT_FAILED / ENCLOSURE_MESH_FAILED；v2.4.0 加 rpi5 预设 + usb_stack + 接口带含板厚 + 修 rpi4b 左右镜像；v2.5.0 加 zero2w 预设 + mini_hdmi / micro_usb 开孔；v2.6.0 造型：接口按真实高度独立开窗（圆角 + 外口倒角）、外竖边圆角 + 接缝/底边/顶边倒角、默认双卡扣（auto 选端口最少的对边）+ 无卡扣边指槽；`dims.port_band` 改为实际开孔包络；v2.6.1 五关判据改真实几何（fit 实测间隙 / 包络 / z 净空 / 干涉，holes 要 n==4 且中心对，snap 逐边，mesh 纳入 self_int / invalid_points / corrupted_facets，audit 要体积 > 0）+ 事务化 / 实际对象名 |
 
-## unit.mjs 覆盖（116 断言）
+## unit.mjs 覆盖（141 断言）
 
 - **auditScript**：FC_AUDIT_JSON 标记 / 遍历文档对象 / 无实体体积 None / 忽略草图·基准·Origin 辅助对象 / isNull 容错
 - **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记 / **默认回读校验 + verify=false 跳过**
@@ -91,6 +93,11 @@ $base = '<本目录绝对路径>'
 - **measureScript**：四种 action + 引用解析 + `distToShape` / `tangentAt` / `normalAt` / `_ms_diam_edge` / `_ms_diam_face` / `common(shb)` / tolerance 透传
 - **fc_measure timeout 预算**：默认 300s → rpc 315000ms · 显式 600s → 615000ms · 超大值钳到 1800s · 0 / 非数字拦截
 - **capabilities.js**：全绿矩阵 / 工具状态 / FEM 缺失降级 / 零件库空降级 / launch 不可用 / 受限模式写工具降级 / RPC 不可达时工具不可用 + fc_health 仍可用
+- **capabilities.js（v2.6.1）**：restricted 下 fc_enclosure / fc_export / fc_fem_run / fc_part_insert 等全部写工具 degraded；RPC down 时 fc_launch 用本地 launch 状态（不落 unavailable）
+- **launch.js（v2.6.1）**：addonDirCandidates 版本化目录排第一 / detectAddonDir 版本化优先 / isLegacyAddonDir 标注 / 只有根目录时 fallback 并在回执写明
+- **enclosureScript（v2.6.1）**：_enc_fit_check / _enc_gap 真实几何探针；_enc_mesh_pass 纳入 self_int / invalid_points / corrupted_facets；holes n==4 + centers；snap per_side / all_sides_engaged；_enc_main 事务 + rolled_back + 实际对象名 + note；enclosureVerdict 的 press / all_pass 映射
+- **assemblyScript（v2.6.1）**：Revolute 转角用 rel.Q 的局部 Z（2·atan2(qz,qw)）而非世界 yaw；components 加 quaternion / axis_angle（angle > 180 归一化）；_asm_main 包事务、solve≠0 / drive_mismatch → abort + rolled_back
+- **partDesignScript（v2.6.1）**：create_body 也包事务（openTransaction / commitTransaction / abortTransaction）
 - **新码与文案**：EXPORT_VERIFY_FAILED / INTERFERENCE_FOUND / MEASURE_FAILED 分类；导出回读 / 测量 / dry-run 文案
 - **daemon 看护（rpc.js，v2.1.1）**：有在途请求时跳过探活（不发 ping / 不 kill）· 探活期间变 busy 不退役 · 空闲超时仍退役（回归）
 

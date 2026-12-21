@@ -25,6 +25,8 @@
 > **v2.5.0 更新（2026-12-21）**：新增 `BOARD_PRESETS.zero2w`（Raspberry Pi Zero 2 W，官方机械图 RP-008358-DS + STEP 实测：65×30、板厚 1.6、孔距 58×23、Ø2.7；front 长边 mini HDMI 12.4 / micro USB 41.4（OTG）/ micro USB 54.0（PWR）；cav_z 16.0 → 外形 70.8×35.8×18.4、接口带 [6.4,13.0]）；新增 `PORT_SIZES.mini_hdmi`（12.0×4.0）与 `micro_usb`（8.8×3.2）；单测 129 / host 21 / e2e-enclosure 加 E 段（zero2w + 实体探针）；工具数仍 34。
 >
 > **v2.6.0 更新（2026-12-21）**：`fc_enclosure` 造型优化——接口按真实高度独立开窗（`port_clearance` 0.4 / `port_fillet` 0.8 / `port_chamfer` 0.4），外竖边 `corner_radius` 2.4 + 接缝 `seam_chamfer` 0.5 + 底/顶倒角，默认只保留对边 2 个卡扣（`snap_sides=auto` 选端口最少的对边）并在无卡扣边做 8×1.2 指槽（`finger_notch`）；回执加 `dims.ports` / `dims.style` 与「造型 / 卡扣 / 指槽」行；`dims.port_band` 改为实际开孔包络（rpi4b/rpi5 [8.5,25.4]、zero2w [8.6,13.0]）；单测 132 / host 21 / e2e-enclosure 更新 D/E 段（实际孔高 + 双卡扣 + 指槽 + 圆角/倒角探针）；工具数仍 34。
+>
+> **v2.6.1 更新（2026-12-21）**：质量门 / 诊断 / 事务纠偏——`fc_enclosure` 五关判据改用真实几何（fit 板实体 common + 包络 + 四边实测间隙 + z 净空；holes n==4 且中心位置对；snap 逐边咬合；mesh 纳入 self_int / invalid_points / corrupted_facets；audit 体积 > 0）；`fc_assembly drive` 按关节 JCS 局部 Z（四元数）量转角（components 加 quaternion / axis_angle，yaw 保留）；写操作统一事务回滚（fc_enclosure / fc_assembly / fc_partdesign create_body，失败 abort + rolled_back + 实际对象名）；`fc_health` restricted 下所有写工具 degraded、RPC down 时 fc_launch 不再 unavailable、detectAddonDir 版本化目录优先；单测 141 / host 21 / docs 16；工具数仍 34。
 
 ---
 
@@ -220,4 +222,4 @@
 
 ---
 
-*最后更新：2026-12-21 · v2.6.0（外壳造型优化）· 历史计划依据 ROADMAP e74e0fd*
+*最后更新：2026-12-21 · v2.6.1（质量门 / 诊断 / 事务纠偏）· 历史计划依据 ROADMAP e74e0fd*

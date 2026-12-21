@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.1] - 2026-12-21
+
+### Fixed
+- **`fc_enclosure` 五关判据不再假绿**：
+  - `mesh` 纳入 `self_int` / `invalid_points` / `corrupted_facets`，并要求 `facets > 0`（自交网格不再 PASS）。
+  - `holes` 要求 `n == 4` 且 4 个实测中心与期望位置对齐（缺一个角孔不再因跨度相同而通过）。
+  - `snap` 逐边归因（重叠体质心 → 最近的边），`snap_sides` 每一边都必须咬合；`press` 增加就位检查。
+  - `fit` 改为真实几何：板实体放铜柱顶上，`base.common(board)` 干涉 ≈ 0、板 + clearance 包络也装得进内腔、四边实测间隙 ≥ clearance、z 净空 ≥ 0。
+  - `audit` 要求 Base / Lid 体积 > 0。
+  - criteria → code 的映射抽成纯函数 `enclosureVerdict`（`__internals`），press 失败不再被漏判成 PASS。
+- **`fc_assembly drive` 非 Z 轴 Revolute 量测**：转角按关节 JCS 局部 Z 的四元数投影（`2·atan2(qz,qw)`），不再用世界 `getYawPitchRoll()[0]`；绕 X / Y / 斜轴 drive 60° 正确。`components` 加 `quaternion` / `axis_angle`（>180° 归一化），`yaw` 保留兼容。
+- **`fc_health` 能力矩阵**：`WRITE_TOOLS` 补 `fc_enclosure`；restricted 下所有写工具（含 fc_export / fc_fem_run / fc_part_insert）统一 degraded；`fc_launch` 在 RPC 不可达时不再 unavailable（走本地 launch 状态）。
+- **addon 目录探测**：`detectAddonDir` 版本化目录优先（`v26-3\Mod\FreeCADMCP`），根目录 `Mod\FreeCADMCP` 只作 legacy fallback 并在回执标注；新增 `addonDirCandidates` / `isLegacyAddonDir`。
+- **写操作事务**：`fc_enclosure`（Base/Lid）、`fc_assembly` 所有 mutating action（create / add_part / add_joint / ground / solve / drive / release / suppress / delete / explode / resume）、`fc_partdesign create_body` 包事务；异常 / solve≠0 / drive_mismatch → abort + `rolled_back: true`；回执返回实际对象名（重复调用 → Base001 / Lid001 + note）。
+
+### Tests
+- unit 132 → **141**：enclosure 判据 / enclosureVerdict / 事务 / assembly 轴量测 / capabilities restricted / addon 候选顺序 / create_body 事务。
+- host 21（VERSION 2.6.1）。
+- docs 13 → **16**：当前状态版本 = VERSION；market-entry.json 版本 / 描述 / 工具数；旧计数不得残留；测试计数与实测一致（unit / host）。
+- `tests/e2e-enclosure.mjs` 加 A-neg（自交 → mesh false、缺孔 n=3 → holes false、切左钩 → 仅 right 咬合）、A.repeat（Base001 / Lid001 + note）、A-tall（cav_z=5 press → ENCLOSURE_FIT_FAILED + 事务回滚零残留）。
+- `tests/e2e-assembly.mjs` 加 A-txn（坏 placement 的 add_part 回滚 / 合成 solve=-3 → abort）与 C 段（X / Y / 斜轴 Revolute drive 60°：achieved / axis_angle / quaternion / 解析位置）。
+- 文档同步：README ×2 / SKILL / DETAIL / ROADMAP / PLAN / BEHAVIOR_MATRIX / package description / market-entry.json / 文件头注释；工具数仍 34。
+
 ## [2.6.0] - 2026-12-21
 
 ### Added
