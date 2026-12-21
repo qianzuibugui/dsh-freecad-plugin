@@ -121,6 +121,7 @@ t('docs: 当前状态版本 = VERSION（README / SKILL / DETAIL / ROADMAP / MATR
     assert.ok(read('docs/ROADMAP.md').includes('## 二、已完成（v0.1.0 → v' + VERSION + '）'), 'ROADMAP 已完成标题');
     assert.ok(read('tests/BEHAVIOR_MATRIX.md').includes('当前版本：v' + VERSION), 'MATRIX 当前版本行');
     assert.ok(read('docs/PLAN.md').includes('v' + VERSION + ' 更新'), 'PLAN 更新注记');
+    assert.ok(read('docs/PLAN.md').includes('*最后更新：2026-12-21 · v' + VERSION), 'PLAN 末尾最后更新版本');
 });
 t('docs: market-entry.json 版本 / 描述 / 工具数与当前状态一致', () => {
     assert.equal(market.versions[0].version, VERSION);
