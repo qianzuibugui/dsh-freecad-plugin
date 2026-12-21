@@ -23,6 +23,8 @@
 > **v2.4.0 更新（2026-12-21）**：新增 `BOARD_PRESETS.rpi5`（官方 STEP 实测：front USB-C 11.2 / micro HDMI 25.8、39.2；right 网口 10.2 / USB 3.0 叠层 29.05 / USB 2.0 叠层 47.0；cav_z 27.0 → 外形 90.8×61.8×29.4）；新增 `PORT_SIZES.usb_stack`（15.0×16.5）；预设可给 cav_z；接口带高度计入板厚（`want = board_t + max_h + 1.0`）且腔高不够直接报错；修 rpi4b 预设左右镜像（USB/网口在 right）与坐标；回执加 `dims.port_band`；单测 128 / host 20 / e2e-enclosure 加 D 段（rpi5 + 实体探针）；工具数仍 34。
 >
 > **v2.5.0 更新（2026-12-21）**：新增 `BOARD_PRESETS.zero2w`（Raspberry Pi Zero 2 W，官方机械图 RP-008358-DS + STEP 实测：65×30、板厚 1.6、孔距 58×23、Ø2.7；front 长边 mini HDMI 12.4 / micro USB 41.4（OTG）/ micro USB 54.0（PWR）；cav_z 16.0 → 外形 70.8×35.8×18.4、接口带 [6.4,13.0]）；新增 `PORT_SIZES.mini_hdmi`（12.0×4.0）与 `micro_usb`（8.8×3.2）；单测 129 / host 21 / e2e-enclosure 加 E 段（zero2w + 实体探针）；工具数仍 34。
+>
+> **v2.6.0 更新（2026-12-21）**：`fc_enclosure` 造型优化——接口按真实高度独立开窗（`port_clearance` 0.4 / `port_fillet` 0.8 / `port_chamfer` 0.4），外竖边 `corner_radius` 2.4 + 接缝 `seam_chamfer` 0.5 + 底/顶倒角，默认只保留对边 2 个卡扣（`snap_sides=auto` 选端口最少的对边）并在无卡扣边做 8×1.2 指槽（`finger_notch`）；回执加 `dims.ports` / `dims.style` 与「造型 / 卡扣 / 指槽」行；`dims.port_band` 改为实际开孔包络（rpi4b/rpi5 [8.5,25.4]、zero2w [8.6,13.0]）；单测 132 / host 21 / e2e-enclosure 更新 D/E 段（实际孔高 + 双卡扣 + 指槽 + 圆角/倒角探针）；工具数仍 34。
 
 ---
 
@@ -218,4 +220,4 @@
 
 ---
 
-*最后更新：2026-12-21 · v2.5.0（zero2w 预设）· 历史计划依据 ROADMAP e74e0fd*
+*最后更新：2026-12-21 · v2.6.0（外壳造型优化）· 历史计划依据 ROADMAP e74e0fd*

@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-21
+
+### Added
+- **`fc_enclosure` 造型优化（v2.6.0）**：
+  - **接口独立开窗**：每个接口按 `PORT_SIZES` 的真实高度切，不再用整条接口带高度。`port_clearance`（默认 0.4 mm）只加在孔底；孔顶 = 板上表面 + 接口高度（`PORT_SIZES` 已含名义余量）。孔四角 `port_fillet`（默认 0.8 mm），外口 45° `port_chamfer`（默认 0.4 mm）。
+  - **外轮廓柔化**：外竖边 `corner_radius`（默认 2.4 mm，自动限制 ≤ wall）；底盒顶边 + 顶盖底边 `seam_chamfer`（默认 0.5 mm）形成 V 形分模线；底盒底边 0.8 mm / 顶盖顶边 0.4 mm 倒角。
+  - **卡扣减量 + 指槽**：默认只保留对边 2 个卡扣；`snap_sides` 可指定 `auto` 或 `front/back/left/right` 逗号列表（auto 选端口最少的对边，并列取 left/right）。无卡扣边自动切 `finger_notch`（默认 true，8×1.2 mm），可设 `notch_width` / `notch_height`。
+  - 回执 `dims.ports`（每个接口实际 z 范围）、`dims.style`（圆角/倒角/卡扣边/指槽）与格式化文本「造型 / 卡扣 / 指槽」行。
+  - `dims.port_band` 现在是**实际开孔 z 包络**：rpi4b/rpi5 `[8.5,25.4]`、zero2w `[8.6,13.0]`（旧 `[6.4,25.4]` / `[6.4,13.0]`）。
+  - `_enc_measure_holes` 只统计轴线竖直的底孔圆柱面，避免接口圆角与底孔同半径时误计。
+
+### Tests
+- unit 129 → **132**（接口独立开窗 / 圆角倒角 / 外轮廓 / 卡扣自动选边 / 指槽 / formatter）
+- host 21（参数契约加 7 个新数字参数 + `snap_sides` / `finger_notch`；VERSION 2.6.0）
+- `tests/e2e-enclosure.mjs` 更新 D/E 段：实际孔高探针（例如 zero2w micro USB 顶部 z=12.8 实心、mini HDMI 同高处仍通；rpi5 USB-C 顶部 z=13.5 实心）、卡扣数 2、指槽探针、外圆角/倒角探针；五段仍 `ENCLOSURE_PASS`
+- 文档同步（README ×2 / SKILL / DETAIL / ROADMAP / PLAN / LIMITATIONS / BEHAVIOR_MATRIX / package description）；工具数仍 34。
+
 ## [2.5.0] - 2026-12-21
 
 ### Added

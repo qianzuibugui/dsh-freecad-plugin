@@ -987,11 +987,14 @@ t('enclosure: board / 孔距 / ports / 结构参数透传', () => {
 });
 t('enclosure: z 带避让 —— 接口带与卡扣窗口带错开（窗口在接口带上方，放不下时报错建议加大 cav_z）', () => {
     const s = enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49 });
+    assert.ok(s.includes('def _enc_port_openings():'));
     assert.ok(s.includes('def _enc_port_band():'));
     assert.ok(s.includes('def _enc_snap_band():'));
     assert.ok(s.includes('if z0 <= pz1:'));
     assert.ok(s.includes('内腔太矮'));
-    assert.ok(s.includes('z0 = floor + standoff_h - 1.0'));
+    assert.ok(s.includes('z0 = bt - port_clearance'));
+    assert.ok(s.includes('z1 = bt + h'));
+    assert.ok(s.includes('return min(o["z0"] for o in ops), max(o["z1"] for o in ops)'));
 });
 t('enclosure: 悬臂钩带 45° lead-in 斜坡（截面拉伸真几何）+ undercut 卡肩 lip 熔接实壁', () => {
     const s = enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49 });
@@ -1021,7 +1024,10 @@ t('enclosure: formatter —— 五关判据逐行 / dry_run', () => {
         doc: 'D', closure: 'snap', all_pass: true,
         base: { volume: 22598.7, faces: 111, solids: 1 },
         lid: { volume: 11940.3, faces: 82, solids: 1 },
-        dims: { out: [90.8, 61.8, 18.4], cav: [86, 57] },
+        dims: { out: [90.8, 61.8, 18.4], cav: [86, 57], style: {
+            corner_radius: 2.4, seam_chamfer: 0.5, port_fillet: 0.8, port_chamfer: 0.4,
+            snap_sides: ['left', 'right'], finger_notch: { side: 'back', width: 8, height: 1.2 },
+        } },
         criteria: {
             fit: { pass: true, clearance_per_side: [0.5, 0.5] },
             holes: { pass: true, measured: { pitch_x: 58, pitch_y: 49 }, expected: [58, 49] },
@@ -1035,6 +1041,9 @@ t('enclosure: formatter —— 五关判据逐行 / dry_run', () => {
     assert.ok(ok.includes('✓ fit'));
     assert.ok(ok.includes('实测孔距 58 × 49'));
     assert.ok(ok.includes('咬合'));
+    assert.ok(ok.includes('造型: 外圆角 R2.4 mm'));
+    assert.ok(ok.includes('卡扣: left / right'));
+    assert.ok(ok.includes('指槽: back 8 × 1.2 mm'));
     assert.ok(ok.includes('全部通过'));
     const bad = __internals.formatEnclosure({ doc: 'D', closure: 'snap', all_pass: false, criteria: { snap: { pass: false, free_lift_mm: 0.8, engage_lift_mm: null } } });
     assert.ok(bad.startsWith('⚠ fc_enclosure'));
@@ -1043,9 +1052,53 @@ t('enclosure: formatter —— 五关判据逐行 / dry_run', () => {
 t('enclosure: usb_stack 开孔 + board_t 计入接口带 + 腔高不够不再静默截断', () => {
     const s = enclosureScript({ boardW: 85, boardH: 56, boardT: 1.5, pitchX: 58, pitchY: 49 });
     assert.ok(s.includes('"usb_stack": (15.0, 16.5)'), 'PORT_SIZES 缺 usb_stack');
-    assert.ok(s.includes('want = board_t + max_h + 1.0'), '接口带高应含板厚');
-    assert.ok(s.includes('接口开孔带需要'), '腔高不够应有明确报错');
+    assert.ok(s.includes('port_clearance = 0.4'), '默认接口孔底余量应为 0.4');
+    assert.ok(s.includes('z0 = bt - port_clearance'), '接口孔底应加 port_clearance');
+    assert.ok(s.includes('z1 = bt + h'), '接口孔顶应按各自 PORT_SIZES 高度');
+    assert.ok(s.includes('接口开孔带顶'), '腔高不够应有明确报错');
+    assert.ok(s.includes('加大 cav_z'), '腔高不够应给建议值');
     assert.ok(s.includes('"port_band": [round(pz0, 2), round(pz1, 2)]'), 'dims 应带 port_band');
+});
+t('enclosure v2.6: 接口独立开窗（真实高度 + 圆角 + 外口倒角）', () => {
+    const s = enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49 });
+    assert.ok(s.includes('port_clearance = 0.4'));
+    assert.ok(s.includes('port_fillet = 0.8'));
+    assert.ok(s.includes('port_chamfer = 0.4'));
+    assert.ok(s.includes('def _enc_port_cutter(op):'));
+    assert.ok(s.includes('def _enc_port_outer_edges(shape, op):'));
+    assert.ok(s.includes('c = c.makeFillet(r, es)'));
+    assert.ok(s.includes('base = base.makeChamfer(pc, outer_edges)'));
+    assert.ok(s.includes('"port_clearance": port_clearance'));
+});
+t('enclosure v2.6: 外圆角 / 接缝倒角 / 卡扣自动选边 / 指槽', () => {
+    const s = enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49 });
+    assert.ok(s.includes('corner_radius = 2.4'));
+    assert.ok(s.includes('seam_chamfer = 0.5'));
+    assert.ok(s.includes('snap_sides_spec = "auto"'));
+    assert.ok(s.includes('finger_notch = True'));
+    assert.ok(s.includes('def _enc_rounded_prism(l, w, h, r):'));
+    assert.ok(s.includes('def _enc_ring_edges(shape, z):'));
+    assert.ok(s.includes('def _enc_snap_sides():'));
+    assert.ok(s.includes('def _enc_notch_side(snap_sides):'));
+    assert.ok(s.includes('def _enc_notch_cut(side):'));
+    assert.ok(s.includes('snap_info = {"band": [round(sz0, 2), round(sz1, 2)], "count": len(snap_sides), "sides": snap_sides}'));
+    assert.ok(s.includes('notch_info = {"side": notch_side, "width": round(notch_width, 2), "height": round(notch_height, 2)}'));
+});
+t('enclosure v2.6: 卡扣边可显式指定；指槽/圆角/倒角可关闭', () => {
+    const s = enclosureScript({ boardW: 85, boardH: 56, pitchX: 58, pitchY: 49, snapSides: 'left,right',
+        fingerNotch: false, cornerRadius: 0, seamChamfer: 0, portFillet: 0, portChamfer: 0, portClearance: 0 });
+    assert.ok(s.includes('snap_sides_spec = "left,right"'));
+    assert.ok(s.includes('finger_notch = False'));
+    assert.ok(s.includes('corner_radius = 0'));
+    assert.ok(s.includes('seam_chamfer = 0'));
+    assert.ok(s.includes('port_fillet = 0'));
+    assert.ok(s.includes('port_chamfer = 0'));
+    assert.ok(s.includes('port_clearance = 0'));
+    assert.ok(s.includes('pairs = [("left", "right"), ("front", "back")]'));
+    assert.ok(s.includes('counts[p[0]] + counts[p[1]]'));
+    assert.ok(s.includes('for s in ("back", "front", "left", "right"):'));
+    assert.ok(s.includes('if s not in snap_sides:'));
+    assert.ok(s.includes('return None'));
 });
 t('enclosure: zero2w 预设（65×30 / 58×23 / 板厚 1.6 / 三接口同边）+ mini_hdmi / micro_usb 开孔', () => {
     const z = __internals.BOARD_PRESETS.zero2w;

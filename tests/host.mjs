@@ -74,9 +74,9 @@ t('host: 已移除的 TechDraw/DXF 工具不在工具面', () => {
         assert.equal(names.includes(name), false, name + ' 仍被注册');
     assert.equal('techdraw' in T, false);
 });
-t('host: VERSION 与 package.json 一致且为 2.5.0', () => {
+t('host: VERSION 与 package.json 一致且为 2.6.0', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
-    assert.equal(VERSION, '2.5.0');
+    assert.equal(VERSION, '2.6.0');
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {
@@ -174,16 +174,19 @@ ta('host: fc_assembly 非法 action / 缺参数被拦截（不发起 RPC）', as
     const g = await spec.execute({ action: 'add_joint', joint: 'J1', type: 'Gears', part1: 'A', part2: 'B' });
     assert.ok(String(g.text).includes('不支持的关节类型'), String(g.text));
 });
-t('host: fc_enclosure 参数契约（board / closure / snap 参数 / ports / dry_run）', () => {
+t('host: fc_enclosure 参数契约（board / closure / snap / 造型 / ports / dry_run）', () => {
     const spec = byName('fc_enclosure').spec;
     assert.equal(spec.parameters.board.type, 'string');
     assert.equal(spec.parameters.closure.type, 'string');
     assert.equal(spec.parameters.ports.type, 'json');
-    for (const k of ['board_w', 'board_h', 'mount_pitch_x', 'mount_pitch_y', 'wall', 'cav_z', 'snap_gap', 'snap_hook', 'snap_lip', 'snap_lead_in'])
+    for (const k of ['board_w', 'board_h', 'mount_pitch_x', 'mount_pitch_y', 'wall', 'cav_z', 'snap_gap', 'snap_hook', 'snap_lip', 'snap_lead_in',
+        'corner_radius', 'seam_chamfer', 'port_clearance', 'port_fillet', 'port_chamfer', 'notch_width', 'notch_height'])
         assert.equal(spec.parameters[k].type, 'number', k);
+    assert.equal(spec.parameters.snap_sides.type, 'string');
+    assert.equal(spec.parameters.finger_notch.type, 'boolean');
     assert.equal(spec.parameters.dry_run.type, 'boolean');
     assert.equal(spec.isConcurrencySafe(), false);
-    for (const kw of ['snap', 'press', 'fit', 'holes', 'ENCLOSURE_PASS', 'z 带避让'])
+    for (const kw of ['snap', 'press', 'fit', 'holes', 'ENCLOSURE_PASS', 'z 带避让', '造型', '独立开窗', '指槽'])
         assert.ok(spec.description.includes(kw), 'description 缺 ' + kw);
     assert.ok(Object.prototype.hasOwnProperty.call(BOARD_PRESETS, 'rpi4b'), 'BOARD_PRESETS 缺 rpi4b');
 });

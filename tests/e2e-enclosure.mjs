@@ -5,11 +5,13 @@
  *    Base / Lid 实体确实进文档；holes 实测孔距 58×49；snap 抬盖测试咬合；mesh 水密。
  * B) dry_run：临时副本执行并回滚（reverted），原文档零残留。
  * C) press 闭合：压合定位唇，判据全过（press 重叠 ≈ 0）。
- * D) rpi5 预设 + snap：五关判据全过；腔高 27 → 外形 90.8×61.8×29.4；接口带 z=[6.4,25.4]；
+ * D) rpi5 预设 + snap：五关判据全过；腔高 27 → 外形 90.8×61.8×29.4；实际接口包络 z=[8.5,25.4]；
  *    实体探针确认开孔真的落在官方 STEP 量出的位置（front USB-C 11.2 / HDMI 25.8,39.2；
- *    right eth 10.2 / usb_stack 29.05,47.0），且 rpi4b 的 USB/ETH 确实在 right 边（右手性修正）。
- * E) zero2w 预设 + snap：五关判据全过；腔高 16 → 外形 70.8×35.8×18.4；接口带 z=[6.4,13.0]；
- *    实体探针确认三个接口（mini HDMI 12.4、micro USB 41.4 / 54.0）都在 front 长边，其余三面墙实心。
+ *    right eth 10.2 / usb_stack 29.05,47.0），且 rpi4b 的 USB/ETH 确实在 right 边（右手性修正）；
+ *    v2.6.0 加实际孔高 / 双卡扣 / 指槽 / 外圆角 / 接缝倒角探针。
+ * E) zero2w 预设 + snap：五关判据全过；腔高 16 → 外形 70.8×35.8×18.4；实际接口包络 z=[8.6,13.0]；
+ *    实体探针确认三个接口（mini HDMI 12.4、micro USB 41.4 / 54.0）都在 front 长边，其余三面墙实心；
+ *    v2.6.0 加实际孔高（micro USB 顶部实心、mini HDMI 同高仍通）/ 双卡扣 / 指槽 / 外圆角 / 接缝倒角探针。
  *
  * 跑法：node tests/e2e-enclosure.mjs   （需要 FreeCAD 已启动 + addon RPC 9875）
  * 任何断言失败 exit 1。
@@ -137,8 +139,21 @@ const dimsD = resD.dims || {};
 expect('D.dims', Array.isArray(dimsD.out) && Math.abs(dimsD.out[0] - 90.8) < 0.05 &&
     Math.abs(dimsD.out[1] - 61.8) < 0.05 && Math.abs(dimsD.out[2] - 29.4) < 0.05, JSON.stringify(dimsD.out));
 expect('D.band', Array.isArray(dimsD.port_band) &&
-    Math.abs(dimsD.port_band[0] - 6.4) < 0.05 && Math.abs(dimsD.port_band[1] - 25.4) < 0.05,
+    Math.abs(dimsD.port_band[0] - 8.5) < 0.05 && Math.abs(dimsD.port_band[1] - 25.4) < 0.05,
     JSON.stringify(dimsD.port_band));
+const styleD = dimsD.style || {};
+const snapD = dimsD.snap || {};
+expect('D.snap_two_sides', snapD.count === 2 && Array.isArray(snapD.sides) &&
+    snapD.sides.includes('left') && snapD.sides.includes('right'), JSON.stringify(snapD));
+expect('D.notch', styleD.finger_notch && styleD.finger_notch.side === 'back', JSON.stringify(styleD.finger_notch));
+expect('D.style', styleD.corner_radius === 2.4 && styleD.seam_chamfer === 0.5 &&
+    styleD.port_clearance === 0.4 && styleD.port_fillet === 0.8 && styleD.port_chamfer === 0.4, JSON.stringify(styleD));
+const portsD = Array.isArray(dimsD.ports) ? dimsD.ports : [];
+const byTypeD = (t) => portsD.find((p) => p.type === t) || {};
+const usbcD = byTypeD('usbc'); const hdmiD = byTypeD('hdmi'); const usbStackD = byTypeD('usb_stack');
+expect('D.port_heights', portsD.length === 6 &&
+    Math.abs((usbcD.z || [])[1] - 12.9) < 0.05 && Math.abs((hdmiD.z || [])[1] - 14.4) < 0.05 &&
+    Math.abs((usbStackD.z || [])[1] - 25.4) < 0.05, JSON.stringify(portsD));
 
 // 实体探针：点是否在 Base 实体里（True=实心；False=被开孔/内腔挖掉）
 const probePy = [
@@ -146,25 +161,39 @@ const probePy = [
     'from FreeCAD import Vector',
     'b = App.getDocument(' + JSON.stringify(docD) + ').getObject("Base").Shape',
     'pts = [',
-    ' ("front_usbc", 14.1, 1.2, 15.0), ("front_hdmi1", 28.7, 1.2, 15.0), ("front_hdmi2", 42.1, 1.2, 15.0),',
-    ' ("right_eth", 89.6, 13.1, 15.0), ("right_usb3", 89.6, 31.95, 15.0), ("right_usb2", 89.6, 49.9, 15.0),',
+    ' ("front_usbc", 14.1, 1.2, 10.7), ("front_hdmi1", 28.7, 1.2, 11.45), ("front_hdmi2", 42.1, 1.2, 11.45),',
+    ' ("right_eth", 89.6, 13.1, 15.7), ("right_usb3", 89.6, 31.95, 16.95), ("right_usb2", 89.6, 49.9, 16.95),',
     ' ("wall_solid", 72.9, 1.2, 15.0), ("band_above", 14.1, 1.2, 26.0), ("band_below", 14.1, 1.2, 5.0),',
     ' ("cavity", 45.4, 30.9, 15.0),',
+    ' ("front_usbc_above", 14.1, 1.2, 13.5), ("front_hdmi_above", 28.7, 1.2, 14.8),',
+    ' ("right_eth_open_at_13_5", 89.6, 13.1, 13.5), ("right_eth_above", 89.6, 13.1, 23.5),',
+    ' ("right_usb3_above", 89.6, 31.95, 25.6),',
+    ' ("corner_removed", 0.2, 0.2, 10.0), ("corner_material", 1.2, 1.2, 10.0),',
+    ' ("seam_removed", 0.2, 30.9, 29.3), ("seam_material", 0.2, 30.9, 28.4),',
+    ' ("notch_base", 45.4, 60.6, 29.0),',
     ']',
     'for nm, x, y, z in pts:',
     '    print("PROBE " + nm + " " + ("1" if b.isInside(Vector(x, y, z), 1e-6, True) else "0"))',
+    'l = App.getDocument(' + JSON.stringify(docD) + ').getObject("Lid").Shape',
+    'print("LPROBE notch_lid " + ("1" if l.isInside(Vector(45.4, 60.6, 29.8), 1e-6, True) else "0"))',
 ].join('\n');
 const probeR = await rpcCall('execute_code', [probePy, null, false], { timeoutMs: 30000 });
 const probeTxt = String(probeR.result?.message ?? '') + '\n' + String(probeR.result?.output ?? '');
 const probe = {};
+const lprobe = {};
 for (const line of probeTxt.split(/\r?\n/)) {
     const m = /PROBE\s+(\S+)\s+([01])/.exec(line);
     if (m) probe[m[1]] = m[2] === '1';
+    const lm = /LPROBE\s+(\S+)\s+([01])/.exec(line);
+    if (lm) lprobe[lm[1]] = lm[2] === '1';
 }
-for (const k of ['front_usbc', 'front_hdmi1', 'front_hdmi2', 'right_eth', 'right_usb3', 'right_usb2', 'cavity'])
+for (const k of ['front_usbc', 'front_hdmi1', 'front_hdmi2', 'right_eth', 'right_usb3', 'right_usb2', 'cavity',
+    'right_eth_open_at_13_5', 'corner_removed', 'seam_removed', 'notch_base'])
     expect('D.probe.' + k, probe[k] === false, '期望被挖空，得到 ' + String(probe[k]) + ' raw=' + probeTxt.slice(0, 200));
-for (const k of ['wall_solid', 'band_above', 'band_below'])
+for (const k of ['wall_solid', 'band_above', 'band_below', 'front_usbc_above', 'front_hdmi_above',
+    'right_eth_above', 'right_usb3_above', 'corner_material', 'seam_material'])
     expect('D.probe.' + k, probe[k] === true, '期望实心，得到 ' + String(probe[k]) + ' raw=' + probeTxt.slice(0, 200));
+expect('D.probe.notch_lid', lprobe.notch_lid === false, '顶盖指槽应被挖空，得到 ' + String(lprobe.notch_lid) + ' raw=' + probeTxt.slice(0, 200));
 
 // rpi4b 右手性：eth 开孔在 right（x=89.6, y=2.9+45.75）而不是 left
 const probe4Py = [
@@ -198,8 +227,21 @@ const dimsE = resE.dims || {};
 expect('E.dims', Array.isArray(dimsE.out) && Math.abs(dimsE.out[0] - 70.8) < 0.05 &&
     Math.abs(dimsE.out[1] - 35.8) < 0.05 && Math.abs(dimsE.out[2] - 18.4) < 0.05, JSON.stringify(dimsE.out));
 expect('E.band', Array.isArray(dimsE.port_band) &&
-    Math.abs(dimsE.port_band[0] - 6.4) < 0.05 && Math.abs(dimsE.port_band[1] - 13.0) < 0.05,
+    Math.abs(dimsE.port_band[0] - 8.6) < 0.05 && Math.abs(dimsE.port_band[1] - 13.0) < 0.05,
     JSON.stringify(dimsE.port_band));
+const styleE = dimsE.style || {};
+const snapE = dimsE.snap || {};
+expect('E.snap_two_sides', snapE.count === 2 && Array.isArray(snapE.sides) &&
+    snapE.sides.includes('left') && snapE.sides.includes('right'), JSON.stringify(snapE));
+expect('E.notch', styleE.finger_notch && styleE.finger_notch.side === 'back', JSON.stringify(styleE.finger_notch));
+expect('E.style', styleE.corner_radius === 2.4 && styleE.seam_chamfer === 0.5 &&
+    styleE.port_clearance === 0.4 && styleE.port_fillet === 0.8 && styleE.port_chamfer === 0.4, JSON.stringify(styleE));
+const portsE = Array.isArray(dimsE.ports) ? dimsE.ports : [];
+const miniHdmiE = portsE.find((p) => p.type === 'mini_hdmi') || {};
+const microUsbE = portsE.find((p) => p.type === 'micro_usb') || {};
+expect('E.port_heights', portsE.length === 3 &&
+    Math.abs((miniHdmiE.z || [])[1] - 13.0) < 0.05 && Math.abs((microUsbE.z || [])[1] - 12.2) < 0.05,
+    JSON.stringify(portsE));
 
 // 实体探针：front 长边三个接口口被挖空（中心 x = bx0 2.9 + 12.4/41.4/54.0），其余墙 / 带外实心
 const probeEPy = [
@@ -210,21 +252,34 @@ const probeEPy = [
     ' ("front_mini_hdmi", 15.3, 1.2, 9.0), ("front_micro_usb_otg", 44.3, 1.2, 9.0), ("front_micro_usb_pwr", 56.9, 1.2, 9.0),',
     ' ("front_wall_solid", 30.0, 1.2, 9.0), ("band_above", 15.3, 1.2, 13.5), ("band_below", 15.3, 1.2, 5.0),',
     ' ("cavity", 35.4, 17.9, 10.0), ("back_wall", 35.4, 34.6, 9.0), ("left_wall", 1.2, 17.9, 9.0), ("right_wall", 69.6, 17.9, 9.0),',
+    ' ("front_mini_hdmi_high", 15.3, 1.2, 12.8), ("front_micro_usb_otg_high", 44.3, 1.2, 12.8), ("front_micro_usb_pwr_high", 56.9, 1.2, 12.8),',
+    ' ("front_mini_hdmi_above", 15.3, 1.2, 13.2),',
+    ' ("corner_removed", 0.2, 0.2, 10.0), ("corner_material", 1.2, 1.2, 10.0),',
+    ' ("seam_removed", 0.2, 17.9, 18.3), ("seam_material", 0.2, 17.9, 17.4),',
+    ' ("notch_base", 35.4, 34.6, 18.0),',
     ']',
     'for nm, x, y, z in pts:',
     '    print("PROBE " + nm + " " + ("1" if b.isInside(Vector(x, y, z), 1e-6, True) else "0"))',
+    'l = App.getDocument(' + JSON.stringify(docE) + ').getObject("Lid").Shape',
+    'print("LPROBE notch_lid " + ("1" if l.isInside(Vector(35.4, 34.6, 18.8), 1e-6, True) else "0"))',
 ].join('\n');
 const probeER = await rpcCall('execute_code', [probeEPy, null, false], { timeoutMs: 30000 });
 const probeETxt = String(probeER.result?.message ?? '') + '\n' + String(probeER.result?.output ?? '');
 const probeE = {};
+const lprobeE = {};
 for (const line of probeETxt.split(/\r?\n/)) {
     const m = /PROBE\s+(\S+)\s+([01])/.exec(line);
     if (m) probeE[m[1]] = m[2] === '1';
+    const lm = /LPROBE\s+(\S+)\s+([01])/.exec(line);
+    if (lm) lprobeE[lm[1]] = lm[2] === '1';
 }
-for (const k of ['front_mini_hdmi', 'front_micro_usb_otg', 'front_micro_usb_pwr', 'cavity'])
+for (const k of ['front_mini_hdmi', 'front_micro_usb_otg', 'front_micro_usb_pwr', 'cavity',
+    'front_mini_hdmi_high', 'corner_removed', 'seam_removed', 'notch_base'])
     expect('E.probe.' + k, probeE[k] === false, '期望被挖空，得到 ' + String(probeE[k]) + ' raw=' + probeETxt.slice(0, 200));
-for (const k of ['front_wall_solid', 'band_above', 'band_below', 'back_wall', 'left_wall', 'right_wall'])
+for (const k of ['front_wall_solid', 'band_above', 'band_below', 'back_wall', 'left_wall', 'right_wall',
+    'front_micro_usb_otg_high', 'front_micro_usb_pwr_high', 'front_mini_hdmi_above', 'corner_material', 'seam_material'])
     expect('E.probe.' + k, probeE[k] === true, '期望实心，得到 ' + String(probeE[k]) + ' raw=' + probeETxt.slice(0, 200));
+expect('E.probe.notch_lid', lprobeE.notch_lid === false, '顶盖指槽应被挖空，得到 ' + String(lprobeE.notch_lid) + ' raw=' + probeETxt.slice(0, 200));
 
 // 收尾：关掉本测试的文档
 const cleanEnd = await rpcCall('execute_code', [cleanupPy, null, false], { timeoutMs: 30000 });
