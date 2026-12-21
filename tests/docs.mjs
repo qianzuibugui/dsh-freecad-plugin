@@ -20,7 +20,7 @@ const names = createToolSpecs({ get: () => undefined }, {}).map((s) => s.spec.na
 // v2.10.0 恢复 TechDraw 页面导出 + 尺寸标注；DXF 仍不在工具面。
 const REMOVED = ['fc_export_dxf'];
 const REMOVED_RE = /fc_export_dxf/;
-const TECH_RE = /dxf/i;
+const DXF_RE = /dxf/i;
 const pkg = JSON.parse(read('package.json'));
 const market = JSON.parse(read('docs/market-entry.json'));
 // 读写分类：fc_headless（v2.9.0）与 fc_techdraw_*（v2.10.0）是写工具 → 13 读 + 24 写 = 37。
@@ -57,7 +57,7 @@ t('docs: README.md 工具数 / 清单同步，且不再宣传已移除工具', (
     assert.ok(s.includes(names.length + ' 个'), 'README 应写 ' + names.length + ' 个');
     assert.ok(s.includes(names.length + ' 个 = ' + READ_N + ' 读 + ' + WRITE_N + ' 写'), 'README 工具一览计数应为 ' + names.length + ' = ' + READ_N + ' 读 + ' + WRITE_N + ' 写');
     assert.equal(REMOVED_RE.test(s), false, 'README 仍提到已移除工具');
-    assert.equal(TECH_RE.test(s), false, 'README 仍提到 techdraw / dxf');
+    assert.equal(DXF_RE.test(s), false, 'README 仍提到已移除的 DXF');
     assert.ok(s.includes('docs/LIMITATIONS.md'), 'README 应链接 LIMITATIONS');
 });
 
@@ -66,14 +66,14 @@ t('docs: README.en.md 同步', () => {
     assert.ok(s.includes(names.length + ' tools'), 'README.en 应写 ' + names.length + ' tools');
     assert.ok(s.includes(names.length + ' = ' + READ_N + ' read + ' + WRITE_N + ' write'), 'README.en 工具一览计数应为 ' + names.length + ' = ' + READ_N + ' read + ' + WRITE_N + ' write');
     assert.equal(REMOVED_RE.test(s), false, 'README.en 仍提到已移除工具');
-    assert.equal(TECH_RE.test(s), false, 'README.en 仍提到 techdraw / dxf');
+    assert.equal(DXF_RE.test(s), false, 'README.en 仍提到已移除的 DXF');
 });
 
 t('docs: SKILL.md 同步，references 10 份且含 techdraw.md', () => {
     const s = read('skills/freecad-modeling/SKILL.md');
     assert.ok(s.includes(names.length + ' 个'), 'SKILL 应写 ' + names.length + ' 个');
     assert.equal(REMOVED_RE.test(s), false, 'SKILL 仍提到已移除工具');
-    assert.equal(TECH_RE.test(s), false, 'SKILL 仍提到 techdraw / dxf');
+    assert.equal(DXF_RE.test(s), false, 'SKILL 仍提到已移除的 DXF');
     const refs = readdirSync(path.join(root, 'skills/freecad-modeling/references')).filter((f) => f.endsWith('.md'));
     assert.equal(refs.length, 10, 'references 应为 10 份: ' + refs.join(','));
     assert.ok(refs.includes('assembly.md'), 'references 缺 assembly.md');
@@ -93,7 +93,7 @@ t('docs: locale zh/en 同步', () => {
     assert.ok(en.meta.description.includes('Thirty-seven tools'), 'en 描述应以 Thirty-seven tools 开头');
     for (const [label, s] of [['zh', zh.meta.description], ['en', en.meta.description]]) {
         assert.equal(REMOVED_RE.test(s), false, label + ' 仍提到已移除工具');
-        assert.equal(TECH_RE.test(s), false, label + ' 仍提到 techdraw / dxf');
+        assert.equal(DXF_RE.test(s), false, label + ' 仍提到已移除的 DXF');
     }
 });
 
@@ -105,6 +105,12 @@ t('docs: DETAIL.md / LIMITATIONS.md 不再含已移除的 DXF 工具，且说明
     const lim = read('docs/LIMITATIONS.md');
     assert.equal(REMOVED_RE.test(lim), false, 'LIMITATIONS 仍提到已移除工具');
     assert.ok(lim.includes('## TechDraw 工程图'), 'LIMITATIONS 应有 TechDraw 工程图章节');
+});
+t('docs: LIMITATIONS 不再写「2D 工程图已移除」的旧句（v2.10.0 已恢复 TechDraw）', () => {
+    const lim = read('docs/LIMITATIONS.md');
+    assert.equal(/2D 工程图[^\n]*已移除/.test(lim), false, 'LIMITATIONS 仍写 2D 工程图已移除');
+    assert.equal(/工程图\s*\/\s*DXF\s*已移除/.test(lim), false, 'LIMITATIONS 仍写工程图 / DXF 已移除');
+    assert.ok(lim.includes('fc_techdraw_export'), 'LIMITATIONS 应说明恢复的 fc_techdraw_export');
 });
 
 t('docs: BEHAVIOR_MATRIX 工具行与工具面完全一致', () => {
@@ -141,7 +147,8 @@ t('docs: market-entry.json 版本 / 描述 / 工具数与当前状态一致', ()
     }
 });
 t('docs: 当前状态不再写旧计数（断言数）', () => {
-    const stale = ['116 断言', '132 条断言', '132 断言', '17 断言', '13 断言', '17 assertions', '13 assertions'];
+    // 只列真正过时的数字；docs 断言数现在是 17，由「文档里的测试计数与实际一致」那条锁住。
+    const stale = ['116 断言', '132 条断言', '132 断言', '13 断言', '13 assertions'];
     for (const f of ['README.md', 'README.en.md', 'docs/DETAIL.md', 'docs/ROADMAP.md', 'tests/BEHAVIOR_MATRIX.md']) {
         const s = read(f);
         for (const x of stale)

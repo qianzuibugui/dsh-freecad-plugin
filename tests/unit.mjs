@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { auditScript, exportScript, snapshotScript, restoreScript, reloadSafetyScript, femProbeScript, activate3DViewScript, techDrawScript, techDrawDimensionScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript, measureScript, assemblyScript, enclosureScript } from '../lib/scripts.js';
-import { parseSkillFrontmatter } from '../lib/skill.js';
+import { parseSkillFrontmatter, readBundledSkill } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute, capText } from '../lib/sanitize.js';
 import { findPython, pingDaemons, createUtf8Stream, __test as rpcTest } from '../lib/rpc.js';
 import { probePort, freecadExeCandidates, findFreeCADExe, formatLaunchReport, addonDirCandidates, detectAddonDir, isLegacyAddonDir } from '../lib/launch.js';
@@ -24,7 +24,7 @@ import { applyEnvelope, classifyReceipt, CODES, isKnownCode } from '../lib/envel
 import { createToolSpecs, __internals } from '../lib/tool-specs.js';
 import { validateEnclosureArgs } from '../lib/enclosure-args.js';
 import { buildCapabilityMatrix, formatCapabilityMatrix, EXPORT_FORMATS } from '../lib/capabilities.js';
-import { HEADLESS_MARKER, parseHeadlessMarker, buildHeadlessScript, freecadCmdCandidates, findFreecadCmd, __resetFreecadCmdCache, probeFreecadCmd, headlessRun } from '../lib/headless.js';
+import { HEADLESS_MARKER, parseHeadlessMarker, buildHeadlessScript, freecadCmdCandidates, findFreecadCmd, __resetFreecadCmdCache, probeFreecadCmd, headlessRun, headlessFailCode } from '../lib/headless.js';
 import net from 'node:net';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -571,6 +571,24 @@ t('skill: 真实 SKILL.md frontmatter 合法', () => {
     assert.equal(meta.name, 'freecad-modeling');
     assert.ok(meta.description && meta.description.length > 0);
 });
+t('skill: readBundledSkill 每次读盘——改文件后立刻读到新内容（不缓存旧正文）', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'fc-skill-'));
+    const file = path.join(dir, 'SKILL.md');
+    try {
+        writeFileSync(file, '---\nname: fresh-skill\ndescription: v1\n---\nBODY v1');
+        const a = readBundledSkill(file);
+        assert.equal(a.description, 'v1');
+        assert.equal(a.content, 'BODY v1');
+        writeFileSync(file, '---\nname: fresh-skill\ndescription: v2\n---\nBODY v2');
+        const b = readBundledSkill(file);
+        assert.equal(b.description, 'v2', '改文件后应读到新 description');
+        assert.equal(b.content, 'BODY v2', '改文件后应读到新正文');
+        assert.equal(readBundledSkill(path.join(dir, 'missing.md')), null, '缺失文件 → null');
+    }
+    finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
 
 // ── sanitize.js: losslessSanitize 出口门（同步）──
 t('sanitize: NaN→null + fix 记录', () => {
@@ -816,6 +834,27 @@ t('envelope: 分类结果都在 CODES 目录里且 ok 一致', () => {
         assert.equal(CODES[c.code].ok, c.ok, c.code + ' ok 与目录不一致');
     }
     assert.equal(isKnownCode('NOT_A_CODE'), false);
+});
+t('envelope: tool-specs 里所有字面量 code 都在 CODES 码表里（含 fc_headless 的 SCRIPT_FAILED）', () => {
+    const src = readFileSync(path.join(here, '..', 'lib', 'tool-specs.js'), 'utf8');
+    const found = new Set();
+    for (const line of src.split(/\r?\n/)) {
+        if (!/\bcode\s*:/.test(line))
+            continue;
+        for (const m of line.matchAll(/'([A-Z][A-Z0-9_]*)'/g))
+            found.add(m[1]);
+    }
+    assert.ok(found.size > 0, '没有从 tool-specs.js 抓到任何字面量 code');
+    for (const c of found)
+        assert.ok(isKnownCode(c), 'tool-specs.js 的字面量 code 不在 CODES 码表: ' + c);
+    assert.ok(found.has('SCRIPT_FAILED'), '应抓到 fc_headless 的 SCRIPT_FAILED');
+});
+t('envelope: fc_headless 的 kind → HEADLESS_* 全在码表里（未知 kind 折成 HEADLESS_INTERNAL）', () => {
+    for (const kind of ['channel', 'timeout', 'no_result', 'spawn', 'internal'])
+        assert.ok(isKnownCode(headlessFailCode(kind)), kind + ' → ' + headlessFailCode(kind));
+    assert.equal(headlessFailCode('channel'), 'HEADLESS_CHANNEL');
+    assert.equal(headlessFailCode('no_result'), 'HEADLESS_NO_RESULT');
+    assert.equal(headlessFailCode('some_future_kind'), 'HEADLESS_INTERNAL');
 });
 t('envelope: applyEnvelope 不改 text / 保留 image / 失败带 error / 不改入参', () => {
     const v = { text: '✗ format 只支持 glb / step / stl / 3mf（收到 dxf）', image: { attachmentId: 'a' } };

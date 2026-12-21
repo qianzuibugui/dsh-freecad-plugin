@@ -131,5 +131,5 @@
 
 1. 无设置页卡片（目前只能改 `cordis.patch.yml`；含 `freecadCmdExe` 在内的配置项都走 config 段）。
 2. 无头通道已有（v2.9.0 `fc_headless`），但仍无一键装 FreeCAD 引导；无头通道不支持 glb / 截图 / 选择（GUI-only 能力，见上文与 references/headless.md）。
-3. 2D 工程图 / DXF 已移除，传统机加工交付仍需 FreeCAD GUI 或后续版本。
+3. 2D 工程图已恢复（v2.10.0 `fc_techdraw_export` / `fc_techdraw_dimension`，PDF/SVG，需 GUI 在线）；DXF 仍不在工具面内。传统机加工交付仍需 FreeCAD GUI。
 4. `fc_measure` 只做基础几何测量（距离 / 角度 / 直径 / 干涉），不做公差链、形位公差或装配 BOM。

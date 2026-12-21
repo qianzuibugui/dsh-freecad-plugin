@@ -72,7 +72,7 @@ $base = '<本目录绝对路径>'
 | `fc_techdraw_export` | execute_code（techDrawScript，TechDrawGui PDF/SVG） | ✓ `tests/e2e.mjs` 9h 段（v2.10.0 恢复）：单前视图 PDF、双视图 SVG、标题栏回填 E2EPart、导出后截图恢复（切回 3D）、`page` 复导出；负向：format 非 pdf/svg / path 后缀不一致 / timeout=0 → INVALID_ARGS | GUI-only：需 FreeCAD GUI 在线；无头通道不能出图 |
 | `fc_techdraw_dimension` | execute_code（techDrawDimensionScript，DrawViewDimension） | ✓ `tests/e2e.mjs` 9h-4 段（v2.10.0 恢复）：DistanceX（Vertex0→Vertex2）= 20 + text + 自动定位 + page 复导出 SVG 文本 "20"；负向：未知 type / 缺 refs / timeout=0 → INVALID_ARGS | GUI-only；refs 0 基；page/view 缺省自动选 |
 
-## unit.mjs 覆盖（177 断言）
+## unit.mjs 覆盖（180 断言）
 
 - **auditScript**：FC_AUDIT_JSON 标记 / 遍历文档对象 / 无实体体积 None / 忽略草图·基准·Origin 辅助对象 / isNull 容错
 - **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / **iges·brep→Part.export+Part.read 回读（v2.8.0：structure_ok 豁免 iges solids、brep 严格体积）** / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记 / **默认回读校验 + verify=false 跳过**

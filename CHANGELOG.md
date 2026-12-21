@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **契约收口（v2.10.0 评审 P0，见 `docs/REVIEW-20261222.md`）**：
+  - `lib/envelope.js` 的 CODES 补齐 fc_headless 的 6 个失败码：`HEADLESS_CHANNEL` / `HEADLESS_TIMEOUT` / `HEADLESS_NO_RESULT` / `HEADLESS_SPAWN` / `HEADLESS_INTERNAL` / `SCRIPT_FAILED`（此前 `isKnownCode === false`，与「完整码表见 CODES」矛盾）。
+  - `lib/headless.js` 新增 `headlessFailCode(kind)`：kind → `HEADLESS_*` 映射（未知 kind 折成 `HEADLESS_INTERNAL`），`lib/tool-specs.js` 的 fc_headless 失败回执改用它。
+  - `lib/skill.js`：去掉 `bundledSkillCache` 模块级缓存，`readBundledSkill()` 每次读盘；provider 的 `list` / `get` 每次取最新正文（读不到回退注册快照）——修「升级后旧会话 skill 仍是 v2.9.0 / 35 工具」。
+  - `docs/LIMITATIONS.md` 删掉「2D 工程图 / DXF 已移除」旧句（v2.10.0 已恢复 TechDraw）；`tests/docs.mjs` 新增该旧句的断言，并把 `TECH_RE` 改名 `DXF_RE`（消息改为「已移除的 DXF」）。
+- 测试：unit 177 → 180（CODES 字面量 ⊆ 码表 / headless kind → code / skill 改文件即读新正文）；docs 16 → 17（LIMITATIONS 旧句回归）。host 37 不变。
+- 新增评审文档 `docs/REVIEW-20261222.md`（结构 / 功能面 / 问题清单 / 优化建议）。
+
 ## [2.10.0] - 2026-12-22
 
 ### Added

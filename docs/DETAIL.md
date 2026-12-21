@@ -131,11 +131,11 @@ v0.6.0 起 daemon **每请求一线程**并发处理（addon 服务器是 Thread
 - `tests/unit.mjs` —— **纯函数层**（无需 FreeCAD，秒级）：scripts.js 各脚本生成器的字符串正确性
   （pyLit / 格式分支 / 精度注入 / 标记行）+ skill.js frontmatter 解析 + 出口消毒门 + 生成脚本
   `python -m py_compile` 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+
-  统一回执信封分类（`lib/envelope.js`）、导出回读 / dry_run / 测量 / 能力矩阵、daemon 看护（busy 跳过 / 不误杀）、fc_measure timeout 预算、**fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）、**fc_enclosure** 判据与 v2.6.1 纠偏（质量门 / 轴量测 / 事务 / 探测顺序）、v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码、v2.8.0 PolarPattern / IGES·BREP 导出分支、v2.9.0 **headless 通道**（标记解析 / base64 内嵌往返 / 候选优先级 / 缓存 / 假 spawn 三路径）、v2.10.0 **TechDraw 工程图**（建页 / 视图 / 导出 / 切回 3D / 尺寸标注脚本），**177 断言**。
+  统一回执信封分类（`lib/envelope.js`）、导出回读 / dry_run / 测量 / 能力矩阵、daemon 看护（busy 跳过 / 不误杀）、fc_measure timeout 预算、**fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）、**fc_enclosure** 判据与 v2.6.1 纠偏（质量门 / 轴量测 / 事务 / 探测顺序）、v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码、v2.8.0 PolarPattern / IGES·BREP 导出分支、v2.9.0 **headless 通道**（标记解析 / base64 内嵌往返 / 候选优先级 / 缓存 / 假 spawn 三路径）、v2.10.0 **TechDraw 工程图**（建页 / 视图 / 导出 / 切回 3D / 尺寸标注脚本），**180 断言**。
 - `tests/host.mjs` —— **工具面层**（无需 FreeCAD）：`createToolSpecs` 的 37 个工具注册契约、参数校验、
   超时预算 + v2.8.0 pattern_kind / iges / brep 契约 + v2.9.0 fc_headless 参数校验 / 回执折算（注入 headlessImpl）+ v2.10.0 fc_techdraw_export / fc_techdraw_dimension 参数校验 / 回执解析 / timeout 透传，**37 断言**。
 - `tests/docs.mjs` —— **文档一致性**（无需 FreeCAD）：README / SKILL / locale / package / 矩阵
-  与工具面一致，并从 VERSION + manifest 推导当前状态（含 market-entry.json），**16 断言**。
+  与工具面一致，并从 VERSION + manifest 推导当前状态（含 market-entry.json），**17 断言**。
 - `tests/e2e.mjs` —— **通道 + 脚本层**（需 FreeCAD + addon RPC，约 2-4 分钟含 FEM 求解）：
   建模 / 体检 / 六格式导出（含回读校验，v2.8.0 加 iges / brep）/ 测量 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 / 注释 / 网格 /
   草图 / 参数表 / 特征树（含 pattern 间距 / PolarPattern 圆周阵列 / chamfer）/ TechDraw 工程图（PDF/SVG + 尺寸标注 + 复导出）/ 法兰盘整包验收（走工具层，圆周阵列已走 fc_partdesign polar）/
