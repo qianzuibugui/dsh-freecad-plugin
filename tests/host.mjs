@@ -22,9 +22,9 @@ const EXPECTED = [
     'fc_part_insert', 'fc_reload_document', 'fc_comment_create', 'fc_comment_list',
     'fc_comment_update', 'fc_comment_delete', 'fc_comment_confirm', 'fc_audit_mesh',
     'fc_mesh_repair', 'fc_sketch', 'fc_spreadsheet', 'fc_partdesign', 'fc_measure', 'fc_launch', 'fc_assembly',
-    'fc_enclosure', 'fc_headless',
+    'fc_enclosure', 'fc_headless', 'fc_techdraw_export', 'fc_techdraw_dimension',
 ];
-const REMOVED = ['fc_techdraw_export', 'fc_techdraw_dimension', 'fc_export_dxf'];
+const REMOVED = ['fc_export_dxf'];
 
 let passed = 0;
 const failures = [];
@@ -47,8 +47,8 @@ const specs = createToolSpecs(fakeCtx, {});
 const names = specs.map((s) => s.spec.name);
 const byName = (name) => specs.find((s) => s.spec.name === name);
 
-t('host: 工具面 35 个，名字与 manifest 完全一致', () => {
-    assert.equal(specs.length, 35);
+t('host: 工具面 37 个，名字与 manifest 完全一致', () => {
+    assert.equal(specs.length, 37);
     assert.deepEqual([...names].sort(), [...EXPECTED].sort());
 });
 t('host: 工具名唯一、key 唯一', () => {
@@ -69,14 +69,14 @@ t('host: 每个工具都有完整契约字段', () => {
         assert.equal(typeof spec.isConcurrencySafe(), 'boolean', key + ' isConcurrencySafe()');
     }
 });
-t('host: 已移除的 TechDraw/DXF 工具不在工具面', () => {
+t('host: 已移除的 DXF 工具不在工具面（v2.10.0 恢复 TechDraw 尺寸标注 / 页面导出）', () => {
     for (const name of REMOVED)
         assert.equal(names.includes(name), false, name + ' 仍被注册');
-    assert.equal('techdraw' in T, false);
+    assert.ok(T.techdraw >= 1815000, 'T.techdraw=' + String(T.techdraw));
 });
-t('host: VERSION 与 package.json 一致且为 2.9.0', () => {
+t('host: VERSION 与 package.json 一致且为 2.10.0', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
-    assert.equal(VERSION, '2.9.0');
+    assert.equal(VERSION, '2.10.0');
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {
@@ -90,6 +90,7 @@ t('host: 超时预算覆盖内部最坏值', () => {
     assert.ok(T.assembly >= 1815000, 'assembly=' + T.assembly);
     assert.ok(T.model >= 1815000, 'model=' + T.model);
     assert.ok(T.headless >= 1815000, 'headless=' + T.headless);
+    assert.ok(T.techdraw >= 1815000, 'techdraw=' + T.techdraw);
     assert.ok(T.reload >= 90000, 'reload=' + T.reload);
 });
 
@@ -431,6 +432,95 @@ ta('host: v2.9.0 fc_headless 回执折算（SCRIPT_FAILED / HEADLESS_TIMEOUT / s
 });
 t('host: v2.9.0 fc_health 描述含 headless 能力行', () => {
     assert.ok(byName('fc_health').spec.description.includes('headless'), 'fc_health 描述应列 headless');
+});
+
+t('host: v2.10.0 fc_techdraw_export 参数契约（pdf/svg + page + timeout；GUI-only 写）', () => {
+    const spec = byName('fc_techdraw_export').spec;
+    for (const k of ['doc_name', 'objects', 'views', 'title', 'template', 'format', 'path', 'page'])
+        assert.equal(spec.parameters[k].type, 'string', k);
+    assert.equal(spec.parameters.scale.type, 'number');
+    assert.equal(spec.parameters.timeout.type, 'number');
+    assert.equal(spec.isConcurrencySafe(), false);
+    assert.ok(spec.timeoutMs >= 1815000, 'timeoutMs=' + String(spec.timeoutMs));
+    for (const kw of ['TechDraw', 'PDF/SVG', '已有页面', 'Page/Template/View', 'fc_audit'])
+        assert.ok(spec.description.includes(kw), 'description 缺 ' + kw);
+});
+t('host: v2.10.0 fc_techdraw_dimension 参数契约（7 种 type + refs + timeout）', () => {
+    const spec = byName('fc_techdraw_dimension').spec;
+    for (const k of ['doc_name', 'page', 'view', 'type', 'refs', 'format', 'measure_type', 'label'])
+        assert.equal(spec.parameters[k].type, 'string', k);
+    assert.equal(spec.parameters.x.type, 'number');
+    assert.equal(spec.parameters.y.type, 'number');
+    assert.equal(spec.parameters.timeout.type, 'number');
+    assert.equal(spec.isConcurrencySafe(), false);
+    assert.ok(spec.timeoutMs >= 1815000, 'timeoutMs=' + String(spec.timeoutMs));
+    for (const kw of ['Distance', 'DistanceX', 'DistanceY', 'Radius', 'Diameter', 'Angle', 'Angle3Pt', 'refs', 'page', 'view'])
+        assert.ok(spec.description.includes(kw), 'description 缺 ' + kw);
+});
+ta('host: v2.10.0 TechDraw 非法 format / path 后缀 / timeout / type / refs → 拦截（不发起 RPC）', async () => {
+    const ex = byName('fc_techdraw_export').spec;
+    const dm = byName('fc_techdraw_dimension').spec;
+    const a = await ex.execute({ format: 'dxf' });
+    assert.ok(String(a.text).includes('只支持 pdf / svg'), String(a.text));
+    const b = await ex.execute({ format: 'pdf', path: '/tmp/x.svg' });
+    assert.ok(String(b.text).includes('后缀与 format'), String(b.text));
+    const c = await ex.execute({ format: 'pdf', timeout: 0 });
+    assert.equal(c.code, 'INVALID_ARGS', 'timeout=0 → ' + String(c.code));
+    const d = await dm.execute({ type: 'Frobnicate', refs: 'Edge0' });
+    assert.ok(String(d.text).includes('type 不支持'), String(d.text));
+    const e = await dm.execute({ type: 'DistanceX' });
+    assert.ok(String(e.text).includes('refs 必填'), String(e.text));
+    const f = await dm.execute({ type: 'DistanceX', refs: 'Vertex0,Vertex2', timeout: 0 });
+    assert.equal(f.code, 'INVALID_ARGS', 'dim timeout=0 → ' + String(f.code));
+});
+ta('host: v2.10.0 TechDraw timeout 透传 + still_running 保留 task_id（注入 rpc）', async () => {
+    const calls = [];
+    const fakeRpc = async (method, args, timeoutMs) => {
+        calls.push({ method, args, timeoutMs });
+        return {
+            ok: true,
+            result: { success: false, mutation_outcome: 'still_running', task_id: 'fc:88', error: 'GUI dispatch timed out' },
+        };
+    };
+    const fakeSpecs = createToolSpecs(fakeCtx, { rpcImpl: fakeRpc });
+    const spec = (name) => fakeSpecs.find((s) => s.spec.name === name).spec;
+    calls.length = 0;
+    const r = await spec('fc_techdraw_export').execute({ doc_name: 'd', views: 'front,top', timeout: 600 }, {});
+    assert.equal(r.ok, false);
+    assert.equal(r.code, 'TIMEOUT_STILL_RUNNING');
+    assert.equal(r.task_id, 'fc:88');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'execute_code');
+    assert.equal(calls[0].args[1], 600, 'addon timeout=' + String(calls[0].args[1]));
+    assert.equal(calls[0].args[2], false);
+    assert.equal(calls[0].timeoutMs, 615000, 'rpcMs=' + String(calls[0].timeoutMs));
+    calls.length = 0;
+    const d = await spec('fc_techdraw_dimension').execute({ type: 'DistanceX', refs: 'Vertex0,Vertex2' }, {});
+    assert.equal(d.code, 'TIMEOUT_STILL_RUNNING');
+    assert.equal(calls[0].args[1], 300, 'default timeout=' + String(calls[0].args[1]));
+    assert.equal(calls[0].timeoutMs, 315000, 'default rpcMs=' + String(calls[0].timeoutMs));
+});
+ta('host: v2.10.0 TechDraw 成功回执解析（FC_TECHDRAW_JSON / FC_DIM_JSON，注入 rpc）', async () => {
+    const fakeRpc = async (method, args) => {
+        const script = String(args[0]);
+        if (script.includes('FC_TECHDRAW_JSON'))
+            return { ok: true, result: { success: true, output: 'FC_TECHDRAW_JSON' + JSON.stringify({
+                path: '/tmp/x.pdf', format: 'pdf', bytes: 1234, md5: 'abc', doc: 'd', page: 'Page_1', views: ['View_front_1'], objects: ['Box'],
+            }) } };
+        return { ok: true, result: { success: true, output: 'FC_DIM_JSON' + JSON.stringify({
+            name: 'E2EDimX', type: 'DistanceX', value: 20, text: '20.00 mm', page: 'Page_1', view: 'View_front_1', x: 10, y: 20,
+        }) } };
+    };
+    const fakeSpecs = createToolSpecs(fakeCtx, { rpcImpl: fakeRpc });
+    const spec = (name) => fakeSpecs.find((s) => s.spec.name === name).spec;
+    const ex = await spec('fc_techdraw_export').execute({ doc_name: 'd' }, {});
+    assert.ok(String(ex.text).includes('工程图导出完成 [pdf]'), String(ex.text));
+    assert.ok(String(ex.text).includes('/tmp/x.pdf'));
+    assert.ok(String(ex.text).includes('views: ["View_front_1"]'));
+    const dm = await spec('fc_techdraw_dimension').execute({ type: 'DistanceX', refs: 'Vertex0,Vertex2' }, {});
+    assert.ok(String(dm.text).includes('尺寸标注已添加 [DistanceX] E2EDimX'), String(dm.text));
+    assert.ok(String(dm.text).includes('value: 20 mm · text: 20.00 mm'));
+    assert.ok(String(dm.text).includes('fc_techdraw_export(page="Page_1")'));
 });
 
 for (const [name, fn] of asyncQueue) {

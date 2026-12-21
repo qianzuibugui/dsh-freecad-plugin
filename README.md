@@ -2,7 +2,7 @@
 
 [English](README.en.md) · 中文
 
-**当前版本：v2.9.0**（35 个工具 · 13 读 + 22 写）
+**当前版本：v2.10.0**（37 个工具 · 13 读 + 24 写）
 
 **让 AI 直接操作你电脑上的 FreeCAD，把一句话需求变成可制造、可复算的机械零件工程包。**
 
@@ -106,23 +106,24 @@ fc_health          # 先自检：RPC 通不通、addon 在不在、Python 找没
 fc_scene_info      # 看现在开着什么文档
 ```
 
-之后直接说需求就行。AI 会靠随包的 `freecad-modeling` skill 知道这 35 个工具怎么用、
+之后直接说需求就行。AI 会靠随包的 `freecad-modeling` skill 知道这 37 个工具怎么用、
 按什么顺序用、哪里有哪些坑（见下节）。
 
 ---
 
-## AI 是怎么学会用这 35 个工具的
+## AI 是怎么学会用这 37 个工具的
 
-插件随包一个 skill：**`freecad-modeling`**。它不是把 35 个工具的说明书全塞给 AI
+插件随包一个 skill：**`freecad-modeling`**。它不是把 37 个工具的说明书全塞给 AI
 （那样上下文会爆），而是**渐进披露**：
 
 - **SKILL.md**（常驻）：四条铁律 + 完整流水线 SOP（健康检查 → 任务卡 → mm 单位 →
   建模 → 视口核对 → 体检 → FEM → 导出）+ 工具速查表。
-- **references/**（9 份，走到对应分支才读）：
+- **references/**（10 份，走到对应分支才读）：
 `sketch.md`（约束草图配方）· `spreadsheet.md`（参数表）· `partdesign.md`（特征树）· `assembly.md`（原生装配）·
 `fem-simulation.md`（FEM 完整配方）·
   `mesh-audit.md`（网格体检修复）· `spatial-comments.md`（注释生命周期）·
-  `async-execution.md`（后台执行契约）· `headless.md`（无头通道契约与探针结论）。
+  `async-execution.md`（后台执行契约）· `headless.md`（无头通道契约与探针结论）·
+  `techdraw.md`（TechDraw 工程图 + 尺寸标注配方）。
 
 每份 reference 都带**实测坑**——都是真踩出来的，比如：
 
@@ -142,9 +143,9 @@ fc_scene_info      # 看现在开着什么文档
 
 | 层 | 文件 | 验证什么 | 要开 FreeCAD？ |
 |---|---|---|---|
-| 纯函数 | `tests/unit.mjs` | **172 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）+ **fc_enclosure**（预设 / z 带 / 判据 / v2.6.0 接口独立开窗 / 外圆角 / 接缝倒角 / 双卡扣 / 指槽）+ v2.6.1 质量门 / 轴量测 / 事务 / 探测纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 + v2.8.0 PolarPattern / IGES·BREP 导出分支 + v2.9.0 **headless 通道**（标记解析 / base64 内嵌往返 / 候选优先级 / 缓存 / 假 spawn 三路径） | 否，秒级 |
-| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **32 + 16 条断言**：35 个工具注册契约 / 参数校验 / 超时预算 / fc_headless 回执折算；README / SKILL / locale / package / 矩阵与工具面一致；VERSION / market-entry.json 当前状态 | 否，秒级 |
-| 端到端 | `tests/e2e.mjs` | **全流程**真连 FreeCAD 跑：建模 / 体检 / 四格式导出（含回读校验）/ 测量 / 异步 / 对象 CRUD / FEM / 快照恢复 / 注释 / 网格 / 草图 / 参数表 / 特征树 / pattern+chamfer / **法兰盘整包验收（走工具层）** / **装配 e2e（`tests/e2e-assembly.mjs`：create → ground → add_joint → drive → release → explode → resume）** / **无头 e2e（`tests/e2e-headless.mjs`：freecadcmd 子进程七段，全程不需要 GUI）** | 是，2–4 分钟（无头段除外） |
+| 纯函数 | `tests/unit.mjs` | **177 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）+ **fc_enclosure**（预设 / z 带 / 判据 / v2.6.0 接口独立开窗 / 外圆角 / 接缝倒角 / 双卡扣 / 指槽）+ v2.6.1 质量门 / 轴量测 / 事务 / 探测纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 + v2.8.0 PolarPattern / IGES·BREP 导出分支 + v2.9.0 **headless 通道**（标记解析 / base64 内嵌往返 / 候选优先级 / 缓存 / 假 spawn 三路径）+ v2.10.0 **TechDraw**（建页 / 视图 / 导出 / 切回 3D / 尺寸标注脚本） | 否，秒级 |
+| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **37 + 16 条断言**：37 个工具注册契约 / 参数校验 / 超时预算 / fc_headless 回执折算 / TechDraw 回执解析；README / SKILL / locale / package / 矩阵与工具面一致；VERSION / market-entry.json 当前状态 | 否，秒级 |
+| 端到端 | `tests/e2e.mjs` | **全流程**真连 FreeCAD 跑：建模 / 体检 / 六格式导出（含回读校验）/ 测量 / 异步 / 对象 CRUD / FEM / 快照恢复 / 注释 / 网格 / 草图 / 参数表 / 特征树 / pattern+chamfer / **TechDraw 工程图（PDF/SVG + 尺寸标注 + 复导出）** / **法兰盘整包验收（走工具层）** / **装配 e2e（`tests/e2e-assembly.mjs`：create → ground → add_joint → drive → release → explode → resume）** / **无头 e2e（`tests/e2e-headless.mjs`：freecadcmd 子进程七段，全程不需要 GUI）** | 是，2–4 分钟（无头段除外） |
 | 行为矩阵 | `tests/BEHAVIOR_MATRIX.md` | 一张表追溯「每个工具 → 底层方法 → 哪些测试覆盖」，**不允许有没覆盖的工具** | — |
 
 **几个工程上的讲究：**
@@ -178,7 +179,7 @@ fc_scene_info      # 看现在开着什么文档
 
 ---
 
-## 工具一览（35 个 = 13 读 + 22 写）
+## 工具一览（37 个 = 13 读 + 24 写）
 
 ### 诊断 / 只读（13）
 
@@ -198,7 +199,7 @@ fc_scene_info      # 看现在开着什么文档
 | `fc_parts_list` | 零件库 .FCStd 列表 |
 | `fc_comment_list` | 列空间注释（默认不含已解决） |
 
-### 执行 / 写入（22）
+### 执行 / 写入（24）
 
 | 工具 | 说明 |
 |---|---|
@@ -218,6 +219,8 @@ fc_scene_info      # 看现在开着什么文档
 | `fc_assembly` | 原生装配 Assembly：create / add_part（移入或 App::Link）/ ground / add_joint（Fixed·Revolute·Cylindrical·Slider·Ball·Distance·Parallel·Perpendicular·Angle，显式 JCS：point + Z 轴 + 可选 x_axis）/ solve / status / drive（Revolute 角度 deg · Slider 距离 mm）/ release / suppress / delete / explode / resume → solve 返回码 + components + joints；重开后自动 heal 损坏的关节 ViewObject.Proxy；Parallel 为 experimental（初始位形敏感）、Perpendicular 不能处理两 JCS 平行的初始位形（见 LIMITATIONS）；`dry_run=true` 预检后回滚 |
 | `fc_enclosure` | 外壳生成 · 契约 op：板子尺寸 → 自动出盒 + 卡扣，一次调用自带五关验收判据（fit 板装得进 / holes 实测孔距 / snap 抬盖测试锁得住 / audit 实体 / mesh 水密）；给 board 预设名（rpi4b / rpi5 / zero2w，预设带 cav_z）或 board_w/h + mount_pitch_x/y + ports（含 usb_stack 叠层 / mini_hdmi / micro_usb）；closure: snap（悬臂卡扣，45° lead-in 斜坡 + undercut 卡肩）/ press（压合定位唇）；内建 z 带避让（接口开孔带与卡扣窗口带自动错开）；v2.6.0 造型：接口按真实高度独立开窗（圆角 + 外口倒角）、外竖边圆角 + 接缝/底边/顶边倒角、默认双卡扣（auto 选端口最少的对边）+ 无卡扣边指槽；v2.7.0 host 参数校验（数值有限为正 / ports 形状·边界·重叠 / snap 带冲突 → INVALID_ARGS）+ timeout 可选（默认 300s / 上限 1800s）；`dry_run=true` 预检后回滚 |
 | `fc_headless` | **无头通道**：spawn 独立 freecadcmd 进程跑 Python（code 内联或 script 文件路径，二选一；doc 可选 .FCStd 先开文档再跑）。无 GUI / 无视口 / 不占 GUI 线程——批处理 / CI / 无桌面会话用；脚本调 `fc_hl_emit({...})` 回结构化结果，异常折成 ok:false 带 traceback（freecadcmd 未捕获异常 exit code 仍是 0，失败检测只认 `FC_HL_JSON` 标记）；截图 / 选择 / ShapeColor 等 GUI-only 能力无头不可用；不经 addon，不受 access_policy 限制；timeout 默认 300s / 上限 1800s |
+| `fc_techdraw_export` | **TechDraw 工程图（v2.10.0 恢复，GUI 通道）**：建页（默认 ISO A4 横版模板，带图框 + 标题栏）+ 投影视图（views: front/back/top/bottom/left/right/iso，按象限铺开）→ 导出 PDF/SVG；自动回填标题栏（图名 / 日期 / 比例）；`page` 给定时复导出已有页面（忽略 objects/views/scale/title/template）；`format` 只支持 pdf/svg；`timeout` 默认 300s / 上限 1800s |
+| `fc_techdraw_dimension` | **TechDraw 尺寸标注（v2.10.0 恢复，GUI 通道）**：给已有 TechDraw 页面的投影视图加一条 `DrawViewDimension`——`type`: Distance / DistanceX / DistanceY / Radius / Diameter / Angle / Angle3Pt；`refs` 是 0 基子元素名（如 `Edge0`、`Vertex0,Vertex2`、`Edge0,Edge1`）；`page` / `view` 不给 = 最后一个页面 / 页面里唯一的 DrawViewPart；`x` / `y` 文字位置（不给 = 自动）；`format` FormatSpec（默认 `%.2w`）；`measure_type` Projected / True；`label` 新对象名；加完用 `fc_techdraw_export(page=…)` 复导出 |
 
 ---
 
@@ -244,7 +247,7 @@ fc_scene_info      # 看现在开着什么文档
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | 宿主集成契约（出口消毒门 / daemon 看护 / 注册隔离） |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | 给 AI 看的安装指引 |
 | [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) | **已知限制与「它不是什么」**——报 bug / 评估场景前先读 |
-| [`CHANGELOG.md`](CHANGELOG.md) | 逐版变更（v0.1.0 → v2.9.0） |
+| [`CHANGELOG.md`](CHANGELOG.md) | 逐版变更（v0.1.0 → v2.10.0） |
 | `skills/freecad-modeling/SKILL.md` | 建模 / FEM / 交付 SOP（AI 的操作手册） |
 | `tests/BEHAVIOR_MATRIX.md` | 测试覆盖追溯 |
 

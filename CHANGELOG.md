@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.10.0] - 2026-12-22
+
+### Added
+- **恢复 TechDraw 工程图（GUI 通道）**——v2.0.0 移除后的回归，只恢复 PDF/SVG 页面导出 + 尺寸标注，**DXF 仍不在工具面**。
+  - `fc_techdraw_export`（第 36 个工具，写）：建页（默认 ISO A4 横版模板，带图框 + 标题栏）+ 投影视图（views: front/back/top/bottom/left/right/iso，按象限铺开）→ PDF/SVG；自动回填标题栏 FC-Title / FC-Date / FC-SC；`page` 给定时复导出已有页面（忽略 objects/views/scale/title/template）；`format` 只支持 pdf/svg；`timeout` 可选（默认 300s / 上限 1800s）。
+  - `fc_techdraw_dimension`（第 37 个工具，写）：给已有页面的投影视图加 `DrawViewDimension`——type: Distance / DistanceX / DistanceY / Radius / Diameter / Angle / Angle3Pt；`refs` 0 基子元素名（`Edge0` / `Vertex0`）；`page` / `view` 缺省自动选；`x` / `y` 不给自动放在尺寸几何旁；`format` / `measure_type` / `label`。
+  - `lib/scripts.js`：恢复 `techDrawScript` / `techDrawDimensionScript`（FreeCAD 26.3 实测：导出前 `doubleClicked()` + `updateGui()`，导出后 `activateView("Gui::View3DInventor", False)` 切回 3D，标题栏 EditableTexts 只写不读，`getRawValue()` mm / `getText()`，`view.X` Quantity 取 `.Value`）。
+  - `lib/tool-specs.js`：新增两个工具规格 + `T.techdraw = HOST_MAX`；`lib/capabilities.js`：写工具集加入两个新工具，`EXPORT_FORMATS` 补上 v2.8.0 已支持的 iges / brep（能力矩阵 export 行此前只列 4 种）。
+  - `skills/freecad-modeling/references/techdraw.md`（第 10 份 reference，恢复并删去 DXF 节）。
+- 测试：unit 172 → 177（techdraw 脚本 5 条）/ host 32 → 37（参数契约 + INVALID_ARGS 拦截 + timeout 透传 / still_running / 回执解析）/ docs 16；e2e 新增 TechDraw 段（PDF + 双视图 SVG + 标题栏回填 + 导出后截图恢复 + DistanceX=20 + page 复导出 SVG 文本 "20"）。
+- 文档同步到 v2.10.0（37 工具 = 13 读 + 24 写）：README×2 / SKILL / references/techdraw / DETAIL / LIMITATIONS / ROADMAP / PLAN / INTEGRATION / CHANGELOG / BEHAVIOR_MATRIX / market-entry.json / locale ×2 / package description。
+
+### Fixed
+- `fc_health` 能力矩阵 export 行补列 iges / brep（`EXPORT_FORMATS` 同步到 6 种）。
+
 ## [2.9.0] - 2026-12-21
 
 ### Added

@@ -8,7 +8,7 @@
 - 所有 `fc_*` 工具的 execute 返回 `{ text, image? }` 回执，经 `renderOne` 映射成 ContentBlock[]。
 - **每个回执都过唯一出口的 `losslessSanitize` 门**（v0.10.0）：宿主回执门拒收 undefined / NaN / Infinity / -0（以及 function / symbol / bigint），一个字段写错不该让整条工具通道不可用。
 - 消毒发生时：往 `text` 附注（`⚠️ 回执已消毒 N 处…`）+ `console.warn`，可追溯、不静默。
-- 实现：`lib/sanitize.js` 的 `losslessSanitize`（递归消毒 + 记录 fix）与 `guardToolExecute`（出口包装 + 统一 `capText` 截断）；`lib/tool-specs.js` 的 `reg()` 对 35 个工具统一包装 execute（`tests/host.mjs` + `tests/docs.mjs` 校验）。
+- 实现：`lib/sanitize.js` 的 `losslessSanitize`（递归消毒 + 记录 fix）与 `guardToolExecute`（出口包装 + 统一 `capText` 截断）；`lib/tool-specs.js` 的 `reg()` 对 37 个工具统一包装 execute（`tests/host.mjs` + `tests/docs.mjs` 校验）。
 
 ## 2. 错误降级契约（降级而非消失）
 
@@ -46,4 +46,4 @@
 
 ## 版本
 
-本契约自 **v0.10.0** 起成立（返回通道门 + 看护 + 注册隔离 + 测试接缝）；v0.10.1 增补视口自愈；**v2.0.0** 移除 TechDraw/DXF 工具并增补工具面注册测试与数据安全约束；**v2.1.1** 看护跳过在途请求，修长任务误杀。逐版变更见 [`CHANGELOG.md`](../CHANGELOG.md)。
+本契约自 **v0.10.0** 起成立（返回通道门 + 看护 + 注册隔离 + 测试接缝）；v0.10.1 增补视口自愈；**v2.0.0** 移除 TechDraw/DXF 工具并增补工具面注册测试与数据安全约束；**v2.1.1** 看护跳过在途请求，修长任务误杀；**v2.9.0** 增加无头通道（freecadcmd 独立进程，不经 addon、不受 access_policy 限制）；**v2.10.0** 恢复 TechDraw 工程图（`fc_techdraw_export` / `fc_techdraw_dimension`，走 GUI 通道）。逐版变更见 [`CHANGELOG.md`](../CHANGELOG.md)。

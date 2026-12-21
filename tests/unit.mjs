@@ -15,7 +15,7 @@ import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync, mkdirSync
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { auditScript, exportScript, snapshotScript, restoreScript, reloadSafetyScript, femProbeScript, activate3DViewScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript, measureScript, assemblyScript, enclosureScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, reloadSafetyScript, femProbeScript, activate3DViewScript, techDrawScript, techDrawDimensionScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript, measureScript, assemblyScript, enclosureScript } from '../lib/scripts.js';
 import { parseSkillFrontmatter } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute, capText } from '../lib/sanitize.js';
 import { findPython, pingDaemons, createUtf8Stream, __test as rpcTest } from '../lib/rpc.js';
@@ -150,6 +150,73 @@ t('activate3D: 标记 + activateView("Gui::View3DInventor") 调用', () => {
     assert.ok(s.includes('FC_ACTIVATE3D_JSON'));
     assert.ok(s.includes('FC_ACTIVATE3D_ERR'));
     assert.ok(s.includes('FreeCADGui.activateView("Gui::View3DInventor", False)'));
+});
+
+// ── scripts.js: TechDraw 工程图（v2.10.0 恢复自 v0.11.0）──
+t('techdraw: 标记 + 建页/视图/导出调用 + 切回 3D（成功 + 失败两路）', () => {
+    const s = techDrawScript({});
+    assert.ok(s.includes('FC_TECHDRAW_JSON'));
+    assert.ok(s.includes('FC_TECHDRAW_ERR'));
+    assert.ok(s.includes('TechDraw::DrawPage'));
+    assert.ok(s.includes('TechDraw::DrawSVGTemplate'));
+    assert.ok(s.includes('TechDraw::DrawViewPart'));
+    assert.ok(s.includes('TechDrawGui.exportPageAsPdf(page, out)'));
+    assert.ok(s.includes('TechDrawGui.exportPageAsSvg(page, out)'));
+    assert.ok(s.includes('vp.doubleClicked()'));
+    assert.ok(s.includes('FreeCADGui.updateGui()'));
+    assert.ok(s.includes('FreeCADGui.activateView("Gui::View3DInventor", False)'));
+    // 成功路径在 print FC_TECHDRAW_JSON 之前、失败路径在末尾 print FC_TECHDRAW_ERR 之前各有一处。
+    const jIdx = s.lastIndexOf('FC_TECHDRAW_JSON');
+    const eIdx = s.lastIndexOf('FC_TECHDRAW_ERR');
+    assert.ok(s.lastIndexOf('activateView', jIdx) > s.indexOf('exportPageAsSvg'));
+    assert.ok(s.lastIndexOf('activateView', eIdx) > jIdx);
+});
+t('techdraw: pageName → 已有页面模式 + views/scale/title/template/outPath 透传', () => {
+    const p = techDrawScript({ pageName: 'Page_1' });
+    assert.ok(p.includes('page_name = "Page_1"'));
+    assert.ok(p.includes('if page_name:'));
+    assert.ok(p.includes('doc.getObject(page_name)'));
+    assert.ok(p.includes('made = [o.Name for o in page.Views'));
+    const s = techDrawScript({
+        docName: 'flange', objNames: ['Flange'], views: ['front', 'top'], scale: 0.5,
+        fmt: 'svg', outPath: '/tmp/a.svg', baseDir: '/tmp/exports', templateName: 'ISO/A4_Landscape_TD.svg',
+        title: '法兰盘',
+    });
+    assert.ok(s.includes('docname = "flange"'));
+    assert.ok(s.includes('names = ["Flange"]'));
+    assert.ok(s.includes('views = ["front","top"]'));
+    assert.ok(s.includes('scale = 0.5'));
+    assert.ok(s.includes('fmt = "svg"'));
+    assert.ok(s.includes('out = "/tmp/a.svg"'));
+    assert.ok(s.includes('base_dir = "/tmp/exports"'));
+    assert.ok(s.includes('template_name = "ISO/A4_Landscape_TD.svg"'));
+    assert.ok(s.includes('title = "法兰盘"'));
+});
+t('dim: 标记 + dtype + refs 透传 + 自动定位锚点', () => {
+    const s = techDrawDimensionScript({ type: 'DistanceX', refs: ['Vertex0', 'Vertex2'] });
+    assert.ok(s.includes('FC_DIM_JSON'));
+    assert.ok(s.includes('FC_DIM_ERR'));
+    assert.ok(s.includes('dtype = "DistanceX"'));
+    assert.ok(s.includes('refs = ["Vertex0","Vertex2"]'));
+    assert.ok(s.includes('dim.References2D = [(view, r) for r in refs]'));
+    assert.ok(s.includes('dim.getLinearPoints()'));
+    assert.ok(s.includes('float(getattr(view.X, "Value", view.X))'));
+    assert.ok(s.includes('offset = 12'));
+});
+t('dim: x/y 透传 + 缺省 None', () => {
+    const s = techDrawDimensionScript({ x: 100, y: 50 });
+    assert.ok(s.includes('dim_x = 100'));
+    assert.ok(s.includes('dim_y = 50'));
+    const s2 = techDrawDimensionScript({});
+    assert.ok(s2.includes('dim_x = None'));
+    assert.ok(s2.includes('dim_y = None'));
+});
+t('dim: FormatSpec / MeasureType / label / offset 透传', () => {
+    const s = techDrawDimensionScript({ fmt: '%.1w', measureType: 'True', label: 'DimA', offset: 5 });
+    assert.ok(s.includes('fmt_spec = "%.1w"'));
+    assert.ok(s.includes('measure_type = "True"'));
+    assert.ok(s.includes('label = "DimA"'));
+    assert.ok(s.includes('offset = 5'));
 });
 
 // ── scripts.js: meshAuditScript / meshRepairScript ──
@@ -1487,6 +1554,7 @@ t('capabilities: 全绿矩阵 + 工具状态', () => {
     assert.ok(text.includes('能力矩阵:'));
     assert.ok(text.includes('tools: 8 已注册'));
     assert.ok(text.includes('fc_rt_see(unknown)'));
+    assert.deepEqual([...EXPORT_FORMATS], ['glb', 'step', 'stl', '3mf', 'iges', 'brep']);
 });
 t('capabilities: 缺失显式降级 / RPC 不可达', () => {
     const m = buildCapabilityMatrix({
@@ -1516,7 +1584,7 @@ t('capabilities: 缺失显式降级 / RPC 不可达', () => {
     assert.ok(formatCapabilityMatrix(down).includes('rpc: unavailable'));
 });
 t('capabilities v2.6.1: restricted 下 fc_enclosure 也 degraded（写工具分类不再漏）', () => {
-    const names = ['fc_rt_do', 'fc_enclosure', 'fc_assembly', 'fc_sketch', 'fc_export'];
+    const names = ['fc_rt_do', 'fc_enclosure', 'fc_assembly', 'fc_sketch', 'fc_export', 'fc_techdraw_export', 'fc_techdraw_dimension'];
     const m = buildCapabilityMatrix({
         rpcOk: true,
         status: {
@@ -1531,6 +1599,9 @@ t('capabilities v2.6.1: restricted 下 fc_enclosure 也 degraded（写工具分�
         toolNames: names,
     });
     for (const n of names)
+        assert.equal(m.tools.find((x) => x.name === n).state, 'degraded', n);
+    // v2.10.0：恢复的 TechDraw 写工具同样走 restricted 降级。
+    for (const n of ['fc_techdraw_export', 'fc_techdraw_dimension'])
         assert.equal(m.tools.find((x) => x.name === n).state, 'degraded', n);
 });
 t('capabilities v2.6.1: RPC down 时 fc_launch 用本地 launch 诊断，不落 unavailable', () => {

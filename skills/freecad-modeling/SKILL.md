@@ -1,13 +1,13 @@
 ---
 name: freecad-modeling
-description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，35 个 fc_* 工具）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/3mf/IGES/BREP、做 FEM 仿真、给模型加空间注释、批量导出 / 批量体检（无头通道 fc_headless）时用。
+description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，37 个 fc_* 工具）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/3mf/IGES/BREP、出 TechDraw 工程图（PDF/SVG + 尺寸标注）、做 FEM 仿真、给模型加空间注释、批量导出 / 批量体检（无头通道 fc_headless）时用。
 ---
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-> 当前版本：v2.9.0 · 35 个 `fc_*` 工具
+> 当前版本：v2.10.0 · 37 个 `fc_*` 工具
 
-用 35 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
+用 37 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（`Part.makeBox` 等）一律毫米，文档的单位显示设置不影响 API；用户说 cm 就 ×10。
@@ -98,6 +98,7 @@ doc.recompute()
 stl 可用 `linear_deflection` / `angular_deflection` 调网格精度（越小越细，默认 0.1 / 0.5）。
 默认**导出后重开文件回读校验**：报 `exists / bytes / valid / solids / faces / volume / bbox`，并与源对象体积 / 包围盒比对；
 校验失败返回 `EXPORT_VERIFY_FAILED`（文件已写出，但不要直接交付）。`verify=false` 可跳过，不推荐。
+需要 2D 工程图（PDF / SVG，带投影视图 + 尺寸标注）时用 `fc_techdraw_export` / `fc_techdraw_dimension`（见下节；走 GUI 通道，无头通道不能出图）。
 
 - **完成判据**：回执含 path + md5 且回读校验通过（`verify: ✓ ...`），path 已报给用户（md5 留作交付凭证）。
 
@@ -164,6 +165,23 @@ fc_headless: script="D:\\jobs\\batch-export.py", doc="D:\\parts\\flange.FCStd", 
 - **不经 addon**，不受 access_policy 限制——写权限自己负责；独立进程可并行（isConcurrencySafe=true）。
 - 完整契约与探针结论见 `references/headless.md`。
 
+## TechDraw 工程图：fc_techdraw_export / fc_techdraw_dimension（v2.10.0 恢复）
+
+需要 2D 工程图（PDF/SVG，给人看 / 签审）时用（走 GUI 通道，`fc_headless` 不能出图）：
+
+```
+fc_techdraw_export: doc_name=flange, objects=Flange, views="front,top", format="pdf", title="法兰盘"
+fc_techdraw_dimension: doc_name=flange, page=Page_…, view=View_front_…, type=DistanceX, refs="Vertex0,Vertex2"
+fc_techdraw_export: doc_name=flange, page=Page_…, format="pdf"   # 复导出带尺寸的页面
+```
+
+- `views`：front/back/top/bottom/left/right/iso（逗号分隔，默认 front），按象限铺开；`scale` 不给 = 自动；`objects` 不给 = 全部带 Shape 对象。
+- 默认 ISO A4 横版模板（带图框 + 标题栏），自动回填标题栏 FC-Title / FC-Date / FC-SC；`template` 可换模板；`page` 给定时复导出已有页面。
+- 尺寸标注 `type`：Distance / DistanceX / DistanceY / Radius / Diameter / Angle / Angle3Pt；`refs` 是 **0 基**子元素名（`Edge0` / `Vertex0,Vertex2`）；`x` / `y` 不给 = 自动放在尺寸几何旁。
+- `format` 只支持 pdf / svg；`timeout` 默认 300s / 上限 1800s；只做投影视图 + 尺寸标注 + PDF/SVG 页面。
+- 实测坑：导出前必须 `doubleClicked()` + `updateGui()`；导出后自动切回 3D 视图；标题栏 EditableTexts 只写不读；`getRawValue()` mm / `getText()` 文字。
+- 完整配方与坑见 `references/techdraw.md`。
+
 ## 人机协同与任务环
 
 - **fc_selection**：用户在 FreeCAD 窗口里选中对象/面/边/点，AI 读选择锚点（object_name + subelement + position + 几何签名），对"用户选中的那个东西"操作。没选择时回执会提示用户先选。
@@ -221,6 +239,8 @@ fc_headless: script="D:\\jobs\\batch-export.py", doc="D:\\parts\\flange.FCStd", 
 | `fc_assembly` | 原生装配 Assembly（create / add_part / ground / add_joint 显式 JCS / solve / status / drive / release / suppress / delete / explode / resume → solve 返回码 + components + joints；drive 按关节局部轴量转角（components 带 quaternion / axis_angle）；写操作事务化（失败回滚 + rolled_back）；自动 heal 重开后的关节 Proxy；`dry_run=true` 预检回滚） | 写 |
 | `fc_enclosure` | 外壳生成契约 op：板子尺寸 → 自动出盒 + 卡扣，一次调用自带五关验收判据（fit / holes 实测孔距 / snap 抬盖测试 / audit / mesh）；board 预设名（rpi4b / rpi5 / zero2w，预设带 cav_z）或 board_w/h + mount_pitch + ports（含 usb_stack / mini_hdmi / micro_usb）；closure: snap（悬臂卡扣，45° lead-in 斜坡 + undercut 卡肩）/ press（压合唇）；内建 z 带避让（实际开孔包络，腔高不够报错）；v2.6.0 造型：接口按真实高度独立开窗（port_clearance / port_fillet / port_chamfer）、外竖边 corner_radius + 接缝 seam_chamfer + 底/顶倒角、默认双卡扣（snap_sides=auto）+ 无卡扣边指槽（finger_notch）；v2.7.0 host 参数校验（数值有限为正 / ports 形状·边界·重叠 / snap 带冲突 → INVALID_ARGS）+ timeout 可选（默认 300s / 上限 1800s）；`dry_run=true` 预检回滚 | 写 |
 | `fc_headless` | 无头通道：spawn 独立 freecadcmd 进程跑脚本（code 内联或 script 文件，二选一；doc 可选 .FCStd 先开文档）。无 GUI / 无视口 / 不占 GUI 线程——批处理 / CI / 无桌面会话；`fc_hl_emit({...})` 回结构化结果，异常折成 ok:false 带 traceback（exit code 不可信，只认 FC_HL_JSON 标记）；截图 / 选择 / ShapeColor / glb 无头不可用；不经 addon 不受 access_policy 限制；timeout 默认 300s / 上限 1800s | 写 |
+| `fc_techdraw_export` | TechDraw 工程图（v2.10.0 恢复，GUI 通道）：建页（默认 ISO A4 横版模板 + 标题栏）+ 投影视图（front/back/top/bottom/left/right/iso，按象限铺开）→ PDF/SVG；自动回填标题栏（图名 / 日期 / 比例）；`page` 复导出已有页面；`format` 只支持 pdf/svg；timeout 默认 300s / 上限 1800s | 写 |
+| `fc_techdraw_dimension` | TechDraw 尺寸标注（v2.10.0 恢复，GUI 通道）：给已有页面的投影视图加 `DrawViewDimension`——Distance / DistanceX / DistanceY / Radius / Diameter / Angle / Angle3Pt；`refs` 0 基子元素名（`Edge0` / `Vertex0,Vertex2`）；`page` / `view` 缺省自动选；`x` / `y` 不给自动；`format` / `measure_type` / `label`；加完用 `fc_techdraw_export(page=…)` 复导出 | 写 |
 
 ## 深水参考（随包 references/，按分支取读）
 
@@ -235,3 +255,4 @@ fc_headless: script="D:\\jobs\\batch-export.py", doc="D:\\parts\\flange.FCStd", 
 - **Spreadsheet 参数表**——改一张表驱动整个模型 → `references/spreadsheet.md`：create/set/bind 配方、alias + 公式、表达式绑定对象属性、改单元格重算、errors / Invalid 排错、实测坑。
 - **PartDesign 特征树**——草图驱动的实体建模（Pad / Pocket / Fillet / Chamfer / Pattern 线性 + 圆周）→ `references/partdesign.md`：Body + 草图 + 特征配方、Pocket 方向坑、Fillet/Chamfer 边引用、Pattern（linear / polar）、事务回滚、实测坑。
 - **原生装配**——多零件关节约束 + 求解 + 驱动（曲柄滑块 / 四连杆 / 机构）→ `references/assembly.md`：create / add_part / ground / add_joint（显式 JCS）/ solve / drive / release / explode、solve 返回码、驱动符号约定、重开后 ViewObject.Proxy 损坏的 heal、实测坑。
+- **TechDraw 工程图**——出 2D 工程图（PDF/SVG）+ 尺寸标注 → `references/techdraw.md`：fc_techdraw_export 建页 / 投影视图 / 标题栏回填 / page 复导出、fc_techdraw_dimension 的 7 种 type + 0 基 refs、自动定位、实测坑（doubleClicked + updateGui / 切回 3D / EditableTexts 只写不读）。

@@ -17,12 +17,13 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
 const read = (rel) => readFileSync(path.join(root, rel), 'utf8');
 const names = createToolSpecs({ get: () => undefined }, {}).map((s) => s.spec.name);
-const REMOVED = ['fc_techdraw_export', 'fc_techdraw_dimension', 'fc_export_dxf'];
-const REMOVED_RE = /fc_techdraw_export|fc_techdraw_dimension|fc_export_dxf/;
-const TECH_RE = /techdraw|dxf/i;
+// v2.10.0 恢复 TechDraw 页面导出 + 尺寸标注；DXF 仍不在工具面。
+const REMOVED = ['fc_export_dxf'];
+const REMOVED_RE = /fc_export_dxf/;
+const TECH_RE = /dxf/i;
 const pkg = JSON.parse(read('package.json'));
 const market = JSON.parse(read('docs/market-entry.json'));
-// 读写分类：fc_headless（v2.9.0）是写工具（脚本可写文件 / 存文档）→ 13 读 + 22 写 = 35。
+// 读写分类：fc_headless（v2.9.0）与 fc_techdraw_*（v2.10.0）是写工具 → 13 读 + 24 写 = 37。
 const READ_N = 13;
 const WRITE_N = names.length - READ_N;
 
@@ -68,38 +69,42 @@ t('docs: README.en.md 同步', () => {
     assert.equal(TECH_RE.test(s), false, 'README.en 仍提到 techdraw / dxf');
 });
 
-t('docs: SKILL.md 同步，references 9 份且无 techdraw.md', () => {
+t('docs: SKILL.md 同步，references 10 份且含 techdraw.md', () => {
     const s = read('skills/freecad-modeling/SKILL.md');
     assert.ok(s.includes(names.length + ' 个'), 'SKILL 应写 ' + names.length + ' 个');
     assert.equal(REMOVED_RE.test(s), false, 'SKILL 仍提到已移除工具');
     assert.equal(TECH_RE.test(s), false, 'SKILL 仍提到 techdraw / dxf');
     const refs = readdirSync(path.join(root, 'skills/freecad-modeling/references')).filter((f) => f.endsWith('.md'));
-    assert.equal(refs.length, 9, 'references 应为 9 份: ' + refs.join(','));
+    assert.equal(refs.length, 10, 'references 应为 10 份: ' + refs.join(','));
     assert.ok(refs.includes('assembly.md'), 'references 缺 assembly.md');
     assert.ok(refs.includes('headless.md'), 'references 缺 headless.md');
+    assert.ok(refs.includes('techdraw.md'), 'references 缺 techdraw.md');
     assert.ok(s.includes('fc_assembly'), 'SKILL 应提到 fc_assembly');
     assert.ok(s.includes('fc_headless'), 'SKILL 应提到 fc_headless');
-    assert.equal(existsSync(path.join(root, 'skills/freecad-modeling/references/techdraw.md')), false, 'techdraw.md 仍存在');
+    assert.ok(s.includes('fc_techdraw_export'), 'SKILL 应提到 fc_techdraw_export');
+    assert.ok(s.includes('fc_techdraw_dimension'), 'SKILL 应提到 fc_techdraw_dimension');
+    assert.ok(existsSync(path.join(root, 'skills/freecad-modeling/references/techdraw.md')), 'techdraw.md 不存在');
 });
 
 t('docs: locale zh/en 同步', () => {
     const zh = JSON.parse(read('locale/zh.json'));
     const en = JSON.parse(read('locale/en.json'));
     assert.ok(zh.meta.description.includes(names.length + ' 个工具'), 'zh 描述应写 ' + names.length + ' 个工具');
-    assert.ok(en.meta.description.includes('Thirty-five tools'), 'en 描述应以 Thirty-five tools 开头');
+    assert.ok(en.meta.description.includes('Thirty-seven tools'), 'en 描述应以 Thirty-seven tools 开头');
     for (const [label, s] of [['zh', zh.meta.description], ['en', en.meta.description]]) {
         assert.equal(REMOVED_RE.test(s), false, label + ' 仍提到已移除工具');
         assert.equal(TECH_RE.test(s), false, label + ' 仍提到 techdraw / dxf');
     }
 });
 
-t('docs: DETAIL.md / LIMITATIONS.md 不再含已移除工具', () => {
+t('docs: DETAIL.md / LIMITATIONS.md 不再含已移除的 DXF 工具，且说明 TechDraw 恢复', () => {
     const detail = read('docs/DETAIL.md');
     assert.ok(detail.includes(names.length + ' 个'), 'DETAIL 应写 ' + names.length + ' 个');
     assert.equal(REMOVED_RE.test(detail), false, 'DETAIL 仍提到已移除工具');
+    assert.ok(detail.includes('fc_techdraw_export') && detail.includes('fc_techdraw_dimension'), 'DETAIL 应说明恢复的 TechDraw 工具');
     const lim = read('docs/LIMITATIONS.md');
     assert.equal(REMOVED_RE.test(lim), false, 'LIMITATIONS 仍提到已移除工具');
-    assert.equal(lim.includes('## TechDraw 工程图'), false, 'LIMITATIONS 仍有 TechDraw 章节');
+    assert.ok(lim.includes('## TechDraw 工程图'), 'LIMITATIONS 应有 TechDraw 工程图章节');
 });
 
 t('docs: BEHAVIOR_MATRIX 工具行与工具面完全一致', () => {
@@ -121,7 +126,8 @@ t('docs: 当前状态版本 = VERSION（README / SKILL / DETAIL / ROADMAP / MATR
     assert.ok(read('docs/ROADMAP.md').includes('## 二、已完成（v0.1.0 → v' + VERSION + '）'), 'ROADMAP 已完成标题');
     assert.ok(read('tests/BEHAVIOR_MATRIX.md').includes('当前版本：v' + VERSION), 'MATRIX 当前版本行');
     assert.ok(read('docs/PLAN.md').includes('v' + VERSION + ' 更新'), 'PLAN 更新注记');
-    assert.ok(read('docs/PLAN.md').includes('*最后更新：2026-12-21 · v' + VERSION), 'PLAN 末尾最后更新版本');
+    const planLast = read('docs/PLAN.md').split(/\r?\n/).filter((l) => l.trim()).pop() || '';
+    assert.ok(planLast.startsWith('*最后更新：') && planLast.includes('· v' + VERSION), 'PLAN 末尾最后更新版本');
 });
 t('docs: market-entry.json 版本 / 描述 / 工具数与当前状态一致', () => {
     assert.equal(market.versions[0].version, VERSION);

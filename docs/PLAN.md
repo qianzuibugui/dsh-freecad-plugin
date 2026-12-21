@@ -33,6 +33,8 @@
 > **v2.8.0 更新（2026-12-21）**：常用建模能力补齐——`fc_partdesign` 新增 `pattern_kind=polar`（PolarPattern 圆周阵列：`angle` 总角度默认 360 + `occurrences`，默认轴 Body Z_Axis；FreeCAD 26.3 实测 Angle=360 按 occurrences 均布、部分角度 Angle/(occ−1) 含两端点），法兰螺栓孔不再需要 `fc_rt_do` 裸写（e2e 法兰段已切到工具层并保留解析体积断言）；`fc_export` 新增 iges / brep（`Part.export` + 回读 `Part.read`——IGES 曲面制豁免实体体积同 glb、BREP 严格体积同 step）；`fc_assembly` 其余 7 种关节全部 e2e smoke + 几何不变量断言（Parallel 标 experimental：强制力依赖初始位形；Perpendicular 两 JCS 平行初始位形限制，JointObject.preventParallel）；单测 161 / host 28 / docs 16；工具数仍 34。
 >
 > **v2.9.0 更新（2026-12-21）**：无头通道——新增 `fc_headless`（第 35 个工具，写）+ `lib/headless.js`：spawn 独立 freecadcmd 进程跑脚本（code 内联或 script 文件，二选一；doc 可选 .FCStd 先开文档再跑）——批处理 / CI / 无桌面会话；`FC_HL_JSON` 标记协议 + harness（gbk→utf-8 reconfigure / base64 内嵌 / 异常兜底——freecadcmd 未捕获异常 exit code 仍是 0，失败检测只认结果标记）；探针结论：PartDesign（Origin + Z_Axis + PolarPattern）/ Assembly 求解 / 事务 / 存盘重开 / step·brep·iges 无头可用，glb / 截图 / 选择 / ShapeColor GUI-only，stl·3mf 走 MeshPart 网格路径；fc_health 能力矩阵加 headless 行 + config.freecadCmdExe；单测 161 → 172 / host 28 → 32 / docs 16 / 新增 `tests/e2e-headless.mjs`（全程不需要 GUI）；工具数 34 → 35（13 读 + 22 写）。
+>
+> **v2.10.0 更新（2026-12-22）**：恢复 TechDraw 工程图（GUI 通道）——新增 `fc_techdraw_export`（建页 + 投影视图 → PDF/SVG，标题栏回填 / `page` 复导出）与 `fc_techdraw_dimension`（DrawViewDimension：Distance / DistanceX / DistanceY / Radius / Diameter / Angle / Angle3Pt，`refs` 0 基子元素名）；`timeout` 默认 300s / 上限 1800s；DXF 仍不在工具面；单测 172 → 177 / host 32 → 37 / docs 16；工具数 35 → 37（13 读 + 24 写）；e2e 补 TechDraw 段。
 
 ---
 
@@ -75,7 +77,7 @@
 
 ### P1 · v0.11 · TechDraw 尺寸标注
 
-**状态**：⛔ 已下线（v2.0.0 移除 TechDraw 工具；历史实现见 v0.11.0）
+**状态**：✅ 已恢复（v2.10.0；v2.0.0 曾移除 TechDraw 工具，历史实现见 v0.11.0）
 
 **目标**：工程图从「能看」到「能用」——给投影视图加尺寸标注（距离 / 半径 / 直径 / 角度）。
 
@@ -217,7 +219,7 @@
 
 | 阶段 | 状态 |
 |---|---|
-| P1 TechDraw 尺寸标注 | ⛔ 已下线（v2.0.0 移除） |
+| P1 TechDraw 尺寸标注 | ✅ 已恢复（v2.10.0：`fc_techdraw_export` + `fc_techdraw_dimension`） |
 | P2 DXF | ⛔ 已下线（v2.0.0 移除） |
 | P3 网格体检 + 修复 | ✅ 已完成（v0.13.0） |
 | P4 Sketcher | ✅ 已完成（v0.14.0） |
@@ -228,4 +230,4 @@
 
 ---
 
-*最后更新：2026-12-21 · v2.9.0（无头通道）· 历史计划依据 ROADMAP e74e0fd*
+*最后更新：2026-12-22 · v2.10.0（恢复 TechDraw 尺寸标注）· 历史计划依据 ROADMAP e74e0fd*

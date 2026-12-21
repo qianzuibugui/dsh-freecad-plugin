@@ -10,8 +10,8 @@
 
 **不是**：
 
-- **不是出图工具。** 当前工具面不含 2D 工程图 / DXF 导出，只做 3D 建模与导出；
-  需要工程图请直接用 FreeCAD GUI 的绘图工作台，或等后续版本恢复。
+- **不是全能出图工具。** v2.10.0 恢复了 TechDraw 投影视图 + 尺寸标注 → PDF/SVG；
+  **不做 DXF 导出**，也不做剖视 / 局部放大 / 形位公差 / 尺寸链 / BOM。
 - **不是 CAD 内核。** 所有几何都靠 FreeCAD 算；FreeCAD 打不开的文件，这里也打不开。
 - **GUI 工具不是无头服务。** 截图 / 选择 / GUI 线程执行依赖可见的 FreeCAD GUI（需要 GUI 正在运行；`fc_launch`（launch=true）可代为拉起并等 addon 就绪）。v2.9.0 起有**可选的无头通道**（`fc_headless` → freecadcmd 独立进程）用于批处理 / CI / 无桌面会话——但能力面更窄：无截图 / 选择 / ShapeColor / glb 导出，且**不经 addon、不受 access_policy 限制**。交互建模仍走 GUI 通道；无头通道的探针结论与配方见 `skills/freecad-modeling/references/headless.md`。
 
@@ -36,12 +36,29 @@
 
 ## 导出
 
-- `fc_export` 支持 **glb / step / stl / 3mf / iges / brep** 六种（v2.8.0 加 iges / brep）；2D 工程图 / DXF 不在当前工具面内。
+- `fc_export` 支持 **glb / step / stl / 3mf / iges / brep** 六种（v2.8.0 加 iges / brep）；2D 工程图走 `fc_techdraw_export`（PDF/SVG，见下节）；DXF 不在当前工具面内。
 - STL 是网格化导出（默认线性偏差 0.1 mm / 角度 0.5 rad，可调）；glb 面向展示；iges 是曲面交换（BRep 实体转曲面制）。
 - 导出回执含 path / bytes / md5，并**默认重开文件回读校验**：STEP / IGES / BREP 走 `Part.read`，STL / 3MF 走 `Mesh.Mesh`，
   GLB 用临时文档 `Import.insert`；报 exists / bytes / valid / solids / faces / volume / bbox，并与源对象比对。
   校验失败返回 `EXPORT_VERIFY_FAILED`（文件已写出但不要直接交付）。GLB 是展示网格、**IGES 是曲面制（solids=0）**，
   两者不校验实体体积；BREP 保留实体，严格体积校验（同 STEP）。`verify=false` 可跳过回读，但默认交付流程要求校验通过。
+- `fc_techdraw_export` 走 FreeCAD GUI 的 TechDrawGui（`exportPageAsPdf` / `exportPageAsSvg`）导出 PDF/SVG——需要 GUI 在线；
+  无头通道（`fc_headless`）不能出工程图。
+
+## TechDraw 工程图（v2.10.0 恢复）
+
+- `fc_techdraw_export` 建页（默认 ISO A4 横版模板 + 图框 / 标题栏）+ 投影视图 → 导出 **PDF / SVG**；
+  `page` 给定时复导出已有页面。`fc_techdraw_dimension` 给投影视图加 `DrawViewDimension` 尺寸标注
+  （Distance / DistanceX / DistanceY / Radius / Diameter / Angle / Angle3Pt）。
+- **只做**投影视图 + 尺寸标注 + PDF/SVG 页面导出；**不做** DXF、剖视 / 局部放大 / 形位公差 / 尺寸链 / BOM。
+  TechDrawGui 在 FreeCAD 26.3 没有 DXF 导出接口（v0.12.0 的 DXF 走 `Import.writeDXFShape`，v2.0.0 已移除且未恢复）。
+- 需要 FreeCAD GUI 在线（可见的 3D 视口 / 活动文档）——`fc_headless` 无头通道不能出图。
+- 会在文档里新增 `TechDraw::DrawPage` / `TechDraw::DrawSVGTemplate` / `TechDraw::DrawViewPart` 对象；
+  尺寸标注新增 `TechDraw::DrawViewDimension`。
+- 标题栏 `EditableTexts` 只写不读（FreeCAD 26.3 读取报 UTF8 错，脚本不读）；导出前脚本会
+  `doubleClicked()` + `updateGui()`（否则 PDF 报 Access violation / SVG 为空），导出后自动切回 3D 视图。
+- 尺寸标注 `refs` 是 **0 基**子元素名（`Edge0` / `Vertex0`）；`getVisibleEdges()` 在页面未在 GUI 打开前是空的。
+  实测配方与坑见 `skills/freecad-modeling/references/techdraw.md`。
 
 ## FEM 仿真
 

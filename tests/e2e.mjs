@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rpcCall, findPython } from '../lib/rpc.js';
-import { auditScript, exportScript, snapshotScript, restoreScript, activate3DViewScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript } from '../lib/scripts.js';
+import { auditScript, exportScript, snapshotScript, restoreScript, activate3DViewScript, techDrawScript, techDrawDimensionScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript } from '../lib/scripts.js';
 import { createToolSpecs } from '../lib/tool-specs.js';
 
 const NL = String.fromCharCode(10);
@@ -495,6 +495,128 @@ expect('comment.delete', cmDelete.ok && resOf(cmDelete).success === true,
 const cmList4 = await rpcCall('list_spatial_comments', [docName, { include_resolved: true }], { timeoutMs: 15000 });
 const stillThere = Array.isArray(resOf(cmList4).comments) && resOf(cmList4).comments.some((c) => c.id === cmPointId);
 expect('comment.delete_removes', cmList4.ok && !stillThere, '删除后注释仍在列表里');
+
+// 9h) v2.10.0（恢复自 v0.9.0 / v0.11.0）：TechDraw 工程图导出——单前视图 PDF + 双视图 SVG →
+//     回执可解析 + 文件落盘 bytes>0；会在 fc_plugin_test 里新增 Page/Template/View 对象。
+const tdParse = (txt) => {
+    const i = txt.indexOf('FC_TECHDRAW_JSON');
+    if (i < 0) return null;
+    try { return JSON.parse(txt.slice(i + 'FC_TECHDRAW_JSON'.length).split(NL)[0]); } catch { return null; }
+};
+const tdPdfPy = techDrawScript({ docName, objNames: ['Box203040'], views: ['front'], scale: null, fmt: 'pdf', outPath: path.join(outDir, 'fc_td_e2e.pdf'), baseDir: '', templateName: null });
+const tdPdf = await rpcCall('execute_code', [tdPdfPy, null, false], { timeoutMs: 90000 });
+const tdPdfTxt = execTextOf(tdPdf);
+const tdPdfInfo = tdParse(tdPdfTxt);
+say('techdraw_pdf', tdPdfInfo ? { bytes: tdPdfInfo.bytes, page: tdPdfInfo.page } : tdPdfTxt.slice(0, 200));
+expect('techdraw.pdf.exec', tdPdf.ok && resOf(tdPdf).success === true, tdPdf.ok ? '' : String(tdPdf.error));
+expect('techdraw.pdf.receipt', tdPdfInfo !== null, '没有 FC_TECHDRAW_JSON: ' + tdPdfTxt.slice(0, 200));
+if (tdPdfInfo) {
+    expect('techdraw.pdf.bytes', Number(tdPdfInfo.bytes) > 0, 'bytes=' + String(tdPdfInfo.bytes));
+    let onDisk = false;
+    try { onDisk = fs.statSync(String(tdPdfInfo.path)).size > 0; } catch { /* 断言会抓到 */ }
+    expect('techdraw.pdf.file', onDisk, '文件不在盘上或为空: ' + String(tdPdfInfo.path));
+}
+const tdSvgPy = techDrawScript({ docName, objNames: ['Box203040'], views: ['front', 'top'], scale: null, fmt: 'svg', outPath: path.join(outDir, 'fc_td_e2e.svg'), baseDir: '', templateName: null, title: 'E2EPart' });
+const tdSvg = await rpcCall('execute_code', [tdSvgPy, null, false], { timeoutMs: 90000 });
+const tdSvgTxt = execTextOf(tdSvg);
+const tdSvgInfo = tdParse(tdSvgTxt);
+say('techdraw_svg', tdSvgInfo ? { bytes: tdSvgInfo.bytes, views: Array.isArray(tdSvgInfo.views) ? tdSvgInfo.views.length : '?' } : tdSvgTxt.slice(0, 200));
+expect('techdraw.svg.receipt', tdSvgInfo !== null, '没有 FC_TECHDRAW_JSON: ' + tdSvgTxt.slice(0, 200));
+if (tdSvgInfo) {
+    expect('techdraw.svg.bytes', Number(tdSvgInfo.bytes) > 0, 'bytes=' + String(tdSvgInfo.bytes));
+    expect('techdraw.svg.views', Array.isArray(tdSvgInfo.views) && tdSvgInfo.views.length === 2, 'views=' + JSON.stringify(tdSvgInfo.views));
+    let onDisk = false;
+    try { onDisk = fs.statSync(String(tdSvgInfo.path)).size > 0; } catch { /* 断言会抓到 */ }
+    expect('techdraw.svg.file', onDisk, '文件不在盘上或为空: ' + String(tdSvgInfo.path));
+    // 标题栏回填：图名 E2EPart 应出现在 SVG 里（ISO 模板 + EditableTexts 赋值）
+    let svgTxt = '';
+    try { svgTxt = fs.readFileSync(String(tdSvgInfo.path), 'utf8'); } catch { /* 断言会抓到 */ }
+    expect('techdraw.svg.title', svgTxt.includes('E2EPart'), 'SVG 里没有回填的图名 E2EPart');
+}
+
+// 9h-2) v0.10.1：TechDraw 导出后活动子窗口应自动切回 3D 视图 → 截图恢复（不再 RPC 返回空）
+const shotAfterTd = await rpcCall('get_active_screenshot', ['Isometric', 480, 270, null, docName], { timeoutMs: 60000 });
+const b64AfterTd = shotAfterTd.ok && typeof shotAfterTd.result === 'string' ? shotAfterTd.result.length : 0;
+say('screenshot_after_techdraw', shotAfterTd.ok ? { b64len: b64AfterTd } : shotAfterTd);
+expect('techdraw.restores_3d_view', b64AfterTd > 100,
+    'b64len=' + String(b64AfterTd) + '（TechDraw 页仍占活动子窗口？）');
+
+// 9h-3) v0.10.1：活动子窗口是图纸页时截图空 → activate3DViewScript 切回 3D → 截图恢复
+const tdPage = tdSvgInfo ? String(tdSvgInfo.page) : (tdPdfInfo ? String(tdPdfInfo.page) : '');
+if (tdPage) {
+    const reopen = await rpcCall('execute_code', [
+        'import FreeCAD, FreeCADGui',
+        'vp = FreeCADGui.ActiveDocument.getObject(' + JSON.stringify(tdPage) + ')',
+        'vp.doubleClicked()',
+        'FreeCADGui.updateGui()',
+        'print("PAGE_ACTIVE", type(FreeCADGui.activeView()).__name__)',
+    ].join(NL), { timeoutMs: 30000 });
+    const reopenTxt = execTextOf(reopen);
+    say('page_active', reopenTxt.slice(0, 200));
+    expect('page_active.doubleclicked', /PAGE_ACTIVE\s+MDIViewPagePy/.test(reopenTxt), reopenTxt.slice(0, 200));
+    const shotEmpty = await rpcCall('get_active_screenshot', ['Isometric', 480, 270, null, docName], { timeoutMs: 60000 });
+    expect('page_active.screenshot_empty', shotEmpty.ok && !shotEmpty.result,
+        shotEmpty.ok ? 'b64len=' + String(shotEmpty.result ? shotEmpty.result.length : 0) : String(shotEmpty.error));
+    const healR = await rpcCall('execute_code', [activate3DViewScript(), null, false], { timeoutMs: 30000 });
+    const healTxt = execTextOf(healR);
+    say('activate3d', healTxt.slice(0, 200));
+    expect('activate3d.ok', healR.ok && healTxt.includes('FC_ACTIVATE3D_JSON') && healTxt.includes('"ok": true'),
+        healTxt.slice(0, 200));
+    const shotHealed = await rpcCall('get_active_screenshot', ['Isometric', 480, 270, null, docName], { timeoutMs: 60000 });
+    const b64Healed = shotHealed.ok && typeof shotHealed.result === 'string' ? shotHealed.result.length : 0;
+    say('screenshot_after_activate3d', shotHealed.ok ? { b64len: b64Healed } : shotHealed);
+    expect('activate3d.screenshot_restored', b64Healed > 100, 'b64len=' + String(b64Healed));
+}
+
+// 9h-4) v0.11.0：TechDraw 尺寸标注 —— 给 tdSvg 的 front 视图加 DistanceX（Vertex0→Vertex2）= 20，
+//       再用 fc_techdraw_export 的 page 参数复导出，SVG 文本里应出现尺寸文字 "20"。
+if (tdSvgInfo && Array.isArray(tdSvgInfo.views) && tdSvgInfo.views.length > 0) {
+    const dimPy = techDrawDimensionScript({
+        docName,
+        pageName: String(tdSvgInfo.page),
+        viewName: String(tdSvgInfo.views[0]),
+        type: 'DistanceX',
+        refs: ['Vertex0', 'Vertex2'],
+        label: 'E2EDimX',
+    });
+    const dimR = await rpcCall('execute_code', [dimPy, null, false], { timeoutMs: 60000 });
+    const dimTxt = execTextOf(dimR);
+    const dimJ = dimTxt.indexOf('FC_DIM_JSON');
+    let dimInfo = null;
+    if (dimJ >= 0) {
+        try { dimInfo = JSON.parse(dimTxt.slice(dimJ + 'FC_DIM_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
+    }
+    say('dimension', dimInfo ? { name: dimInfo.name, type: dimInfo.type, value: dimInfo.value } : dimTxt.slice(0, 200));
+    expect('dim.receipt', dimInfo !== null, '没有 FC_DIM_JSON: ' + dimTxt.slice(0, 200));
+    if (dimInfo) {
+        expect('dim.value', Math.abs(Number(dimInfo.value) - 20) < 0.01, 'value=' + String(dimInfo.value));
+        expect('dim.type', dimInfo.type === 'DistanceX', 'type=' + String(dimInfo.type));
+        expect('dim.text', String(dimInfo.text).includes('20'), 'text=' + String(dimInfo.text));
+        expect('dim.position', Number.isFinite(Number(dimInfo.x)) && Number.isFinite(Number(dimInfo.y)),
+            'x=' + String(dimInfo.x) + ' y=' + String(dimInfo.y));
+    }
+    // 复导出已有页面（page 参数）：不再新建页面，尺寸文字应进 SVG
+    const dimSvgPath = path.join(outDir, 'fc_td_dim_e2e.svg');
+    const reExp = await rpcCall('execute_code', [techDrawScript({
+        docName, pageName: String(tdSvgInfo.page), fmt: 'svg', outPath: dimSvgPath, baseDir: '',
+    }), null, false], { timeoutMs: 90000 });
+    const reTxt = execTextOf(reExp);
+    const reJ = reTxt.indexOf('FC_TECHDRAW_JSON');
+    let reInfo = null;
+    if (reJ >= 0) {
+        try { reInfo = JSON.parse(reTxt.slice(reJ + 'FC_TECHDRAW_JSON'.length).split(NL)[0]); } catch { /* 断言会抓到 */ }
+    }
+    say('techdraw_reexport', reInfo ? { page: reInfo.page, bytes: reInfo.bytes } : reTxt.slice(0, 200));
+    expect('dim.reexport.receipt', reInfo !== null, '没有 FC_TECHDRAW_JSON: ' + reTxt.slice(0, 200));
+    if (reInfo) {
+        expect('dim.reexport.same_page', reInfo.page === String(tdSvgInfo.page), 'page=' + String(reInfo.page));
+        let dimSvgTxt = '';
+        try { dimSvgTxt = fs.readFileSync(dimSvgPath, 'utf8'); } catch { /* 断言会抓到 */ }
+        const texts = [...dimSvgTxt.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+        say('dim_svg_texts', texts);
+        expect('dim.reexport.svg_text', texts.includes('20'), 'texts=' + JSON.stringify(texts));
+    }
+}
 
 // 9j) v0.13.0：网格体检 + 修复 —— 造坏网格（删一面）→ fc_audit_mesh FAIL → fc_mesh_repair → PASS
 const badMeshPy = [
