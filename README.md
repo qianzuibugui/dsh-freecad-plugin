@@ -2,7 +2,7 @@
 
 [English](README.en.md) · 中文
 
-**当前版本：v2.7.0**（34 个工具 · 13 读 + 21 写）
+**当前版本：v2.8.0**（34 个工具 · 13 读 + 21 写）
 
 **让 AI 直接操作你电脑上的 FreeCAD，把一句话需求变成可制造、可复算的机械零件工程包。**
 
@@ -16,7 +16,7 @@ AI 依次调用：
   fc_spreadsheet   建参数表（outer_d=80 / thickness=10 / bore_d=20 / pcd=60 / bolt_d=6）
   fc_sketch        画外圆草图（半径绑到 outer_d/2）
   fc_partdesign    Pad 拉伸 10mm → 挖 Ø20 通孔 → 挖 Ø6 螺栓孔
-  fc_rt_do         圆周阵列 ×4（PartDesign::PolarPattern）
+  fc_partdesign    圆周阵列 ×4（pattern_kind=polar → PartDesign::PolarPattern）
   fc_spreadsheet   改 outer_d 80→100 → 重算 → 体积从 45993 变 74267 mm³（参数联动验证）
   fc_audit         solid-ok（是实心实体）
   fc_audit_mesh    PASS（水密、无自交、无非 manifold）
@@ -62,12 +62,12 @@ AI 依次调用：
 | **FreeCAD 没开 / 想让它起来** | `fc_launch`：诊断 RPC 通不通 + FreeCAD.exe 探测；显式 `launch=true` 代为拉起 GUI |
 | **画约束草图**（参数化设计的地基） | `fc_sketch`：画几何 + 加约束 + 解算，回执告诉你 DoF / 是否全约束 / 哪几条约束冲突 |
 | **建参数表，改一个数驱动整个模型** | `fc_spreadsheet`：cells + alias + 公式，把对象属性绑到表里的别名 |
-| **实体建模**（拉伸 / 挖孔 / 圆角 / 倒角 / 阵列） | `fc_partdesign`：Pad / Pocket / Fillet / Chamfer / Pattern，失败自动事务回滚不留垃圾 |
-| **多零件装配 / 机构驱动**（关节约束 + 求解） | `fc_assembly`：create → add_part → ground → add_joint（显式 JCS）→ solve / drive / release；支持 Fixed / Revolute / Slider 等 9 种关节 |
+| **实体建模**（拉伸 / 挖孔 / 圆角 / 倒角 / 线性 + 圆周阵列） | `fc_partdesign`：Pad / Pocket / Fillet / Chamfer / Pattern（linear + polar），失败自动事务回滚不留垃圾 |
+| **多零件装配 / 机构驱动**（关节约束 + 求解） | `fc_assembly`：create → add_part → ground → add_joint（显式 JCS）→ solve / drive / release；支持 Fixed / Revolute / Slider 等 9 种关节（Parallel 为 experimental，见 LIMITATIONS） |
 | **直接跑 Python**（专用工具覆盖不到的） | `fc_rt_do`（同步）· `fc_rt_do_async`（重活走后台，界面不卡） |
 | **改单个对象** | `fc_obj_create` / `fc_obj_edit` / `fc_obj_delete`（带事务回滚 + 有效性校验） |
 | **检查模型能不能用** | `fc_audit`（BRep 体检：solid-ok / shell / invalid）· `fc_audit_mesh`（网格体检：水密 / 自交 / 非 manifold → PASS/FAIL）· `fc_mesh_repair`（修） |
-| **出制造文件** | `fc_export`（STEP/STL/GLB/3MF，STL 精度可调） |
+| **出制造文件** | `fc_export`（STEP/STL/GLB/3MF/IGES/BREP，STL 精度可调） |
 | **仿真**（受力会断吗） | `fc_fem_run`（CalculiX 静态结构，FreeCAD 自带求解器） |
 | **在模型上留便签**（干涉标记 / 待修项） | `fc_comment_*`：3D 标记 + 生命周期（待处理→已提方案→已解决），**最终确认解决留给你点** |
 | **改崩了能回退** | `fc_snapshot`（存档）· `fc_restore`（读档） |
@@ -141,8 +141,8 @@ fc_scene_info      # 看现在开着什么文档
 
 | 层 | 文件 | 验证什么 | 要开 FreeCAD？ |
 |---|---|---|---|
-| 纯函数 | `tests/unit.mjs` | **158 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）+ **fc_enclosure**（预设 / z 带 / 判据 / v2.6.0 接口独立开窗 / 外圆角 / 接缝倒角 / 双卡扣 / 指槽）+ v2.6.1 质量门 / 轴量测 / 事务 / 探测纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 | 否，秒级 |
-| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **25 + 16 条断言**：34 个工具注册契约 / 参数校验 / 超时预算；README / SKILL / locale / package / 矩阵与工具面一致；VERSION / market-entry.json 当前状态 | 否，秒级 |
+| 纯函数 | `tests/unit.mjs` | **161 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）+ **fc_enclosure**（预设 / z 带 / 判据 / v2.6.0 接口独立开窗 / 外圆角 / 接缝倒角 / 双卡扣 / 指槽）+ v2.6.1 质量门 / 轴量测 / 事务 / 探测纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 + v2.8.0 PolarPattern / IGES·BREP 导出分支 | 否，秒级 |
+| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **28 + 16 条断言**：34 个工具注册契约 / 参数校验 / 超时预算；README / SKILL / locale / package / 矩阵与工具面一致；VERSION / market-entry.json 当前状态 | 否，秒级 |
 | 端到端 | `tests/e2e.mjs` | **全流程**真连 FreeCAD 跑：建模 / 体检 / 四格式导出（含回读校验）/ 测量 / 异步 / 对象 CRUD / FEM / 快照恢复 / 注释 / 网格 / 草图 / 参数表 / 特征树 / pattern+chamfer / **法兰盘整包验收（走工具层）** / **装配 e2e（`tests/e2e-assembly.mjs`：create → ground → add_joint → drive → release → explode → resume）** | 是，2–4 分钟 |
 | 行为矩阵 | `tests/BEHAVIOR_MATRIX.md` | 一张表追溯「每个工具 → 底层方法 → 哪些测试覆盖」，**不允许有没覆盖的工具** | — |
 
@@ -163,7 +163,7 @@ fc_scene_info      # 看现在开着什么文档
   卡死 FreeCAD。所有写操作必须经 `commit(fn)` 排队到主线程——这条契约写进了代码和文档。
 - **事务回滚**：`fc_partdesign` 的每个特征、`fc_obj_*` 的每次改动都包在事务里，
   失败自动 `abortTransaction`，不留半成品垃圾。
-- **导出回读校验**：`fc_export` 写完后重开文件（STEP 走 `Part.read`，STL/3MF 走 `Mesh.Mesh`，GLB 用临时文档 `Import.insert`），
+- **导出回读校验**：`fc_export` 写完后重开文件（STEP / IGES / BREP 走 `Part.read`，STL/3MF 走 `Mesh.Mesh`，GLB 用临时文档 `Import.insert`），
   报 `exists / bytes / valid / solids / faces / volume / bbox`，并与导出前源对象的体积 / 包围盒比对；
   失败返回 `ok=false` + `EXPORT_VERIFY_FAILED`。`verify=false` 可跳过，但交付默认必须过。
 - **能力矩阵**：`fc_health` 不只报 RPC 通不通，还按 `ok / degraded / unavailable / unknown` 报
@@ -204,7 +204,7 @@ fc_scene_info      # 看现在开着什么文档
 | `fc_rt_do` | GUI 线程执行 Python（print 回传；可选 timeout / rollback） |
 | `fc_rt_do_async` | 后台线程执行重活（立即返回 job_id；写文档走 `commit(fn)`） |
 | `fc_obj_create` / `fc_obj_edit` / `fc_obj_delete` | 结构化建 / 改 / 删对象（事务回滚 + 有效性校验 + 受限模式策略） |
-| `fc_export` | glb / step / stl / 3mf 导出（STL 精度可调），回执含 path + bytes + md5；**默认重开文件回读校验**（exists / valid / solids / volume / bbox 与源比对；失败 `EXPORT_VERIFY_FAILED`） |
+| `fc_export` | glb / step / stl / 3mf / iges / brep 导出（STL 精度可调），回执含 path + bytes + md5；**默认重开文件回读校验**（exists / valid / solids / volume / bbox 与源比对；step / brep 严格体积，iges 曲面制豁免实体体积；失败 `EXPORT_VERIFY_FAILED`） |
 | `fc_snapshot` / `fc_restore` | 文档备份点 / 回滚（saveCopy + open） |
 | `fc_fem_run` | CalculiX FEM 求解（vonMises / 位移摘要） |
 | `fc_part_insert` | 从零件库插入零件 |
@@ -213,8 +213,8 @@ fc_scene_info      # 看现在开着什么文档
 | `fc_mesh_repair` | 网格修复（补洞 / 去重 / 法线 → 新 Mesh::Feature） |
 | `fc_sketch` | Sketcher 约束草图：create / add（几何 + 约束）/ set_datum / delete_constraint / status → solve 码 + DoF + 全约束校验 + 面积；`dry_run=true` 预检后回滚 |
 | `fc_spreadsheet` | 参数表：create / set（cells + alias + 公式）/ status / bind（对象属性 ← 表达式）/ unbind；`dry_run=true` 预检后回滚 |
-| `fc_partdesign` | 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ status；失败事务回滚；`dry_run=true` 预检后回滚 |
-| `fc_assembly` | 原生装配 Assembly：create / add_part（移入或 App::Link）/ ground / add_joint（Fixed·Revolute·Cylindrical·Slider·Ball·Distance·Parallel·Perpendicular·Angle，显式 JCS：point + Z 轴 + 可选 x_axis）/ solve / status / drive（Revolute 角度 deg · Slider 距离 mm）/ release / suppress / delete / explode / resume → solve 返回码 + components + joints；重开后自动 heal 损坏的关节 ViewObject.Proxy；`dry_run=true` 预检后回滚 |
+| `fc_partdesign` | 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ status；pattern 支持 `pattern_kind=linear`（间距阵列）与 `pattern_kind=polar`（PolarPattern 圆周阵列：angle 总角度默认 360 + occurrences）；失败事务回滚；`dry_run=true` 预检后回滚 |
+| `fc_assembly` | 原生装配 Assembly：create / add_part（移入或 App::Link）/ ground / add_joint（Fixed·Revolute·Cylindrical·Slider·Ball·Distance·Parallel·Perpendicular·Angle，显式 JCS：point + Z 轴 + 可选 x_axis）/ solve / status / drive（Revolute 角度 deg · Slider 距离 mm）/ release / suppress / delete / explode / resume → solve 返回码 + components + joints；重开后自动 heal 损坏的关节 ViewObject.Proxy；Parallel 为 experimental（初始位形敏感）、Perpendicular 不能处理两 JCS 平行的初始位形（见 LIMITATIONS）；`dry_run=true` 预检后回滚 |
 | `fc_enclosure` | 外壳生成 · 契约 op：板子尺寸 → 自动出盒 + 卡扣，一次调用自带五关验收判据（fit 板装得进 / holes 实测孔距 / snap 抬盖测试锁得住 / audit 实体 / mesh 水密）；给 board 预设名（rpi4b / rpi5 / zero2w，预设带 cav_z）或 board_w/h + mount_pitch_x/y + ports（含 usb_stack 叠层 / mini_hdmi / micro_usb）；closure: snap（悬臂卡扣，45° lead-in 斜坡 + undercut 卡肩）/ press（压合定位唇）；内建 z 带避让（接口开孔带与卡扣窗口带自动错开）；v2.6.0 造型：接口按真实高度独立开窗（圆角 + 外口倒角）、外竖边圆角 + 接缝/底边/顶边倒角、默认双卡扣（auto 选端口最少的对边）+ 无卡扣边指槽；v2.7.0 host 参数校验（数值有限为正 / ports 形状·边界·重叠 / snap 带冲突 → INVALID_ARGS）+ timeout 可选（默认 300s / 上限 1800s）；`dry_run=true` 预检后回滚 |
 
 ---
@@ -241,7 +241,7 @@ fc_scene_info      # 看现在开着什么文档
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | 宿主集成契约（出口消毒门 / daemon 看护 / 注册隔离） |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | 给 AI 看的安装指引 |
 | [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) | **已知限制与「它不是什么」**——报 bug / 评估场景前先读 |
-| [`CHANGELOG.md`](CHANGELOG.md) | 逐版变更（v0.1.0 → v2.7.0） |
+| [`CHANGELOG.md`](CHANGELOG.md) | 逐版变更（v0.1.0 → v2.8.0） |
 | `skills/freecad-modeling/SKILL.md` | 建模 / FEM / 交付 SOP（AI 的操作手册） |
 | `tests/BEHAVIOR_MATRIX.md` | 测试覆盖追溯 |
 

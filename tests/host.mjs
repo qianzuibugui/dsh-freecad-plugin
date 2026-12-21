@@ -74,9 +74,9 @@ t('host: 已移除的 TechDraw/DXF 工具不在工具面', () => {
         assert.equal(names.includes(name), false, name + ' 仍被注册');
     assert.equal('techdraw' in T, false);
 });
-t('host: VERSION 与 package.json 一致且为 2.7.0', () => {
+t('host: VERSION 与 package.json 一致且为 2.8.0', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
-    assert.equal(VERSION, '2.7.0');
+    assert.equal(VERSION, '2.8.0');
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {
@@ -98,7 +98,7 @@ ta('host: fc_rt_do 空 code 被拦截（不发起 RPC）', async () => {
 });
 ta('host: fc_export 拒绝不支持的 format', async () => {
     const r = await byName('fc_export').spec.execute({ format: 'dxf' });
-    assert.ok(String(r.text).includes('只支持 glb / step / stl / 3mf'));
+    assert.ok(String(r.text).includes('只支持 glb / step / stl / 3mf / iges / brep'));
 });
 ta('host: fc_sketch 拒绝未知 action', async () => {
     const r = await byName('fc_sketch').spec.execute({ action: 'frobnicate' });
@@ -305,6 +305,72 @@ ta('host: v2.7.0 timeout 透传 + still_running 保留 task_id（注入 rpc，�
     assert.equal(def.code, 'TIMEOUT_STILL_RUNNING');
     assert.equal(calls[0].args[1], 300, 'default timeout=' + String(calls[0].args[1]));
     assert.equal(calls[0].timeoutMs, 315000, 'default rpcMs=' + String(calls[0].timeoutMs));
+});
+t('host: v2.8.0 fc_partdesign pattern_kind 契约（linear / polar + PolarPattern 描述）', () => {
+    const spec = byName('fc_partdesign').spec;
+    assert.equal(spec.parameters.pattern_kind.type, 'string');
+    for (const kw of ['pattern_kind', 'polar', 'PolarPattern', 'Z_Axis', '(0, 360]'])
+        assert.ok(spec.description.includes(kw), 'description 缺 ' + kw);
+    assert.ok(String(spec.parameters.angle.description).includes('(0, 360]'), 'angle 描述');
+    assert.ok(String(spec.parameters.spacing.description).includes('polar'), 'spacing 描述');
+});
+ta('host: v2.8.0 fc_partdesign polar 校验（注入 rpc，不依赖 FreeCAD）', async () => {
+    const calls = [];
+    const fakeRpc = async (method, args, timeoutMs) => {
+        calls.push({ method, args, timeoutMs });
+        return { ok: true, result: { success: true, output: '' } };
+    };
+    const fakeSpecs = createToolSpecs(fakeCtx, { rpcImpl: fakeRpc });
+    const pd = fakeSpecs.find((s) => s.spec.name === 'fc_partdesign').spec;
+    // 非法 pattern_kind → 拦截，不发 rpc
+    calls.length = 0;
+    const a = await pd.execute({ action: 'add_feature', feature: 'pattern', pattern_kind: 'spiral', originals: ['P'] }, {});
+    assert.ok(String(a.text).includes('只支持 linear / polar'), String(a.text));
+    assert.equal(calls.length, 0);
+    // linear 缺 spacing → 拦截
+    calls.length = 0;
+    const b = await pd.execute({ action: 'add_feature', feature: 'pattern', originals: ['P'] }, {});
+    assert.ok(String(b.text).includes('linear pattern 需要 spacing'), String(b.text));
+    assert.equal(calls.length, 0);
+    // polar angle 越界（400 / 0）→ 拦截
+    calls.length = 0;
+    const c = await pd.execute({ action: 'add_feature', feature: 'pattern', pattern_kind: 'polar', originals: ['P'], angle: 400 }, {});
+    assert.ok(String(c.text).includes('(0, 360]'), String(c.text));
+    const d = await pd.execute({ action: 'add_feature', feature: 'pattern', pattern_kind: 'polar', originals: ['P'], angle: 0 }, {});
+    assert.ok(String(d.text).includes('(0, 360]'), String(d.text));
+    assert.equal(calls.length, 0);
+    // polar 合法（不需要 spacing）→ 发 rpc，脚本含 PolarPattern 分支
+    calls.length = 0;
+    await pd.execute({ action: 'add_feature', feature: 'pattern', pattern_kind: 'polar', originals: ['Pocket'], angle: 360, occurrences: 4 }, {});
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'execute_code');
+    const script = String(calls[0].args[0]);
+    assert.ok(script.includes('pattern_kind = "polar"'), 'script pattern_kind');
+    assert.ok(script.includes('PartDesign::PolarPattern'), 'script PolarPattern');
+    assert.ok(script.includes('f.Angle = ang'), 'script Angle');
+});
+ta('host: v2.8.0 fc_export 接受 iges / brep（注入 rpc，不依赖 FreeCAD）', async () => {
+    const calls = [];
+    const fakeRpc = async (method, args, timeoutMs) => {
+        calls.push({ method, args, timeoutMs });
+        return { ok: true, result: { success: true, output: '' } };
+    };
+    const fakeSpecs = createToolSpecs(fakeCtx, { rpcImpl: fakeRpc });
+    const ex = fakeSpecs.find((s) => s.spec.name === 'fc_export').spec;
+    for (const [fmt, ext] of [['iges', '.iges'], ['brep', '.brep']]) {
+        calls.length = 0;
+        const r = await ex.execute({ format: fmt, path: '/tmp/probe' + ext }, {});
+        assert.equal(calls.length, 1, fmt + ' calls');
+        const script = String(calls[0].args[0]);
+        assert.ok(script.includes('fmt in ("step", "iges", "brep")'), fmt + ' script 分支');
+        assert.ok(script.includes('Part.export(objs, out)'), fmt + ' Part.export');
+        assert.ok(r.text !== undefined, fmt + ' 回执');
+    }
+    // path 后缀不一致仍拦截：format=iges 却给 .brep
+    calls.length = 0;
+    const bad = await ex.execute({ format: 'iges', path: '/tmp/probe.brep' }, {});
+    assert.ok(String(bad.text).includes('后缀与 format'), String(bad.text));
+    assert.equal(calls.length, 0);
 });
 
 for (const [name, fn] of asyncQueue) {

@@ -35,13 +35,12 @@
 
 ## 导出
 
-- `fc_export` 只支持 **glb / step / stl / 3mf** 四种；2D 工程图 / DXF 不在当前工具面内。
-  **IGES / BREP 不直接支持**——需要时用 `fc_rt_do` + `Part.export` 绕行。
-- STL 是网格化导出（默认线性偏差 0.1 mm / 角度 0.5 rad，可调）；glb 面向展示。
-- 导出回执含 path / bytes / md5，并**默认重开文件回读校验**：STEP 走 `Part.read`，STL / 3MF 走 `Mesh.Mesh`，
+- `fc_export` 支持 **glb / step / stl / 3mf / iges / brep** 六种（v2.8.0 加 iges / brep）；2D 工程图 / DXF 不在当前工具面内。
+- STL 是网格化导出（默认线性偏差 0.1 mm / 角度 0.5 rad，可调）；glb 面向展示；iges 是曲面交换（BRep 实体转曲面制）。
+- 导出回执含 path / bytes / md5，并**默认重开文件回读校验**：STEP / IGES / BREP 走 `Part.read`，STL / 3MF 走 `Mesh.Mesh`，
   GLB 用临时文档 `Import.insert`；报 exists / bytes / valid / solids / faces / volume / bbox，并与源对象比对。
-  校验失败返回 `EXPORT_VERIFY_FAILED`（文件已写出但不要直接交付）。GLB 是展示网格，不校验实体体积。
-  `verify=false` 可跳过回读，但默认交付流程要求校验通过。
+  校验失败返回 `EXPORT_VERIFY_FAILED`（文件已写出但不要直接交付）。GLB 是展示网格、**IGES 是曲面制（solids=0）**，
+  两者不校验实体体积；BREP 保留实体，严格体积校验（同 STEP）。`verify=false` 可跳过回读，但默认交付流程要求校验通过。
 
 ## FEM 仿真
 
@@ -65,6 +64,10 @@
 
 - 只封装 9 种关节：Fixed / Revolute / Cylindrical / Slider / Ball / Distance / Parallel / Perpendicular / Angle；
   Gears / Belt / RackPinion / Screw 耦合关节未封装（用 `fc_rt_do` 兜底）。
+- **Parallel 是 experimental**（FreeCAD 26.3 Ondsel 求解器实测）：强制力依赖初始位形——两 JCS 恰垂直且共轴时
+  `solve` 返回 0 但**不挪零件**；一般初始位形（如 45°）正确收敛。需要平行约束时用一般初始位形，或改用 Fixed / Revolute。
+- **Perpendicular 不能处理两 JCS 平行的初始位形**（FreeCAD `JointObject.preventParallel` 记载的求解器限制）；
+  非平行初始位形正确强制垂直。
 - 不做 Simulation 时间轴 / 动力学 / BOM。
 - 关节 JCS 必须显式给（零件局部 point + Z 轴 + 可选 x_axis），不依赖 UI 面拾取；`ref1/ref2` 默认 Face1 只作锚点。
 - 必须先 `ground` 一个零件，否则 `solve` 返回 0 但机构不动。

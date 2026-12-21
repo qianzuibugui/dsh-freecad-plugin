@@ -391,6 +391,37 @@ t('partdesign: 回执字段（valid / solids / volume / area / bbox / tip / grou
     for (const k of ['"valid"', '"solids"', '"volume"', '"area"', '"bbox"', '"tip"', '"group"', 'sh.isValid()', 'sh.Volume', 'body.Tip'])
         assert.ok(s.includes(k), k);
 });
+t('partdesign: pattern_kind 默认 linear（v2.8.0）', () => {
+    const s = partDesignScript({});
+    assert.ok(s.includes('pattern_kind = "linear"'));
+});
+t('partdesign: pattern_kind=polar 透传 + PolarPattern / Axis / Angle / Extent（v2.8.0）', () => {
+    const s = partDesignScript({ action: 'add_feature', feature: 'pattern', patternKind: 'polar', originals: ['Pocket'], angle: 360, occurrences: 4 });
+    assert.ok(s.includes('pattern_kind = "polar"'));
+    assert.ok(s.includes('PartDesign::PolarPattern'));
+    assert.ok(s.includes('f.Axis = (axis_obj, [""])'));
+    assert.ok(s.includes('f.Mode = "Extent"'));
+    assert.ok(s.includes('f.Angle = ang'));
+    assert.ok(s.includes('f.Occurrences = occ'));
+    // polar 分支的默认轴是 Z_Axis（linear 分支才是 X_Axis）
+    assert.ok(s.includes('o.Role == "Z_Axis"'));
+    // angle 范围校验在 Python 端（host 层也拦一份）
+    assert.ok(s.includes('0.0 < ang <= 360.0'));
+});
+t('export: iges / brep 走 Part.export + Part.read 回读（v2.8.0）', () => {
+    for (const fmt of ['iges', 'brep']) {
+        const s = exportScript({ fmt });
+        assert.ok(s.includes('fmt in ("step", "iges", "brep")'), fmt + ': 导出/回读分支');
+        assert.ok(s.includes('Part.export(objs, out)'), fmt + ': Part.export');
+        assert.ok(s.includes('Part.read(out)'), fmt + ': Part.read 回读');
+    }
+    // IGES 曲面制：structure_ok 豁免 solids（同 glb）；BREP 严格体积（同 step）
+    const ig = exportScript({ fmt: 'iges' });
+    assert.ok(ig.includes('fmt in ("glb", "iges")'));
+    assert.ok(ig.includes('fmt not in ("glb", "iges")'));
+    const br = exportScript({ fmt: 'brep' });
+    assert.ok(br.includes('fmt in ("step", "brep")'));
+});
 
 // ── 生成脚本语法门：全部 *Script() 产物交给 python -m py_compile ──
 t('py_compile: 全部生成脚本语法通过', () => {
@@ -403,6 +434,8 @@ t('py_compile: 全部生成脚本语法通过', () => {
             exportStl: exportScript({ fmt: 'stl', linearDeflection: 0.05, angularDeflection: 0.3 }),
             exportGlb: exportScript({ fmt: 'glb' }),
             export3mf: exportScript({ fmt: '3mf' }),
+            exportIges: exportScript({ fmt: 'iges' }),
+            exportBrep: exportScript({ fmt: 'brep' }),
             snapshot: snapshotScript({ docName: 'Doc', label: 'x' }),
             restore: restoreScript({ snapPath: '/tmp/x.FCStd', docName: 'Doc' }),
             femProbe: femProbeScript(),
@@ -419,6 +452,7 @@ t('py_compile: 全部生成脚本语法通过', () => {
                 cells: [{ cell: 'A1', value: '20', alias: 'width' }],
             }),
             partDesign: partDesignScript({ action: 'add_feature', feature: 'pad', profile: 'Sk', length: 10 }),
+            partDesignPolar: partDesignScript({ action: 'add_feature', feature: 'pattern', patternKind: 'polar', originals: ['Pocket'], angle: 360, occurrences: 4 }),
             measure: measureScript({ action: 'distance', a: 'Box.Face1', b: 'Box.Face2' }),
             assembly: assemblyScript({
                 action: 'add_joint', jointName: 'J1', jointType: 'Revolute', part1: 'Base', part2: 'Crank',

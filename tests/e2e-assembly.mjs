@@ -6,6 +6,10 @@
  *      drive 90 → drive 0 → release → suppress → explode → resume → dry_run → delete → status
  *   B) 曲柄滑块（crank-slider）用 fc_assembly 从零装配：4 零件 + 4 关节（3 Revolute + 1 Slider，显式 JCS）→
  *      solve 0 → drive J1 60 → Crank yaw 60° / Rod yaw −21.152° / 滑块销 x 186.9151（解析式）→ drive 30 回位 → release
+ *   C) 非 Z 轴 Revolute drive（v2.6.1）：绕 X / Y / 斜轴 60° 按关节 JCS 局部 Z 量转角
+ *   D) 其余 7 种关节 smoke（v2.8.0）：Fixed / Cylindrical / Ball / Distance / Angle / Perpendicular / Parallel
+ *      —— FreeCAD 26.3 探针结论：前五种 + Perpendicular（非平行初始位形）稳定强制几何不变量；
+ *      Parallel 为 experimental（两 JCS 恰垂直且共轴的初始位形不收敛），e2e 用一般 45° 初始位形。
  *
  * 跑法：node tests/e2e-assembly.mjs   （需要 FreeCAD 已启动 + addon RPC 9875）
  * 任何断言失败 exit 1。
@@ -352,6 +356,126 @@ for (const { tag, axis } of AXES) {
         Math.abs(Number(compAxis.pos[0]) - exp[0]) < 1e-2 && Math.abs(Number(compAxis.pos[1]) - exp[1]) < 1e-2 &&
         Math.abs(Number(compAxis.pos[2]) - exp[2]) < 1e-2,
         'got=' + JSON.stringify(compAxis.pos) + ' expect=' + JSON.stringify(exp));
+}
+
+// ─────────────────────────── D) 其余 7 种关节 smoke（v2.8.0）───────────────────────────
+// 每种关节：独立文档 + Box1（原点，grounded）+ Box2（(40,0,0)）+ 显式 JCS（point [0,0,10]，axis2 按类型）→
+// solve 0 + 几何不变量（JCS 全局帧 g = part_global ⊕ plc，从回执 components 的 pos / quaternion 计算）。
+const qmul = (a, b) => [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+];
+const qconj = (q) => [-q[0], -q[1], -q[2], q[3]];
+// R((0,0,1) → a2) 的四元数（与 Python 端 App.Rotation(z, axis2) 同语义：最短弧旋转）
+const rotZtoQuat = (a2) => {
+    const n = Math.hypot(a2[0], a2[1], a2[2]);
+    const b = [a2[0] / n, a2[1] / n, a2[2] / n];
+    const dt = b[2]; // z·b
+    if (dt > 0.9999999) return [0, 0, 0, 1];
+    if (dt < -0.9999999) return [0, 1, 0, 0]; // 180°：轴 z×x = (0,1,0)
+    const axis = [-b[1], b[0], 0]; // z×b
+    const al = Math.hypot(axis[0], axis[1], axis[2]);
+    const u = [axis[0] / al, axis[1] / al, axis[2] / al];
+    const ang = Math.acos(Math.max(-1, Math.min(1, dt)));
+    const s = Math.sin(ang / 2);
+    return [u[0] * s, u[1] * s, u[2] * s, Math.cos(ang / 2)];
+};
+const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const vdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const vnorm = (a) => Math.hypot(a[0], a[1], a[2]);
+const JSMOKE = [
+    { type: 'Fixed', a2: [0, 0, 1], value: null, inv: 'coincident' },
+    { type: 'Cylindrical', a2: [1, 0, 0], value: null, inv: 'collinear' },
+    { type: 'Ball', a2: [0, 0, 1], value: null, inv: 'origin_coincident' },
+    { type: 'Distance', a2: [0, 0, 1], value: 30, inv: 'plane_distance' },
+    { type: 'Angle', a2: [1, 0, 0], value: 45, inv: 'axis_angle' },
+    { type: 'Perpendicular', a2: [1, 0, 1], value: null, inv: 'perp' },
+    { type: 'Parallel', a2: [1, 0, 1], value: null, inv: 'parallel' },
+];
+const PLC_BASE = [0, 0, 10];
+for (const js of JSMOKE) {
+    const tag = js.type.toLowerCase();
+    const docName = 'fc_assembly_e2e_jsmoke_' + tag;
+    const cr = await rpcCall('create_document', [docName], { timeoutMs: 20000 });
+    const doc = String(resOf(cr).document_name);
+    if (!doc) {
+        console.log('E2E_ASSEMBLY_FAIL: create_document jsmoke ' + tag + ' 失败 ' + JSON.stringify(cr).slice(0, 200));
+        process.exit(1);
+    }
+    const buildJs = [
+        'import FreeCAD as App',
+        'doc = App.getDocument(' + JSON.stringify(doc) + ')',
+        'b1 = doc.addObject("Part::Box", "Box1"); b1.Length = 20; b1.Width = 20; b1.Height = 20',
+        'b2 = doc.addObject("Part::Box", "Box2"); b2.Length = 20; b2.Width = 20; b2.Height = 20; b2.Placement.Base = App.Vector(40, 0, 0)',
+        'doc.recompute()',
+        'print("BOXES_READY")',
+    ].join('\n');
+    const buildJsR = await rpcCall('execute_code', [buildJs, null, false], { timeoutMs: 60000 });
+    expect('D.build.' + tag, buildJsR.ok, JSON.stringify(buildJsR).slice(0, 200));
+    r = await call({ action: 'create', doc_name: doc, assembly: 'Asm' });
+    expect('D.create.' + tag, r.ok === true && resOf(r).created === true);
+    for (const p of ['Box1', 'Box2']) {
+        r = await call({ action: 'add_part', doc_name: doc, source: p });
+        expect('D.add_part.' + tag + '.' + p, r.ok === true, String(r.text).slice(0, 200));
+    }
+    r = await call({ action: 'ground', doc_name: doc, part1: 'Box1' });
+    expect('D.ground.' + tag, r.ok === true && resOf(r).solve === 0, String(r.text).slice(0, 200));
+    const jArgs = {
+        action: 'add_joint', doc_name: doc, joint: 'J1', type: js.type,
+        part1: 'Box1', part2: 'Box2', point1: PLC_BASE, point2: PLC_BASE, axis2: js.a2,
+    };
+    if (js.value !== null)
+        jArgs.value = js.value;
+    r = await call(jArgs);
+    expect('D.add_joint.' + tag, r.ok === true && resOf(r).solve === 0, String(r.text).slice(0, 300));
+    // 几何不变量：JCS 全局帧 g = part_global ⊕ plc（plc1 = identity 旋转 @ [0,0,10]；plc2 = R(z→a2) @ [0,0,10]）
+    const resD = resOf(r);
+    const c1 = (resD.components || []).find((c) => c.name === 'Box1') || {};
+    const c2 = (resD.components || []).find((c) => c.name === 'Box2') || {};
+    const q1 = c1.quaternion || [0, 0, 0, 1];
+    const q2 = c2.quaternion || [0, 0, 0, 1];
+    const plcQ1 = [0, 0, 0, 1];
+    const plcQ2 = rotZtoQuat(js.a2);
+    const rp1 = qrot(q1, PLC_BASE);
+    const rp2 = qrot(q2, PLC_BASE);
+    const gp1 = [Number(c1.pos[0]) + rp1[0], Number(c1.pos[1]) + rp1[1], Number(c1.pos[2]) + rp1[2]];
+    const gp2 = [Number(c2.pos[0]) + rp2[0], Number(c2.pos[1]) + rp2[1], Number(c2.pos[2]) + rp2[2]];
+    const gr1 = qmul(q1, plcQ1);
+    const gr2 = qmul(q2, plcQ2);
+    const z1 = qrot(gr1, [0, 0, 1]);
+    const z2 = qrot(gr2, [0, 0, 1]);
+    const d = [gp2[0] - gp1[0], gp2[1] - gp1[1], gp2[2] - gp1[2]];
+    const det = (k, v) => expect('D.inv.' + tag + '.' + k, Math.abs(v) < 1e-3, k + '=' + String(v));
+    if (js.inv === 'coincident') {
+        det('pos_gap', vnorm(d));
+        const qrel = qmul(qconj(gr1), gr2);
+        const angRad = 2 * Math.atan2(Math.hypot(qrel[0], qrel[1], qrel[2]), Math.abs(qrel[3]));
+        det('rot_gap_rad', angRad);
+    }
+    else if (js.inv === 'collinear') {
+        det('axes_parallel', vnorm(vcross(z1, z2)));
+        det('origin_on_axis', vnorm(vcross(d, z1)));
+    }
+    else if (js.inv === 'origin_coincident') {
+        det('pos_gap', vnorm(d));
+    }
+    else if (js.inv === 'plane_distance') {
+        det('axes_parallel', vnorm(vcross(z1, z2)));
+        det('plane_gap', Math.abs(vdot(d, z1) - js.value));
+    }
+    else if (js.inv === 'axis_angle') {
+        const cc = Math.max(-1, Math.min(1, vdot(z1, z2)));
+        const angDeg = (Math.acos(cc) * 180) / Math.PI;
+        expect('D.inv.' + tag + '.axis_angle', Math.abs(angDeg - js.value) < 0.05, 'angle=' + String(angDeg) + ' expect=' + String(js.value));
+    }
+    else if (js.inv === 'perp') {
+        det('dot', Math.abs(vdot(z1, z2)));
+    }
+    else if (js.inv === 'parallel') {
+        det('axes_parallel', vnorm(vcross(z1, z2)));
+    }
 }
 
 // 收尾：关掉本测试的两个文档

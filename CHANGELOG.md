@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.0] - 2026-12-21
+
+### Added
+- **`fc_partdesign` PolarPattern（`pattern_kind=polar`）**：圆周阵列走工具层，法兰螺栓孔不再需要 `fc_rt_do` 裸写。
+  - 参数：`originals` + `angle`（总角度 deg，默认 360，范围 (0, 360]）+ `occurrences`（默认 2）+ `direction`（轴对象名，不给 = Body 的 `Z_Axis`）+ `reversed`；`pattern_kind=linear`（默认）行为不变（spacing 间距阵列）。
+  - FreeCAD 26.3 实测语义：`Mode="Extent"`；`Angle=360` 时按 `occurrences` 均布（避免首尾重叠，0°/90°/180°/270°），部分角度按 `Angle/(occurrences-1)` 含两端点（90°/3 → 0°/45°/90°）。
+  - host 层预检：`pattern_kind` 白名单 / linear 缺 spacing / polar angle 越界 → 可读错误，不发起 RPC；Python 端二次校验 angle 范围。
+- **`fc_export` iges / brep**：与 step 同走 `Part.export`，回读 `Part.read`。
+  - IGES 是曲面制（回读 solids=0）→ `structure_ok` 豁免实体体积校验（同 glb）；BREP 保留实体 → 严格体积容差（同 step）。
+  - 自动命名后缀 `.iges` / `.brep`；path 后缀一致性检查接受 `.iges` / `.igs`。
+- **`fc_assembly` 其余 7 种关节 e2e smoke**（`tests/e2e-assembly.mjs` D 段）：Fixed / Cylindrical / Ball / Distance / Angle / Perpendicular / Parallel，每种独立文档 + Box1（grounded）+ Box2 + 显式 JCS → solve 0 + JCS 全局帧几何不变量断言（重合 / 共轴 / 原点对齐 / 平面间距 / 轴夹角 / 垂直 / 平行）。
+
+### Changed
+- **关节求解器边界诚实标注**（FreeCAD 26.3 探针 fc_joint_probe1-4 实测）：
+  - **Parallel 标 experimental**：强制力依赖初始位形——两 JCS 恰垂直且共轴时 solve 返回 0 但不挪零件；一般初始位形（如 45°）正确收敛。e2e 用 45° 初始位形断言 Z 轴平行。
+  - **Perpendicular 限制**：无法处理两 JCS 平行的初始位形（FreeCAD `JointObject.preventParallel` 记载的求解器限制）；非平行初始位形正确强制垂直。
+  - 工具描述 / DETAIL / LIMITATIONS / BEHAVIOR_MATRIX 同步标注。
+- e2e 法兰段（段 12 ①-7）圆周阵列从 `fc_rt_do` 裸写切到 `fc_partdesign` 工具层（`pattern_kind=polar`），保留解析体积断言 π·(40²−10²−4·3²)·10。
+- e2e 导出循环从四格式扩到六格式（+ iges / brep，含回读校验断言）。
+- 版本 / 文件头注释 / README ×2 / SKILL / DETAIL / ROADMAP / PLAN / BEHAVIOR_MATRIX / market-entry.json / package description 同步到 **v2.8.0**；工具数仍 34。
+
+### Tests
+- unit 158 → **161**：pattern_kind 默认 linear / polar 透传（PolarPattern + Axis + Angle + Extent + Z_Axis 默认轴 + angle 校验）；exportScript iges / brep 分支（Part.export + Part.read + structure_ok 豁免 + 严格体积）；py_compile 门加 exportIges / exportBrep / partDesignPolar。
+- host 25 → **28**：fc_partdesign pattern_kind 契约（参数 + 描述）；polar 校验（非法 kind / linear 缺 spacing / angle 400·0 → 拦截；合法 polar → 发 rpc 且脚本含 PolarPattern）；fc_export 接受 iges / brep（注入 rpc）+ path 后缀不一致拦截。
+- docs 16（VERSION 2.8.0 / 计数与实测一致）。
+- `tests/e2e.mjs`：9m-3 PolarPattern（圆盘 Ø80×10 + 孔 Ø8 → 360°/4 孔体积 48254.863 解析式 + Angle/Occurrences/Mode 回读）；导出六格式；法兰①-7 走工具层 polar。
+- `tests/e2e-assembly.mjs`：D 段 7 种关节 smoke（几何不变量）。
+
 ## [2.7.0] - 2026-12-21
 
 ### Added

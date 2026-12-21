@@ -29,6 +29,8 @@
 > **v2.6.1 更新（2026-12-21）**：质量门 / 诊断 / 事务纠偏——`fc_enclosure` 五关判据改用真实几何（fit 板实体 common + 包络 + 四边实测间隙 + z 净空；holes n==4 且中心位置对；snap 逐边咬合；mesh 纳入 self_int / invalid_points / corrupted_facets；audit 体积 > 0）；`fc_assembly drive` 按关节 JCS 局部 Z（四元数）量转角（components 加 quaternion / axis_angle，yaw 保留）；写操作统一事务回滚（fc_enclosure / fc_assembly / fc_partdesign create_body，失败 abort + rolled_back + 实际对象名）；`fc_health` restricted 下所有写工具 degraded、RPC down 时 fc_launch 不再 unavailable、detectAddonDir 版本化目录优先；单测 141 / host 21 / docs 16；工具数仍 34。
 >
 > **v2.7.0 更新（2026-12-21）**：参数可靠性——新增 `lib/enclosure-args.js` 做 `fc_enclosure` host 层校验（有限正数 / ports 形状·边界·重叠 / snap_sides 合法 / snap 带冲突 → `INVALID_ARGS`，不进入 FreeCAD）；`fc_enclosure` / `fc_sketch` / `fc_spreadsheet` / `fc_partdesign` 可选 `timeout`（默认 300s / 上限 1800s，RPC 预算 +15s，`T.model=HOST_MAX`），`still_running` 回执保留 `task_id`（`TIMEOUT_STILL_RUNNING`）并指引 `fc_task_status`；RPC 子进程 stdout/stderr 改用 `StringDecoder` 增量解码（`createUtf8Stream`）修复多字节 UTF-8 跨 chunk 截断；单测 158 / host 25 / docs 16；工具数仍 34。
+>
+> **v2.8.0 更新（2026-12-21）**：常用建模能力补齐——`fc_partdesign` 新增 `pattern_kind=polar`（PolarPattern 圆周阵列：`angle` 总角度默认 360 + `occurrences`，默认轴 Body Z_Axis；FreeCAD 26.3 实测 Angle=360 按 occurrences 均布、部分角度 Angle/(occ−1) 含两端点），法兰螺栓孔不再需要 `fc_rt_do` 裸写（e2e 法兰段已切到工具层并保留解析体积断言）；`fc_export` 新增 iges / brep（`Part.export` + 回读 `Part.read`——IGES 曲面制豁免实体体积同 glb、BREP 严格体积同 step）；`fc_assembly` 其余 7 种关节全部 e2e smoke + 几何不变量断言（Parallel 标 experimental：强制力依赖初始位形；Perpendicular 两 JCS 平行初始位形限制，JointObject.preventParallel）；单测 161 / host 28 / docs 16；工具数仍 34。
 
 ---
 
@@ -224,4 +226,4 @@
 
 ---
 
-*最后更新：2026-12-21 · v2.7.0（参数可靠性）· 历史计划依据 ROADMAP e74e0fd*
+*最后更新：2026-12-21 · v2.8.0（常用建模能力补齐）· 历史计划依据 ROADMAP e74e0fd*

@@ -34,11 +34,12 @@ fc_partdesign: doc=flange, action=status, body=Body
 | `pocket` | `profile` + `type`（Length 默认 / ThroughAll / UpToFace / UpToFirst）+ `length`（type=Length 时） | `reversed` / `midplane` |
 | `fillet` | `radius`（mm） | `base`（`[特征名, [边名…]]`；不给 = UseAllEdges） |
 | `chamfer` | `size`（mm） | `angle`（度）/ `base`（同 fillet） |
-| `pattern` | `originals`（`[特征名…]`）+ `spacing`（相邻副本间距 mm） | `occurrences`（默认 2）/ `direction`（轴对象名，默认 Body X 轴）/ `reversed` |
+| `pattern` | `originals`（`[特征名…]`）+（linear）`spacing`（相邻副本间距 mm）/（polar）`angle`（总角度 deg，默认 360，范围 (0, 360]） | `pattern_kind`（`linear` 默认 / `polar`）/ `occurrences`（默认 2）/ `direction`（轴对象名；linear 默认 Body X 轴，polar 默认 Body Z 轴）/ `reversed` |
 
 - `profile` 必须是 `Sketcher::SketchObject`（用 `fc_sketch` 建，或 `fc_rt_do` 里 `addObject` + `addGeometry` + 约束）。
 - `base` 的边名在**上一个特征**的 Shape 上（`Edge1` / `Edge3` …，0 基还是 1 基看 FreeCAD 的边命名——PartDesign 用 `Edge1` 起）。
-- `direction` 不给 → 用 Body 的 X 轴（`body.Origin.OriginFeatures` 里 Role=`X_Axis`）。
+- `direction` 不给 → linear 用 Body 的 X 轴、polar 用 Body 的 Z 轴（`body.Origin.OriginFeatures` 里 Role=`X_Axis` / `Z_Axis`）。
+- **法兰螺栓孔**（v2.8.0 起走工具层）：`feature=pattern` + `pattern_kind=polar` + `originals=[螺栓孔 pocket]` + `angle=360` + `occurrences=4`——不再需要 `fc_rt_do` 裸写 PolarPattern。
 
 ## 回执 / 状态
 
@@ -54,6 +55,10 @@ fc_partdesign: doc=flange, action=status, body=Body
 - **Fillet / Chamfer**：`base` 不给 = `UseAllEdges=True`（所有边倒角 / 倒角）；给 `base` 只倒指定边。边名在上一特征的 Shape 上。
 - **LinearPattern**：阵列副本落在实体外时是 **no-op**（valid、体积不变）——预期，不是 bug。要切出第二个孔，`spacing` 要让副本落在材料内。
   工具用 `Mode="Spacing"` + `Spacings=[spacing]*(occurrences-1)` 实现「相邻副本间距」；FreeCAD 默认 `Mode="Extent"` 时 `Length` 是总跨度，不是间距。
+- **PolarPattern**（v2.8.0，`pattern_kind=polar`）：`Mode="Extent"` + `Angle`（总角度）+ `Occurrences`。
+  FreeCAD 26.3 实测角度语义：**Angle=360 时按 Occurrences 均布**（避免首尾重叠；360°/4 → 0°/90°/180°/270°），
+  **部分角度按 Angle/(Occurrences-1) 含两端点**（90°/3 → 0°/45°/90°）。轴用 `Axis=(轴对象, [""])`（与 LinearPattern 的 `Direction` 同形式）。
+  孔阵列的副本落在实体外同样是 no-op（valid、体积不变）。
 - **空 Body** 的 `Shape.isNull()` 为 True；**空 Shape 的 BoundBox 是 ±Infinity** → 回执折成 `null`（JSON 不接受 Infinity）。
 - **事务回滚**：前置检查失败（profile 不存在 / 参数缺）在开事务**之前**抛；特征计算失败（State 含 Invalid）在事务内 `abortTransaction()`。
 - **宿主把 `json` 型数组参数（`originals` / `base`）传成 JSON 字符串** → `index.js` 先折成数组再给脚本。

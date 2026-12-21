@@ -140,8 +140,8 @@ expect('audit.box', row !== undefined && row !== null && row.valid === true &&
     Math.abs(Number(row.volume_mm3) - 24000) < 0.01,
     row ? JSON.stringify(row).slice(0, 200) : 'audit 行里没有 Box203040');
 
-// 6) 三格式导出：断言回执可解析 + bytes>0 + 文件真实落盘
-for (const fmt of ['stl', 'glb', 'step', '3mf']) {
+// 6) 多格式导出：断言回执可解析 + bytes>0 + 文件真实落盘 + 回读校验（v2.8.0 加 iges / brep）
+for (const fmt of ['stl', 'glb', 'step', '3mf', 'iges', 'brep']) {
     const py = exportScript({ fmt, docName, objNames: [], outPath: null, baseDir: outDir });
     const r = await rpcCall('execute_code', [py, null, false], { timeoutMs: 120000 });
     const txt = execTextOf(r);
@@ -934,6 +934,55 @@ const pdPatPropsTxt = execTextOf(await rpcCall('execute_code', [pdPatPropsPy, nu
 say('pd_pattern_props', pdPatPropsTxt.slice(0, 140));
 expect('pd.pattern.spacings', /PD_PATTERN_PROPS \[20\.0, 20\.0\]/.test(pdPatPropsTxt), pdPatPropsTxt.slice(0, 200));
 
+// 9m-3) v2.8.0：PolarPattern 圆周阵列 —— 圆盘 Ø80×10 + 孔 Ø8 在 (30,0) → pattern angle=360 / occurrences=4。
+//      FreeCAD 26.3 实测：Angle=360 时按 occurrences 均布（0°/90°/180°/270°）→ 共 4 孔。
+//      体积 = π·40²·10 − 4·π·4²·10 = 48254.863（独立真源：解析几何）。
+const pdPolarBody = 'E2EPdPolar';
+const pdPolarSketchPy = [
+    'import FreeCAD, Part, Sketcher',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'b = d.addObject("PartDesign::Body", ' + JSON.stringify(pdPolarBody) + ')',
+    'sk = d.addObject("Sketcher::SketchObject", "PdPolSk")',
+    'b.addObject(sk)',
+    'sk.addGeometry(Part.Circle(FreeCAD.Vector(0,0,0), FreeCAD.Vector(0,0,1), 40), False)',
+    'sk.addConstraint(Sketcher.Constraint("Radius", 0, 40.0))',
+    'sk2 = d.addObject("Sketcher::SketchObject", "PdPolHole")',
+    'b.addObject(sk2)',
+    'sk2.addGeometry(Part.Circle(FreeCAD.Vector(30,0,0), FreeCAD.Vector(0,0,1), 4), False)',
+    'sk2.addConstraint(Sketcher.Constraint("Radius", 0, 4.0))',
+    'sk2.addConstraint(Sketcher.Constraint("DistanceX", 0, 3, 30.0))',
+    'd.recompute()',
+    'print("PD_POL_SKETCH_READY", sk.solve(), sk2.solve())',
+].join(NL);
+const pdPolarSketchTxt = execTextOf(await rpcCall('execute_code', [pdPolarSketchPy, null, false], { timeoutMs: 60000 }));
+say('pd_polar_sketch', pdPolarSketchTxt.slice(0, 120));
+expect('pd.polar.sketch', /PD_POL_SKETCH_READY 0 0/.test(pdPolarSketchTxt), pdPolarSketchTxt.slice(0, 200));
+
+const pdPolPad = parsePd(await runPd({ action: 'add_feature', docName, bodyName: pdPolarBody, feature: 'pad', featureName: 'PdPolPad', profile: 'PdPolSk', length: 10 }));
+say('pd_polar_pad', pdPolPad ? { valid: pdPolPad.valid, volume: pdPolPad.volume } : 'null');
+expect('pd.polar.pad', pdPolPad !== null && pdPolPad.valid === true && Math.abs(Number(pdPolPad.volume) - Math.PI * 1600 * 10) < 0.01, JSON.stringify(pdPolPad).slice(0, 200));
+
+const pdPolPocket = parsePd(await runPd({ action: 'add_feature', docName, bodyName: pdPolarBody, feature: 'pocket', featureName: 'PdPolCut', profile: 'PdPolHole', type: 'ThroughAll', reversed: true }));
+say('pd_polar_pocket', pdPolPocket ? { valid: pdPolPocket.valid, volume: pdPolPocket.volume } : 'null');
+expect('pd.polar.pocket', pdPolPocket !== null && pdPolPocket.valid === true && Math.abs(Number(pdPolPocket.volume) - (Math.PI * 1600 * 10 - Math.PI * 16 * 10)) < 0.01, JSON.stringify(pdPolPocket).slice(0, 200));
+
+const pdPolPattern = parsePd(await runPd({ action: 'add_feature', docName, bodyName: pdPolarBody, feature: 'pattern', featureName: 'PdPolPolar', patternKind: 'polar', originals: ['PdPolCut'], angle: 360, occurrences: 4 }));
+say('pd_polar', pdPolPattern ? { valid: pdPolPattern.valid, volume: pdPolPattern.volume, feature: pdPolPattern.feature } : 'null');
+const pdPolExpected = Math.PI * 1600 * 10 - 4 * Math.PI * 16 * 10;
+expect('pd.polar.receipt', pdPolPattern !== null && pdPolPattern.valid === true && pdPolPattern.feature_type === 'PartDesign::PolarPattern', JSON.stringify(pdPolPattern).slice(0, 200));
+if (pdPolPattern)
+    expect('pd.polar.volume', Math.abs(Number(pdPolPattern.volume) - pdPolExpected) < 0.01, 'volume=' + String(pdPolPattern.volume) + ' expected=' + String(pdPolExpected) + '（360° 均布语义错？）');
+// 直接读 PolarPattern 的 Angle / Occurrences / Mode，锁住语义
+const pdPolPropsPy = [
+    'import FreeCAD',
+    'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
+    'p = d.getObject("PdPolPolar")',
+    'print("PD_POL_PROPS", float(p.Angle), int(p.Occurrences), str(p.Mode))',
+].join(NL);
+const pdPolPropsTxt = execTextOf(await rpcCall('execute_code', [pdPolPropsPy, null, false], { timeoutMs: 30000 }));
+say('pd_polar_props', pdPolPropsTxt.slice(0, 140));
+expect('pd.polar.props', /PD_POL_PROPS 360\.0 4 Extent/.test(pdPolPropsTxt), pdPolPropsTxt.slice(0, 200));
+
 // chamfer 真实调用：20×10×10 板 → UseAllEdges size=1 → valid、体积变小
 const pdChBody = 'E2EPdChamfer';
 const pdChSketchPy = [
@@ -968,13 +1017,13 @@ if (pdChamfer)
 const pdExtraCleanPy = [
     'import FreeCAD',
     'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
-    'for n in ["E2EPdPattern", "E2EPdChamfer", "PdPatSk", "PdPatHole", "PdPatPad", "PdPatHoleCut", "PdPatLinear", "PdChSk", "PdChPad", "PdChamfer"]:',
+    'for n in ["E2EPdPattern", "E2EPdChamfer", "PdPatSk", "PdPatHole", "PdPatPad", "PdPatHoleCut", "PdPatLinear", "PdChSk", "PdChPad", "PdChamfer", "E2EPdPolar", "PdPolSk", "PdPolHole", "PdPolPad", "PdPolCut", "PdPolPolar"]:',
     '    o = d.getObject(n)',
     '    if o is not None:',
     '        try: d.removeObject(n)',
     '        except Exception: pass',
     'd.recompute()',
-    'left = [o.Name for o in d.Objects if o.Name in ("E2EPdPattern", "E2EPdChamfer", "PdPatSk", "PdPatHole", "PdPatPad", "PdPatHoleCut", "PdPatLinear", "PdChSk", "PdChPad", "PdChamfer")]',
+    'left = [o.Name for o in d.Objects if o.Name in ("E2EPdPattern", "E2EPdChamfer", "PdPatSk", "PdPatHole", "PdPatPad", "PdPatHoleCut", "PdPatLinear", "PdChSk", "PdChPad", "PdChamfer", "E2EPdPolar", "PdPolSk", "PdPolHole", "PdPolPad", "PdPolCut", "PdPolPolar")]',
     'print("PD_EXTRA_CLEANED", left)',
 ].join(NL);
 const pdExtraCleanTxt = execTextOf(await rpcCall('execute_code', [pdExtraCleanPy, null, false], { timeoutMs: 30000 }));
@@ -1148,25 +1197,23 @@ const flBoltPocket = await runTool('fc_partdesign', {
 say('flange_bolt_pocket', flBoltPocket.slice(0, 200));
 expect('flange.bolt_pocket', flBoltPocket.includes('✓ fc_partdesign') && flBoltPocket.includes('valid true'), flBoltPocket.slice(0, 240));
 
-// ①-7 圆周阵列：fc_partdesign 只封装 LinearPattern，PolarPattern 走 fc_rt_do（仍是工具层调用）
-const flPolarPy = [
+// ①-7 圆周阵列：v2.8.0 起 fc_partdesign pattern_kind=polar（PolarPattern）——法兰螺栓孔走工具层
+const flPolarText = await runTool('fc_partdesign', {
+    action: 'add_feature', doc_name: docName, body: flangeName, feature: 'pattern',
+    feature_name: 'FlBoltPattern', pattern_kind: 'polar', originals: ['FlBoltCut'], angle: 360, occurrences: 4,
+});
+say('flange_polar', flPolarText.slice(0, 220));
+expect('flange.polar', flPolarText.includes('✓ fc_partdesign') && flPolarText.includes('valid true') && flPolarText.includes('PartDesign::PolarPattern'), flPolarText.slice(0, 260));
+// 体积断言（独立真源：解析几何 π·(40²−10²−4·3²)·10）
+const flVolPy = [
     'import FreeCAD',
     'd = FreeCAD.getDocument(' + JSON.stringify(docName) + ')',
     'b = d.getObject(' + JSON.stringify(flangeName) + ')',
-    'skH = d.getObject(' + JSON.stringify(flangeSketchBolt) + ')',
-    'pocH = d.getObject("FlBoltCut")',
-    'pp = d.addObject("PartDesign::PolarPattern", "FlBoltPattern")',
-    'pp.Originals = [pocH]',
-    'pp.Axis = (skH, ["N_Axis"])',
-    'pp.Angle = 360',
-    'pp.Occurrences = 4',
-    'b.addObject(pp)',
-    'd.recompute()',
     'v = b.Shape.Volume',
     'expected = 3.141592653589793 * (40**2 - 10**2 - 4*3**2) * 10',
     'print("FLANGE_READY", b.Shape.isValid(), len(b.Shape.Solids), round(v, 4), round(expected, 4), abs(v - expected) < 0.01)',
 ].join(NL);
-const flReadyTxt = await runTool('fc_rt_do', { code: flPolarPy });
+const flReadyTxt = execTextOf(await rpcCall('execute_code', [flVolPy, null, false], { timeoutMs: 30000 }));
 say('flange_build', flReadyTxt.slice(0, 220));
 const flM = flReadyTxt.match(/FLANGE_READY\s+(\S+)\s+(\d+)\s+([\d.]+)\s+([\d.]+)\s+(\S+)/);
 expect('flange.build', flM !== null && flM[1] === 'True' && flM[2] === '1' && flM[5] === 'True', flReadyTxt.slice(0, 240));

@@ -2,7 +2,7 @@
 
 [中文](README.md) · English
 
-**Current version: v2.7.0** (34 tools · 13 read + 21 write)
+**Current version: v2.8.0** (34 tools · 13 read + 21 write)
 
 **Let the AI operate FreeCAD on your own computer directly, turning a one-sentence request into a manufacturable, recomputable mechanical-part engineering package.**
 
@@ -16,7 +16,7 @@ The AI calls, in order:
   fc_spreadsheet      Build the parameter table (outer_d=80 / thickness=10 / bore_d=20 / pcd=60 / bolt_d=6)
   fc_sketch           Draw the outer-circle sketch (radius bound to outer_d/2)
   fc_partdesign       Pad 10mm → pocket the Ø20 through-hole → pocket the Ø6 bolt holes
-  fc_rt_do            Polar pattern ×4 (PartDesign::PolarPattern)
+  fc_partdesign       Polar pattern ×4 (pattern_kind=polar → PartDesign::PolarPattern)
   fc_spreadsheet      Change outer_d 80→100 → recompute → volume 45993 → 74267 mm³ (parameter-linkage check)
   fc_audit            solid-ok (it is a solid body)
   fc_audit_mesh       PASS (watertight, no self-intersections, no non-manifold)
@@ -64,12 +64,12 @@ Grouped by what you want to do, not by tool-name piles:
 | **FreeCAD isn't running / want it started** | `fc_launch`: diagnose RPC reachability + detect FreeCAD.exe; with explicit `launch=true` it launches the GUI for you |
 | **Draw constrained sketches** (the foundation of parametric design) | `fc_sketch`: draw geometry + add constraints + solve; the receipt tells you DoF / fully-constrained / which constraints conflict |
 | **Build a parameter table; change one number to drive the whole model** | `fc_spreadsheet`: cells + alias + formulas; bind object properties to aliases |
-| **Solid modeling** (pad / pocket / fillet / chamfer / pattern) | `fc_partdesign`: Pad / Pocket / Fillet / Chamfer / Pattern; failures roll back the transaction automatically, leaving no garbage |
-| **Multi-part assembly / mechanism drive** (joint constraints + solve) | `fc_assembly`: create → add_part → ground → add_joint (explicit JCS) → solve / drive / release; 9 joint types incl. Fixed / Revolute / Slider |
+| **Solid modeling** (pad / pocket / fillet / chamfer / linear + polar pattern) | `fc_partdesign`: Pad / Pocket / Fillet / Chamfer / Pattern (linear + polar); failures roll back the transaction automatically, leaving no garbage |
+| **Multi-part assembly / mechanism drive** (joint constraints + solve) | `fc_assembly`: create → add_part → ground → add_joint (explicit JCS) → solve / drive / release; 9 joint types incl. Fixed / Revolute / Slider (Parallel is experimental, see LIMITATIONS) |
 | **Run Python directly** (for things the dedicated tools don't cover) | `fc_rt_do` (sync) · `fc_rt_do_async` (heavy work goes background; the UI never blocks) |
 | **Edit a single object** | `fc_obj_create` / `fc_obj_edit` / `fc_obj_delete` (transaction rollback + validity check) |
 | **Check whether the model is usable** | `fc_audit` (BRep audit: solid-ok / shell / invalid) · `fc_audit_mesh` (mesh audit: watertight / self-intersection / non-manifold → PASS/FAIL) · `fc_mesh_repair` (fix it) |
-| **Produce manufacturing files** | `fc_export` (STEP/STL/GLB/3MF, tunable STL precision) |
+| **Produce manufacturing files** | `fc_export` (STEP/STL/GLB/3MF/IGES/BREP, tunable STL precision) |
 | **Simulate** (will it break under load) | `fc_fem_run` (CalculiX static structural; FreeCAD's built-in solver) |
 | **Leave sticky notes on the model** (interference marks / TODOs) | `fc_comment_*`: 3D markers + lifecycle (open → proposed → resolved); final resolution confirmation is left to you |
 | **Roll back when things break** | `fc_snapshot` (save) · `fc_restore` (load) |
@@ -149,8 +149,8 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 
 | Layer | File | Verifies | Needs FreeCAD? |
 |---|---|---|---|
-| Pure functions | `tests/unit.mjs` | **158 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) + **fc_enclosure** (presets / z-band / criteria / v2.6.0 per-port openings / outer fillets / seam chamfer / two-sided snaps / finger notch) + v2.6.1 quality-gate / axis measurement / transaction / detection fixes + v2.7.0 host argument validation / timeout budgets / still_running / incremental UTF-8 decoding | No, seconds |
-| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **25 + 16 assertions**: 34-tool registration contract / argument validation / timeout budgets; README / SKILL / locale / package / matrix consistent with the tool surface; VERSION / market-entry.json current state | No, seconds |
+| Pure functions | `tests/unit.mjs` | **161 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) + **fc_enclosure** (presets / z-band / criteria / v2.6.0 per-port openings / outer fillets / seam chamfer / two-sided snaps / finger notch) + v2.6.1 quality-gate / axis measurement / transaction / detection fixes + v2.7.0 host argument validation / timeout budgets / still_running / incremental UTF-8 decoding + v2.8.0 PolarPattern / IGES·BREP export branches | No, seconds |
+| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **28 + 16 assertions**: 34-tool registration contract / argument validation / timeout budgets; README / SKILL / locale / package / matrix consistent with the tool surface; VERSION / market-entry.json current state | No, seconds |
 | End-to-end | `tests/e2e.mjs` | **Full flow** against a real FreeCAD: modeling / audit / four-format export (with readback verification) / measurement / async / object CRUD / FEM / snapshot restore / comments / mesh / sketch / parameter table / feature tree / pattern+chamfer / **full flange-package acceptance (through the tool layer)** / **assembly e2e (`tests/e2e-assembly.mjs`: create → ground → add_joint → drive → release → explode → resume)** | Yes, 2–4 minutes |
 | Behavior matrix | `tests/BEHAVIOR_MATRIX.md` | One table tracing "every tool → underlying method → which tests cover it"; **no uncovered tool allowed** | — |
 
@@ -176,7 +176,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
   Every write must queue to the main thread via `commit(fn)` — a contract written into code and docs.
 - **Transaction rollback**: every feature of `fc_partdesign` and every change of `fc_obj_*` is
   wrapped in a transaction; failures `abortTransaction` automatically, leaving no half-made garbage.
-- **Export readback verification**: `fc_export` reopens the file it wrote (STEP via `Part.read`,
+- **Export readback verification**: `fc_export` reopens the file it wrote (STEP / IGES / BREP via `Part.read`,
   STL/3MF via `Mesh.Mesh`, GLB via `Import.insert` into a temporary document) and reports
   `exists / bytes / valid / solids / faces / volume / bbox`, comparing volume and bounding box
   against the source objects; failure returns `ok=false` + `EXPORT_VERIFY_FAILED`. `verify=false`
@@ -223,7 +223,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `fc_rt_do` | Run Python on the GUI thread (print returned; optional timeout / rollback) |
 | `fc_rt_do_async` | Run heavy work on a background thread (returns job_id immediately; document writes go through `commit(fn)`) |
 | `fc_obj_create` / `fc_obj_edit` / `fc_obj_delete` | Structured create / edit / delete objects (transaction rollback + validity check + restricted-mode policy) |
-| `fc_export` | glb / step / stl / 3mf export (tunable STL precision); receipt includes path + bytes + md5; **reopens the file by default** to verify exists / valid / solids / volume / bbox against the source (failure: `EXPORT_VERIFY_FAILED`) |
+| `fc_export` | glb / step / stl / 3mf / iges / brep export (tunable STL precision); receipt includes path + bytes + md5; **reopens the file by default** to verify exists / valid / solids / volume / bbox against the source (step / brep strict volume; iges is surface-based, solid volume exempt; failure: `EXPORT_VERIFY_FAILED`) |
 | `fc_snapshot` / `fc_restore` | Document backup point / rollback (saveCopy + open) |
 | `fc_fem_run` | CalculiX FEM solve (vonMises / displacement summary) |
 | `fc_part_insert` | Insert a part from the library |
@@ -232,8 +232,8 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `fc_mesh_repair` | Mesh repair (fill holes / dedupe / normals → a new Mesh::Feature) |
 | `fc_sketch` | Sketcher constrained sketches: create / add (geometry + constraints) / set_datum / delete_constraint / status → solve code + DoF + fully-constrained check + area; `dry_run=true` preflights and rolls back |
 | `fc_spreadsheet` | Parameter tables: create / set (cells + alias + formulas) / status / bind (object property ← expression) / unbind; `dry_run=true` preflights and rolls back |
-| `fc_partdesign` | Feature tree: create_body / add_feature (pad / pocket / fillet / chamfer / pattern) / status; failures roll back the transaction; `dry_run=true` preflights and rolls back |
-| `fc_assembly` | Native assembly: create / add_part (move in or App::Link) / ground / add_joint (Fixed·Revolute·Cylindrical·Slider·Ball·Distance·Parallel·Perpendicular·Angle; explicit JCS: point + Z axis + optional x_axis) / solve / status / drive (Revolute deg · Slider mm) / release / suppress / delete / explode / resume → solve code + components + joints; auto-heals a broken joint ViewObject.Proxy after reopen; `dry_run=true` preflights and rolls back |
+| `fc_partdesign` | Feature tree: create_body / add_feature (pad / pocket / fillet / chamfer / pattern) / status; pattern supports `pattern_kind=linear` (spacing pattern) and `pattern_kind=polar` (PolarPattern: angle total deg, default 360 + occurrences); failures roll back the transaction; `dry_run=true` preflights and rolls back |
+| `fc_assembly` | Native assembly: create / add_part (move in or App::Link) / ground / add_joint (Fixed·Revolute·Cylindrical·Slider·Ball·Distance·Parallel·Perpendicular·Angle; explicit JCS: point + Z axis + optional x_axis) / solve / status / drive (Revolute deg · Slider mm) / release / suppress / delete / explode / resume → solve code + components + joints; auto-heals a broken joint ViewObject.Proxy after reopen; Parallel is experimental (initial-configuration sensitive), Perpendicular cannot handle parallel-JCS initial configurations (see LIMITATIONS); `dry_run=true` preflights and rolls back |
 | `fc_enclosure` | Enclosure generator · contract op: board dimensions → automatic box + snap-fit, one call with five built-in acceptance criteria (fit / holes measured pitch / snap lift-test locks / audit solids / mesh watertight); give a board preset (rpi4b / rpi5 / zero2w, with its own cav_z) or board_w/h + mount_pitch_x/y + ports (incl. usb_stack / mini_hdmi / micro_usb); closure: snap (cantilever snap, 45° lead-in ramp + undercut catch shoulder) / press (press-fit lip); built-in z-band avoidance (port band and snap-window band auto-offset); v2.6.0 styling: per-port openings at real connector height (rounded corners + outer chamfer), outer vertical fillets + seam/bottom/top chamfers, two default snaps (auto picks the opposite pair with fewest ports) + finger notch on a non-snap side; v2.7.0 host argument validation (finite positive numbers / ports shape·bounds·overlap / snap-band conflicts → INVALID_ARGS) + optional timeout (default 300s / max 1800s); `dry_run=true` preflights and rolls back |
 
 ---
@@ -260,7 +260,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | [`docs/DETAIL.md`](docs/DETAIL.md) | Architecture, prerequisites, troubleshooting, tools and configuration |
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | Host integration contract (egress sanitization gate / daemon supervision / registration isolation) |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | Install guide written for AI |
-| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.7.0) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.8.0) |
 | `skills/freecad-modeling/SKILL.md` | Modeling / FEM / delivery SOP (the AI's operations manual) |
 | `tests/BEHAVIOR_MATRIX.md` | Test-coverage traceability |
 
