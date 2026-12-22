@@ -29,50 +29,53 @@ $base = '<本目录绝对路径>'
 
 两者任何断言失败都 `exit 1`——绿灯 = 全链路绿。
 
+<!-- docs:gen:matrix-tools:start -->
 ## 工具 → addon 方法 → 覆盖
 
 | 工具 | 底层 addon 方法 | e2e 覆盖 | 备注 |
 |---|---|---|---|
-| `fc_health` | ping + get_rpc_status（+ femProbe / get_parts_list 探测） | 通道（ping）+ 真会话验证能力矩阵 | 能力矩阵 `lib/capabilities.js` 由 unit 覆盖；探测脚本由 unit 覆盖（femProbeScript） |
+| `fc_health` | ping + get_rpc_status（+ femProbe / get_parts_list 探测） | 通道（ping）+ 真会话验证能力矩阵 | 能力矩阵 `lib/capabilities.js` 由 unit 覆盖；探测脚本由 unit 覆盖（femProbeScript）；FEM 探测 TTL 缓存 + GUI 忙跳过由 host/unit 覆盖 |
 | `fc_launch` | 无专属 addon 方法——Node 侧 TCP 探端口 + ping（复用通道）+ detached spawn FreeCAD.exe | —（默认诊断不依赖 FreeCAD 已开） | 支撑层 `lib/launch.js` 纯函数由 unit 覆盖；`launch=true` 拉起路径需真 FreeCAD，未做自动化 e2e |
 | `fc_scene_info` | list_documents + get_objects | 间接 | get_objects 在对象步骤用到 |
 | `fc_rt_do` | execute_code | ✓ build | GUI 线程同步 |
-| `fc_rt_see` | get_active_screenshot | ✓ screenshot | 帧去重在工具层（注册 + 审查） |
-| `fc_audit` | execute_code（auditScript） | ✓ audit | |
+| `fc_rt_see` | get_active_screenshot（空回执时 execute_code 切回 3D 视图重试） | ✓ screenshot | 帧去重在工具层（注册 + 审查）；空回执 → `NO_VIEW` |
+| `fc_audit` | execute_code（auditScript） | ✓ audit |  |
 | `fc_export` | execute_code（exportScript） | ✓ stl / glb / step / 3mf / iges / brep（默认回读校验） | 精度参数由 unit 覆盖；回读校验覆盖 exists/bytes/valid/solids/volume/bbox；iges 曲面制豁免实体体积、brep 严格体积（e2e 六格式） |
-| `fc_rt_do_async` | execute_code_async | ✓ async_launch | |
-| `fc_rt_job` | get_async_status | ✓ async_job | |
-| `fc_obj_create` | create_object | ✓ obj_create | |
-| `fc_obj_edit` | edit_object | ✓ obj_edit | |
-| `fc_obj_delete` | delete_object | ✓ obj_delete | |
-| `fc_obj_get` | get_object | ✓ obj_get | |
-| `fc_selection` | get_current_selection_anchor | ✓ selection | 无选择时的失败路径也验证 |
-| `fc_task_status` | get_task_status | ✓ task_history | |
-| `fc_snapshot` | execute_code（snapshotScript） | ✓ snapshot | |
-| `fc_restore` | execute_code（restoreScript） | ✓ restore | |
+| `fc_rt_do_async` | execute_code_async | ✓ async_launch |  |
+| `fc_rt_job` | get_async_status | ✓ async_job |  |
+| `fc_obj_create` | create_object | ✓ obj_create |  |
+| `fc_obj_edit` | edit_object | ✓ obj_edit |  |
+| `fc_obj_delete` | delete_object | ✓ obj_delete |  |
+| `fc_obj_get` | get_object | ✓ obj_get |  |
+| `fc_selection` | get_current_selection_anchor | ✓ selection | 无选择时的失败路径也验证（`NO_SELECTION`） |
+| `fc_task_status` | get_task_status | ✓ task_history |  |
+| `fc_snapshot` | execute_code（snapshotScript） | ✓ snapshot |  |
+| `fc_restore` | execute_code（restoreScript） | ✓ restore |  |
 | `fc_fem_run` | run_fem_analysis | ✓ fem_run | 实测求解出结果 |
-| `fc_parts_list` | get_parts_list | ✓ parts_list | 本机未装库，验证空列表合法形态 |
+| `fc_parts_list` | get_parts_list | ✓ parts_list | 本机未装库，验证空列表合法形态（`NO_PARTS`） |
 | `fc_part_insert` | insert_part_from_library | — | 库为空无法直接 e2e；注册 + 代码审查（路径越界由 addon 内建校验） |
-| `fc_reload_document` | reload_document | ✓ reload | 验证重开按文件名干命名 |
+| `fc_reload_document` | reload_document（+ execute_code pre_reload 安全快照 / 切回 3D 视图） | ✓ reload | 验证重开按文件名干命名 |
 | `fc_comment_create` | create_spatial_comment | ✓ comment_create | 对象级锚 + 自由点锚两条 |
 | `fc_comment_list` | list_spatial_comments | ✓ comment_list | 默认排除已解决 / include_resolved 含 |
 | `fc_comment_update` | update_spatial_comment | ✓ comment_update | propose；直设 resolved 被 addon 拒 |
 | `fc_comment_delete` | delete_spatial_comment | ✓ comment_delete | 删除后列表不再出现 |
 | `fc_comment_confirm` | confirm_spatial_comment_resolution | ✓ comment_confirm | 须先 resolution_proposed |
 | `fc_audit_mesh` | execute_code（meshAuditScript） | ✓ mesh_audit_bad / mesh_audit_good / mesh_audit_after | 坏网格 FAIL（solid false, facets 11）；正常 PASS |
+| `fc_mesh_repair` | execute_code（meshRepairScript） | ✓ mesh_repair | before FAIL → after PASS；新 Mesh::Feature；after 仍非 PASS 时回执 code=MESH_FAIL |
 | `fc_measure` | execute_code（measureScript） | ✓ measure_setup / measure_distance / measure_angle / measure_diameter / measure_interference_hit / measure_interference_nohit | 距离 / 角度 / 直径 / 干涉；干涉命中 `INTERFERENCE_FOUND`；`timeout` 默认 300s / 上限 1800s，非法值拦截 |
-| `fc_mesh_repair` | execute_code（meshRepairScript） | ✓ mesh_repair | before FAIL → after PASS；新 Mesh::Feature |
 | `fc_sketch` | execute_code（sketchScript） | ✓ sketch_create / sketch_geometry / sketch_constrained / sketch_set_datum / sketch_under / sketch_over / sketch_recover | rect 4 线 → 11 约束 → solve 0 / DoF 0 → set_datum → 面积 600↔1200；欠约束 DoF 1；冲突 solve -4（0 基 conflicting [9,11]）→ 删约束恢复 |
 | `fc_spreadsheet` | execute_code（spreadsheetScript） | ✓ sheet_create / sheet_set / sheet_bind / sheet_status / sheet_change / sheet_unbind | create Params → set 3 cells+alias → bind ParamBox（alias 回退 + 显式表达式）→ status 3 条引用 → 改 width 20→50 → recompute → 体积 60000 → unbind |
-| `fc_partdesign` | execute_code（partDesignScript） | ✓ pd_create_body / pd_pad / pd_pocket / pd_fillet / pd_bad_pad / pd_rollback / pd_pattern_sketch / pd_pattern_pad / pd_pattern_pocket / pd_pattern / pd_pattern_props / pd_polar_sketch / pd_polar_pad / pd_polar_pocket / pd_polar / pd_polar_props / pd_chamfer_sketch / pd_chamfer_pad / pd_chamfer / pd_extra_cleanup + 法兰段①-7（工具层 polar） | create_body → rect 草图 → pad 6000 → pocket ThroughAll ≈5214.6 → fillet UseAllEdges（变小仍 valid）→ open-wire pad 失败 → 事务回滚无残留；pattern spacing=20/occurrences=3 体积 5748.67（只切 2 孔，x=70 副本落板外 no-op）且 Spacings=[20,20]；v2.8.0 polar：圆盘 Ø80×10 + 孔 Ø8 → angle=360/occurrences=4 体积 48254.863（解析式）且 Angle/Occurrences/Mode=Extent 回读；chamfer size=1 valid 且体积变小 |
-| （端到端）法兰盘验收 | 多工具组合（spreadsheet + sketch + partdesign + rt_do + audit + audit_mesh + export） | ✓ flange_build / flange_change / flange_audit / flange_mesh_audit / flange_step / flange_stl | 参数化建模 + 改参数重算体积断言 + solid-ok + 网格 PASS + STEP/STL 两件套 md5；v2.0.0 起走工具包装层 |
-| `fc_assembly` | execute_code（assemblyScript） | ✓ `tests/e2e-assembly.mjs`：A.create / add_part / add_link / ground / add_joint / drive90 / drive0 / release / suppress / explode / resume / dry_run / delete / status；A-txn（坏 placement 的 add_part 回滚 / 合成 solve=-3 的 abort）；B.build / create / add_part ×4 / ground / add_joint ×4 / solve / drive60（Crank yaw 60、Rod yaw −21.152、滑块销 x 186.9151 解析式）/ drive30 回位 / release；C.axis x / y / diag：drive 60° 的 achieved / axis_angle / quaternion / 解析位置；D.fixed / cylindrical / ball / distance / angle / perpendicular / parallel：solve 0 + JCS 全局帧几何不变量（v2.8.0） | v2.2.0：显式 JCS（point + Z 轴 + x_axis）+ Detach + 9 种关节；drive = Fixed + 目标位形 + 小扰动重解 + achieved 校验（ASSEMBLY_DRIVE_FAILED）；重开后 ViewObject.Proxy 损坏自动 heal；新码 ASSEMBLY_FAILED / ASSEMBLY_SOLVE_FAILED / ASSEMBLY_DRIVE_FAILED；v2.6.1：Revolute 转角按 JCS 局部 Z（四元数 2·atan2(qz,qw)）量，不再用世界 yaw；components 加 quaternion / axis_angle；每个 mutating action 包事务，solve≠0 / drive_mismatch / 异常 → abort + rolled_back |
-| `fc_enclosure` | execute_code（enclosureScript） | ✓ `tests/e2e-enclosure.mjs`：A.snap（rpi4b 预设 → ENCLOSURE_PASS，五关判据 fit/holes/snap/audit/mesh，Base/Lid 进文档）/ A-neg（自交 compound → mesh false；填孔 n=3 → holes false；切左钩 → 仅 right 咬合）/ A.repeat（Base001 / Lid001 + note）/ A-tall（cav_z=5 press → ENCLOSURE_FIT_FAILED + 事务回滚、零残留）/ B.dry_run（reverted，零残留）/ C.press（ENCLOSURE_PASS）/ D.rpi5（rpi5 预设 → ENCLOSURE_PASS，dims 90.8×61.8×29.4，port_band [8.5,25.4] + 实体探针验开孔坐标/实际孔高/双卡扣/指槽/外圆角/接缝倒角 + rpi4b 右手性探针）/ E.zero2w（zero2w 预设 → ENCLOSURE_PASS，dims 70.8×35.8×18.4，port_band [8.6,13.0] + 实体探针验 front 三接口、micro USB 顶部实心而 mini HDMI 同高仍通、三面实心墙、双卡扣、指槽、圆角/倒角）/ F.host_invalid（wall 0 / 接口越界 / 重叠 / 卡扣边 / snap 带冲突 → INVALID_ARGS） | v2.3.0 契约 op：板子尺寸→自动出盒+卡扣；z 带避让（接口带与卡扣窗口带错开）+ 悬臂卡扣（45° lead-in 斜坡 + undercut 卡肩）+ 抬盖测试证明咬合；新码 ENCLOSURE_PASS / ENCLOSURE_FAILED / ENCLOSURE_FIT_FAILED / SNAP_NOT_ENGAGED / ENCLOSURE_AUDIT_FAILED / ENCLOSURE_MESH_FAILED；v2.4.0 加 rpi5 预设 + usb_stack + 接口带含板厚 + 修 rpi4b 左右镜像；v2.5.0 加 zero2w 预设 + mini_hdmi / micro_usb 开孔；v2.6.0 造型：接口按真实高度独立开窗（圆角 + 外口倒角）、外竖边圆角 + 接缝/底边/顶边倒角、默认双卡扣（auto 选端口最少的对边）+ 无卡扣边指槽；`dims.port_band` 改为实际开孔包络；v2.6.1 五关判据改真实几何（fit 实测间隙 / 包络 / z 净空 / 干涉，holes 要 n==4 且中心对，snap 逐边，mesh 纳入 self_int / invalid_points / corrupted_facets，audit 要体积 > 0）+ 事务化 / 实际对象名；v2.7.0 host 参数校验（有限正数 / ports 形状·边界·重叠 / snap 带冲突 → INVALID_ARGS，不发起 RPC）+ timeout 可选（默认 300s / 上限 1800s）+ still_running 保留 task_id |
-| `fc_headless` | headlessRun（lib/headless.js，freecadcmd 子进程，不经 addon RPC） | ✓ `tests/e2e-headless.mjs`（v2.9.0，全程不需要 GUI）：A.basic（Part 布尔体积 + fc_hl_emit + 中文 stdout）/ B.exception（harness 兜底 → ok:false 带 traceback）/ C.export（step·brep·iges 回读 + stl·3mf 网格路径 + glb 边界：ImportGui 拒载点名 Gui）/ D.partdesign（Origin + Z_Axis + pad/pocket/PolarPattern 解析体积）/ E.assembly（ground + Fixed 关节 solve 挪件到 JCS 重合位 + ViewObject None）/ F（doc 参数生命周期：存盘 → freecadcmd 文件参数打开（文档名 = 文件名干）→ 改 → 存）/ G.viewobject（ShapeColor AttributeError 折算）；freecadcmd 探测不到时 SKIP | v2.9.0 无头通道：code/script 互斥 + doc .FCStd 校验（INVALID_ARGS 不 spawn）；FC_HL_JSON 标记协议（取最后一个）；harness gbk→utf-8 reconfigure + base64 内嵌 + 异常兜底（exit code 不可信）；候选探测 config → FC_FREECAD_CMD → freecadExe 同目录 → 扫描（只缓存命中）；传输失败 kind 分支 HEADLESS_CHANNEL / TIMEOUT / NO_RESULT / SPAWN；脚本失败 SCRIPT_FAILED；不经 addon 不受 access_policy 限制；isConcurrencySafe=true（独立进程可并行） |
-| `fc_techdraw_export` | execute_code（techDrawScript，TechDrawGui PDF/SVG） | ✓ `tests/e2e.mjs` 9h 段（v2.10.0 恢复）：单前视图 PDF、双视图 SVG、标题栏回填 E2EPart、导出后截图恢复（切回 3D）、`page` 复导出；负向：format 非 pdf/svg / path 后缀不一致 / timeout=0 → INVALID_ARGS | GUI-only：需 FreeCAD GUI 在线；无头通道不能出图 |
-| `fc_techdraw_dimension` | execute_code（techDrawDimensionScript，DrawViewDimension） | ✓ `tests/e2e.mjs` 9h-4 段（v2.10.0 恢复）：DistanceX（Vertex0→Vertex2）= 20 + text + 自动定位 + page 复导出 SVG 文本 "20"；负向：未知 type / 缺 refs / timeout=0 → INVALID_ARGS | GUI-only；refs 0 基；page/view 缺省自动选 |
+| `fc_partdesign` | execute_code（partDesignScript） | ✓ pd_create_body / pd_pad / pd_pocket / pd_fillet / pd_bad_pad / pd_rollback / pd_pattern_* / pd_polar_* / pd_chamfer_* + 法兰段①-7（工具层 polar） | create_body → rect 草图 → pad 6000 → pocket ThroughAll ≈5214.6 → fillet UseAllEdges（变小仍 valid）→ open-wire pad 失败 → 事务回滚无残留；pattern spacing=20/occurrences=3 体积 5748.67 且 Spacings=[20,20]；v2.8.0 polar：圆盘 Ø80×10 + 孔 Ø8 → angle=360/occurrences=4 体积 48254.863 且 Angle/Occurrences/Mode=Extent 回读；chamfer size=1 valid 且体积变小 |
+| `fc_assembly` | execute_code（assemblyScript） | ✓ `tests/e2e-assembly.mjs`：A.create / add_part / add_link / ground / add_joint / drive90 / drive0 / release / suppress / explode / resume / dry_run / delete / status；A-txn；B 曲柄滑块 drive60 解析式；C 三轴；D 9 种关节 smoke | v2.2.0 显式 JCS + Detach + 9 种关节；drive = Fixed + 目标位形 + 小扰动重解 + achieved 校验；重开后 ViewObject.Proxy 损坏自动 heal；新码 ASSEMBLY_FAILED / ASSEMBLY_SOLVE_FAILED / ASSEMBLY_DRIVE_FAILED；v2.6.1 Revolute 转角按 JCS 局部 Z 量；每个 mutating action 包事务 |
+| `fc_enclosure` | execute_code（enclosureScript） | ✓ `tests/e2e-enclosure.mjs`：A.snap（rpi4b → ENCLOSURE_PASS）/ A-neg（自交 / 缺孔 / 单边卡扣）/ A.repeat / A-tall / B.dry_run / C.press / D.rpi5 / E.zero2w / F.host_invalid | v2.3.0 契约 op；z 带避让 + 悬臂卡扣（45° lead-in + undercut 卡肩）+ 抬盖测试；新码 ENCLOSURE_PASS / ENCLOSURE_FAILED / ENCLOSURE_FIT_FAILED / SNAP_NOT_ENGAGED / ENCLOSURE_AUDIT_FAILED / ENCLOSURE_MESH_FAILED；v2.6.0 造型；v2.6.1 五关判据改真实几何；v2.7.0 host 参数校验 + timeout |
+| `fc_headless` | headlessRun（lib/headless.js，freecadcmd 子进程，不经 addon RPC） | ✓ `tests/e2e-headless.mjs`（全程不需要 GUI）：A.basic / B.exception / C.export / D.partdesign / E.assembly / F.doc 生命周期 / G.viewobject | v2.9.0 无头通道：code/script 互斥 + doc .FCStd 校验（INVALID_ARGS 不 spawn）；FC_HL_JSON 标记协议（取最后一个）；harness gbk→utf-8 reconfigure + base64 内嵌 + 异常兜底；候选探测 config → FC_FREECAD_CMD → freecadExe 同目录 → 扫描（只缓存命中）；传输失败 kind 分支 HEADLESS_CHANNEL / TIMEOUT / NO_RESULT / SPAWN；脚本失败 SCRIPT_FAILED；不经 addon 不受 access_policy 限制 |
+| `fc_techdraw_export` | execute_code（techDrawScript，TechDrawGui PDF/SVG） | ✓ `tests/e2e.mjs` 9h 段：单前视图 PDF、双视图 SVG、标题栏回填、导出后截图恢复、`page` 复导出；负向 format / 后缀 / timeout → INVALID_ARGS | GUI-only：需 FreeCAD GUI 在线；无头通道不能出图 |
+| `fc_techdraw_dimension` | execute_code（techDrawDimensionScript，DrawViewDimension） | ✓ `tests/e2e.mjs` 9h-4 段：DistanceX（Vertex0→Vertex2）= 20 + text + 自动定位 + page 复导出 SVG 文本 "20"；负向未知 type / 缺 refs / timeout=0 → INVALID_ARGS | GUI-only；refs 0 基；page/view 缺省自动选 |
+<!-- docs:gen:matrix-tools:end -->
 
-## unit.mjs 覆盖（180 断言）
+> **端到端组合验收（法兰盘）**：`fc_spreadsheet` + `fc_sketch` + `fc_partdesign` + `fc_rt_do` + `fc_audit` + `fc_audit_mesh` + `fc_export` → ✓ `flange_build` / `flange_change` / `flange_audit` / `flange_mesh_audit` / `flange_step` / `flange_stl`；参数化建模 + 改参数重算体积断言 + solid-ok + 网格 PASS + STEP/STL 两件套 md5；v2.0.0 起走工具包装层。
+
+## unit.mjs 覆盖（186 断言）
 
 - **auditScript**：FC_AUDIT_JSON 标记 / 遍历文档对象 / 无实体体积 None / 忽略草图·基准·Origin 辅助对象 / isNull 容错
 - **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / **iges·brep→Part.export+Part.read 回读（v2.8.0：structure_ok 豁免 iges solids、brep 严格体积）** / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记 / **默认回读校验 + verify=false 跳过**
@@ -112,6 +115,11 @@ $base = '<本目录绝对路径>'
 - **host.mjs（v2.9.0）**：fc_headless 参数契约（code/script/doc/timeout + isConcurrencySafe=true + T.headless 预算 + 描述关键词）；参数校验 → INVALID_ARGS 不触发无头运行（空参 / 互斥 / doc 不存在 / doc 后缀）；timeout 透传 600s → 600000ms；回执折算（SCRIPT_FAILED 带 traceback / HEADLESS_TIMEOUT 带修法+尾部 / HEADLESS_CHANNEL 带 freecadCmdExe 修法）；fc_health 描述含 headless
 - **techDrawScript / techDrawDimensionScript（v2.10.0 恢复）**：标记 FC_TECHDRAW_JSON / FC_TECHDRAW_ERR / FC_DIM_JSON / FC_DIM_ERR；建页 + DrawSVGTemplate + DrawViewPart + 象限布局 + 标题栏回填 + doubleClicked/updateGui + exportPageAsPdf/Svg + 成功/失败两路 activateView 切回 3D；pageName 已有页面模式；views/scale/title/template/outPath 透传；dtype/refs/References2D 透传；x/y 缺省 None + 自动定位（getLinearPoints / getArcPoints / getAnglePoints + view.X Value）；FormatSpec / MeasureType / label / offset 透传
 - **host.mjs（v2.10.0）**：fc_techdraw_export / fc_techdraw_dimension 参数契约（含 isConcurrencySafe=false + T.techdraw 预算 + 描述关键词）；非法 format / path 后缀 / timeout / type / refs → 拦截（不发起 RPC）；timeout 透传 600s → 600000ms、默认 300s → 315000ms；still_running 保留 task_id；成功回执解析（FC_TECHDRAW_JSON / FC_DIM_JSON → 文案）；fc_health 能力矩阵 export 行补列 iges / brep
+
+- **receipt.js / envelope.js（v2.11.0 契约收敛）**：ok()/fail() 显式构造信封并校验码表语义（未知码 / ok 语义不符抛 TypeError）；applyEnvelope 尊重显式 ok/code（文本含「为空」也不误判）、显式 details 并入 error.details 且不留在顶层；rpcFailCode（connection → RPC_UNREACHABLE，其余 → RPC_FAILED）；sketchVerdict（solve 0 / -1..-5 / 未知）；commentFailCode（RESTRICTED_MODE / TRANSACTION_BLOCKED / COMMENT_FAILED）；静态扫描 lib/tools + tool-specs 的字面量码 ⊆ CODES；13 个工具族模块无裸 { text } 返回。
+- **host.mjs（v2.11.0）**：37 个工具注入假 RPC 后都返回显式 ok/code 且 code ∈ CODES、ok 与码表一致；每个 description ≤ 250 字符（合计 6,693）；fc_health 降本（T.health 60s；FEM 探测 TTL 缓存命中不重复 execute_code；GUI 忙跳过探测、矩阵 fem 保持 unknown）。
+- **health / capabilities（v2.11.0）**：FEM 探测 TTL 缓存（命中 / 过期重探 / 失败不缓存 / 无标记 / GUI 忙跳过）；restricted 下 matrix.export / matrix.fem / matrix.parts 与 fc_export / fc_fem_run / fc_part_insert 工具行同为 degraded，fc_parts_list 仍 ok，trusted 同环境恢复 ok。
+- **docs.mjs（v2.11.0）**：manifest 与 createToolSpecs 工具面一致（名字集合 / key / 13 读 + 24 写）；4 份文档工具表 == lib/manifest.js 重新生成结果（npm run docs:gen 无漂移）；references 11 份含 enclosure.md。
 
 ## 已知边界（诚实标注）
 

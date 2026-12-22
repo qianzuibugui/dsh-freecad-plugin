@@ -11,7 +11,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync, mkdirSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,11 +20,13 @@ import { parseSkillFrontmatter, readBundledSkill } from '../lib/skill.js';
 import { losslessSanitize, guardToolExecute, capText } from '../lib/sanitize.js';
 import { findPython, pingDaemons, createUtf8Stream, __test as rpcTest } from '../lib/rpc.js';
 import { probePort, freecadExeCandidates, findFreeCADExe, formatLaunchReport, addonDirCandidates, detectAddonDir, isLegacyAddonDir } from '../lib/launch.js';
-import { applyEnvelope, classifyReceipt, CODES, isKnownCode } from '../lib/envelope.js';
+import { applyEnvelope, classifyReceipt, rpcFailCode, CODES, isKnownCode } from '../lib/envelope.js';
+import { ok, fail } from '../lib/receipt.js';
 import { createToolSpecs, __internals } from '../lib/tool-specs.js';
 import { validateEnclosureArgs } from '../lib/enclosure-args.js';
 import { buildCapabilityMatrix, formatCapabilityMatrix, EXPORT_FORMATS } from '../lib/capabilities.js';
 import { HEADLESS_MARKER, parseHeadlessMarker, buildHeadlessScript, freecadCmdCandidates, findFreecadCmd, __resetFreecadCmdCache, probeFreecadCmd, headlessRun, headlessFailCode } from '../lib/headless.js';
+import { probeFemToolchain, createFemProbeCache, FEM_PROBE_TTL_MS } from '../lib/tools/_fem-probe.js';
 import net from 'node:net';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -835,19 +837,71 @@ t('envelope: 分类结果都在 CODES 目录里且 ok 一致', () => {
     }
     assert.equal(isKnownCode('NOT_A_CODE'), false);
 });
-t('envelope: tool-specs 里所有字面量 code 都在 CODES 码表里（含 fc_headless 的 SCRIPT_FAILED）', () => {
-    const src = readFileSync(path.join(here, '..', 'lib', 'tool-specs.js'), 'utf8');
+t('envelope: lib/tools 与 tool-specs 里所有字面量结果码都在 CODES 码表里（含 ok()/fail() 显式声明）', () => {
+    const toolsDir = path.join(here, '..', 'lib', 'tools');
+    const sources = readdirSync(toolsDir).filter((f) => f.endsWith('.js')).map((f) => readFileSync(path.join(toolsDir, f), 'utf8'));
+    sources.push(readFileSync(path.join(here, '..', 'lib', 'tool-specs.js'), 'utf8'));
     const found = new Set();
-    for (const line of src.split(/\r?\n/)) {
-        if (!/\bcode\s*:/.test(line))
-            continue;
-        for (const m of line.matchAll(/'([A-Z][A-Z0-9_]*)'/g))
+    for (const src of sources) {
+        for (const m of src.matchAll(/(?:ok|fail)\('([A-Z][A-Z0-9_]*)'/g))
             found.add(m[1]);
+        for (const line of src.split(/\r?\n/)) {
+            if (!/\bcode\s*:/.test(line))
+                continue;
+            for (const m of line.matchAll(/'([A-Z][A-Z0-9_]*)'/g))
+                found.add(m[1]);
+        }
     }
-    assert.ok(found.size > 0, '没有从 tool-specs.js 抓到任何字面量 code');
+    assert.ok(found.size > 0, '没有从 lib/tools 抓到任何字面量 code');
     for (const c of found)
-        assert.ok(isKnownCode(c), 'tool-specs.js 的字面量 code 不在 CODES 码表: ' + c);
-    assert.ok(found.has('SCRIPT_FAILED'), '应抓到 fc_headless 的 SCRIPT_FAILED');
+        assert.ok(isKnownCode(c), 'lib/tools 的字面量 code 不在 CODES 码表: ' + c);
+    for (const c of ['SCRIPT_FAILED', 'AUDIT_PASS', 'EXPORT_VERIFY_FAILED', 'TIMEOUT_STILL_RUNNING', 'NO_SELECTION'])
+        assert.ok(found.has(c), '应抓到显式码 ' + c);
+});
+t('envelope v2.11.0: 13 个工具族模块不再用裸 { text } 返回（全部经 ok()/fail() 显式声明 ok/code）', () => {
+    const toolsDir = path.join(here, '..', 'lib', 'tools');
+    const family = readdirSync(toolsDir).filter((f) => f.endsWith('.js') && !f.startsWith('_'));
+    assert.equal(family.length, 13, '工具族模块数=' + family.length);
+    for (const f of family) {
+        const src = readFileSync(path.join(toolsDir, f), 'utf8');
+        assert.equal(/return\s*\{\s*text\s*:/.test(src), false, f + ' 仍有裸 { text } 返回');
+        assert.ok(/\b(ok|fail)\(/.test(src), f + ' 应使用 ok()/fail()');
+    }
+});
+t('receipt v2.11.0: ok()/fail() 显式构造信封并校验码表语义', () => {
+    assert.deepEqual(ok('AUDIT_WARN', 'text'), { text: 'text', ok: true, code: 'AUDIT_WARN' });
+    assert.deepEqual(fail('INVALID_ARGS', 'bad', { details: { x: 1 } }), { text: 'bad', ok: false, code: 'INVALID_ARGS', details: { x: 1 } });
+    assert.throws(() => ok('NOT_A_CODE', 'x'), /未知结果码/);
+    assert.throws(() => ok('INVALID_ARGS', 'x'), /语义/);
+    assert.throws(() => fail('AUDIT_PASS', 'x'), /语义/);
+});
+t('envelope v2.11.0: applyEnvelope 尊重显式 code（不再靠文本正则猜）；显式 details 优先', () => {
+    // 文本里带「为空」也必须是显式声明的成功码
+    const okv = applyEnvelope('fc-export', { text: '说明：参数为空也可以', ok: true, code: 'OK' });
+    assert.equal(okv.ok, true);
+    assert.equal(okv.code, 'OK');
+    const fv = applyEnvelope('fc-export', { text: '✗ 某些未知失败', ok: false, code: 'EXPORT_FAILED', details: { reason: 'x' } });
+    assert.equal(fv.code, 'EXPORT_FAILED');
+    assert.equal(fv.error.code, 'EXPORT_FAILED');
+    assert.equal(fv.error.details.reason, 'x');
+    assert.equal('details' in fv, false, 'details 应并入 error.details 而非留在顶层');
+    // rpcFailCode: connection → RPC_UNREACHABLE，其余 → RPC_FAILED
+    assert.equal(rpcFailCode({ ok: false, kind: 'connection', error: 'x' }), 'RPC_UNREACHABLE');
+    assert.equal(rpcFailCode({ ok: false, kind: 'timeout', error: 'x' }), 'RPC_FAILED');
+    assert.equal(rpcFailCode({ ok: false, kind: 'fault', error: 'x' }), 'RPC_FAILED');
+});
+t('envelope v2.11.0: sketchVerdict 覆盖 solve 0 / -1..-5 / 未知；commentFailCode 覆盖三类失败', () => {
+    assert.deepEqual(__internals.sketchVerdict({ solve: 0, dof: 0, fully_constrained: true }), { ok: true, code: 'OK' });
+    assert.deepEqual(__internals.sketchVerdict({ solve: 0, dof: 3, fully_constrained: false }), { ok: true, code: 'SKETCH_UNDERCONSTRAINED' });
+    assert.equal(__internals.sketchVerdict({ solve: -4, dof: 0 }).code, 'SKETCH_OVERCONSTRAINED');
+    assert.equal(__internals.sketchVerdict({ solve: -3, dof: 0 }).code, 'SKETCH_CONFLICT');
+    assert.equal(__internals.sketchVerdict({ solve: -2, dof: 0 }).code, 'SKETCH_REDUNDANT');
+    assert.equal(__internals.sketchVerdict({ solve: -5, dof: 0 }).code, 'SKETCH_MALFORMED');
+    assert.equal(__internals.sketchVerdict({ solve: -1, dof: 0 }).code, 'SKETCH_SOLVE_ERROR');
+    assert.equal(__internals.sketchVerdict({ solve: 9, dof: 0 }).ok, false);
+    assert.equal(__internals.commentFailCode({}, { error: 'RESTRICTED_MODE: blocked' }), 'RESTRICTED_MODE');
+    assert.equal(__internals.commentFailCode({}, { error: 'Finish the current document transaction' }), 'TRANSACTION_BLOCKED');
+    assert.equal(__internals.commentFailCode({}, { error: 'boom' }), 'COMMENT_FAILED');
 });
 t('envelope: fc_headless 的 kind → HEADLESS_* 全在码表里（未知 kind 折成 HEADLESS_INTERNAL）', () => {
     for (const kind of ['channel', 'timeout', 'no_result', 'spawn', 'internal'])
@@ -1642,6 +1696,91 @@ t('capabilities v2.6.1: restricted 下 fc_enclosure 也 degraded（写工具分�
     // v2.10.0：恢复的 TechDraw 写工具同样走 restricted 降级。
     for (const n of ['fc_techdraw_export', 'fc_techdraw_dimension'])
         assert.equal(m.tools.find((x) => x.name === n).state, 'degraded', n);
+});
+t('capabilities v2.11.0: restricted 下能力行与工具行同口径（export / fem / parts degraded；parts_list 仍只读 ok）', () => {
+    const status = {
+        gui_dispatch: { state: 'healthy', ready: true, queued_tasks: 0 },
+        script_execution: { state: 'idle' },
+        async_jobs_running: [],
+        access_policy: { mode: 'restricted' },
+    };
+    const facts = {
+        rpcOk: true,
+        status,
+        fem: { probed: true, ccx: 'ccx.exe', gmsh: 'gmsh.exe' },
+        parts: { ok: true, count: 2 },
+        launch: { exe: { path: 'FreeCAD.exe' }, addonDir: 'Mod/FreeCADMCP' },
+        headless: { found: true, path: 'freecadcmd.exe', source: 'test' },
+        toolNames: ['fc_export', 'fc_fem_run', 'fc_parts_list', 'fc_part_insert', 'fc_health'],
+    };
+    const m = buildCapabilityMatrix(facts);
+    assert.equal(m.export.state, 'degraded');
+    assert.equal(m.fem.state, 'degraded');
+    assert.equal(m.parts.state, 'degraded');
+    assert.equal(m.tools.find((x) => x.name === 'fc_export').state, 'degraded');
+    assert.equal(m.tools.find((x) => x.name === 'fc_fem_run').state, 'degraded');
+    assert.equal(m.tools.find((x) => x.name === 'fc_part_insert').state, 'degraded');
+    assert.equal(m.tools.find((x) => x.name === 'fc_parts_list').state, 'ok');
+    // trusted 同环境全部恢复 ok（能力行不被无故降级）
+    const trusted = buildCapabilityMatrix({ ...facts, status: { ...status, access_policy: { mode: 'trusted' } } });
+    assert.equal(trusted.export.state, 'ok');
+    assert.equal(trusted.fem.state, 'ok');
+    assert.equal(trusted.parts.state, 'ok');
+    assert.equal(trusted.tools.find((x) => x.name === 'fc_export').state, 'ok');
+    assert.equal(trusted.tools.find((x) => x.name === 'fc_fem_run').state, 'ok');
+    assert.equal(trusted.tools.find((x) => x.name === 'fc_part_insert').state, 'ok');
+});
+ta('health v2.11.0: FEM 探测 TTL 缓存——命中不重复 execute_code、过期再探、失败不缓存、GUI 忙跳过', async () => {
+    let now = 1000;
+    let calls = 0;
+    const status = { quiescent: true, gui_dispatch: { state: 'healthy' } };
+    const rpcOk = async (method, args) => {
+        calls++;
+        assert.equal(method, 'execute_code');
+        assert.ok(String(args[0]).includes('FC_FEM_PROBE'));
+        return { ok: true, result: { success: true, output: 'FC_FEM_PROBE{"ccx":"C:/ccx.exe","gmsh":"C:/gmsh.exe"}' } };
+    };
+    const cache = createFemProbeCache(1000, () => now);
+    assert.equal(cache.ttlMs, 1000);
+    assert.equal(FEM_PROBE_TTL_MS, 5 * 60 * 1000);
+    const a = await probeFemToolchain({ rpc: rpcOk, status, cache });
+    assert.equal(a.fem.probed, true);
+    assert.equal(a.fem.ccx, 'C:/ccx.exe');
+    assert.ok(a.line.includes('ccx=C:/ccx.exe'));
+    assert.equal(calls, 1);
+    const b = await probeFemToolchain({ rpc: rpcOk, status, cache });
+    assert.equal(calls, 1, 'TTL 内命中缓存，不应再调 execute_code');
+    assert.equal(b.fem.cached, true);
+    assert.ok(b.line.includes('gmsh=C:/gmsh.exe'));
+    now += 1001;
+    const c = await probeFemToolchain({ rpc: rpcOk, status, cache });
+    assert.equal(calls, 2, 'TTL 过期后应重探');
+    assert.equal(c.fem.cached, undefined);
+    // GUI 忙：跳过 execute_code（不占 GUI 线程），且不写缓存
+    let busyCalls = 0;
+    const rpcBusy = async () => { busyCalls++; return { ok: true, result: {} }; };
+    const busy = { quiescent: false, gui_dispatch: { state: 'healthy' } };
+    const d = await probeFemToolchain({ rpc: rpcBusy, status: busy, cache: createFemProbeCache(1000, () => now) });
+    assert.equal(busyCalls, 0);
+    assert.equal(d.fem.probed, false);
+    assert.ok(d.line.includes('跳过'));
+    const stuck = { quiescent: true, gui_dispatch: { state: 'stuck' } };
+    const e = await probeFemToolchain({ rpc: rpcBusy, status: stuck, cache: createFemProbeCache(1000, () => now) });
+    assert.equal(busyCalls, 0);
+    assert.equal(e.fem.probed, false);
+    // 探测失败 / 无标记：不缓存，下次重试
+    let failCalls = 0;
+    const rpcFail = async () => { failCalls++; return { ok: false, kind: 'timeout', error: 'busy' }; };
+    const c2 = createFemProbeCache(1000, () => now);
+    const f1 = await probeFemToolchain({ rpc: rpcFail, status, cache: c2 });
+    assert.equal(f1.fem.probed, false);
+    assert.equal(c2.get(), null, '失败不应写缓存');
+    await probeFemToolchain({ rpc: rpcFail, status, cache: c2 });
+    assert.equal(failCalls, 2);
+    const rpcNoMark = async () => ({ ok: true, result: { success: true, output: 'nothing' } });
+    const f2 = await probeFemToolchain({ rpc: rpcNoMark, status, cache: createFemProbeCache(1000, () => now) });
+    assert.equal(f2.fem.probed, false);
+    assert.ok(f2.line.includes('无探测输出'));
 });
 t('capabilities v2.6.1: RPC down 时 fc_launch 用本地 launch 诊断，不落 unavailable', () => {
     const m = buildCapabilityMatrix({

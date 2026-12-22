@@ -32,6 +32,8 @@
   ],
   "keywords": ["dsh", "freecad", "ai-agent", "tooling", "parametric", "cad", "skill", "techdraw", "engineering-drawing"],
   "scripts": {
+    "docs:gen": "node scripts/docs-gen.mjs",
+    "docs:check": "node scripts/docs-gen.mjs --check",
     "test": "node tests/unit.mjs && node tests/host.mjs && node tests/docs.mjs",
     "test:e2e": "node tests/e2e.mjs",
     "test:e2e:assembly": "node tests/e2e-assembly.mjs",

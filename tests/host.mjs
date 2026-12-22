@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createToolSpecs, VERSION, T, BOARD_PRESETS } from '../lib/tool-specs.js';
+import { CODES, isKnownCode } from '../lib/envelope.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -69,10 +70,53 @@ t('host: 每个工具都有完整契约字段', () => {
         assert.equal(typeof spec.isConcurrencySafe(), 'boolean', key + ' isConcurrencySafe()');
     }
 });
+ta('host: v2.11.0 37 个工具在注入假 RPC 下都返回显式 ok/code（code 在 CODES 码表里，ok 与码表一致）', async () => {
+    const fakeRpc = async (method) => {
+        if (method === 'ping') return { ok: true, result: 'pong' };
+        if (method === 'get_rpc_status')
+            return { ok: true, result: {
+                addon_version: 't', protocol_version: '1',
+                gui_dispatch: { state: 'healthy', ready: true, queued_tasks: 0 },
+                script_execution: { state: 'idle' }, async_jobs_running: [],
+                access_policy: { mode: 'trusted' }, quiescent: true,
+            } };
+        if (method === 'get_parts_list' || method === 'list_documents' || method === 'get_objects')
+            return { ok: true, result: [] };
+        if (method === 'get_async_status') return { ok: true, result: { success: true, jobs: [] } };
+        if (method === 'get_task_status') return { ok: true, result: { success: true, tasks: [] } };
+        if (method === 'get_current_selection_anchor') return { ok: true, result: { success: false, error: 'no selection' } };
+        if (method === 'get_active_screenshot') return { ok: true, result: '' };
+        if (method === 'get_object')
+            return { ok: true, result: { Name: 'X', Label: 'X', TypeId: 'Part::Feature', Properties: {}, Placement: null, Shape: null } };
+        return { ok: true, result: { success: true, output: '' } };
+    };
+    const fake = createToolSpecs(fakeCtx, {
+        rpcImpl: fakeRpc,
+        headlessImpl: async () => ({ ok: true, result: { ok: true, result: {} }, meta: { ms: 1 } }),
+    });
+    assert.equal(fake.length, 37);
+    for (const { key, spec } of fake) {
+        const r = await spec.execute({}, {});
+        assert.ok(r !== null && typeof r === 'object', key + ' 应返回回执对象');
+        assert.equal(typeof r.ok, 'boolean', key + ' 应有显式 ok');
+        assert.equal(typeof r.code, 'string', key + ' 应有显式 code');
+        assert.ok(isKnownCode(r.code), key + ' code 不在 CODES: ' + r.code);
+        assert.equal(CODES[r.code].ok, r.ok, key + ' code 与 ok 语义不一致: ' + r.code);
+    }
+});
 t('host: 已移除的 DXF 工具不在工具面（v2.10.0 恢复 TechDraw 尺寸标注 / 页面导出）', () => {
     for (const name of REMOVED)
         assert.equal(names.includes(name), false, name + ' 仍被注册');
     assert.ok(T.techdraw >= 1815000, 'T.techdraw=' + String(T.techdraw));
+});
+t('host: v2.11.0 工具描述瘦身——每个 description ≤ 250 字符（v2.10.0 常驻 14,340 字符）', () => {
+    let total = 0;
+    for (const { spec } of specs) {
+        total += spec.description.length;
+        assert.ok(spec.description.length <= 250, spec.name + ' description=' + spec.description.length + ' > 250');
+    }
+    assert.ok(total <= 37 * 250, 'total description chars=' + total);
+    assert.ok(total < 8000, 'total description chars 应明显低于 v2.10.0 的 14,340，实际 ' + total);
 });
 t('host: VERSION 与 package.json 一致且为 2.10.0', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
@@ -80,7 +124,7 @@ t('host: VERSION 与 package.json 一致且为 2.10.0', () => {
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {
-    assert.ok(T.health >= 33000, 'health=' + T.health);
+    assert.equal(T.health, 60000, 'health=' + String(T.health));
     assert.ok(T.scene >= 85000, 'scene=' + T.scene);
     assert.ok(T.see >= 140000, 'see=' + T.see);
     assert.ok(T.do >= 1815000, 'do=' + T.do);
@@ -311,8 +355,11 @@ ta('host: v2.7.0 timeout 透传 + still_running 保留 task_id（注入 rpc，�
 t('host: v2.8.0 fc_partdesign pattern_kind 契约（linear / polar + PolarPattern 描述）', () => {
     const spec = byName('fc_partdesign').spec;
     assert.equal(spec.parameters.pattern_kind.type, 'string');
-    for (const kw of ['pattern_kind', 'polar', 'PolarPattern', 'Z_Axis', '(0, 360]'])
+    for (const kw of ['pattern_kind', 'polar', 'PolarPattern', '(0, 360]'])
         assert.ok(spec.description.includes(kw), 'description 缺 ' + kw);
+    // v2.11.0 描述瘦身：默认轴 Z_Axis 这类长坑细节由 references/partdesign.md 承接。
+    const ref = readFileSync(path.join(here, '..', 'skills', 'freecad-modeling', 'references', 'partdesign.md'), 'utf8');
+    assert.ok(ref.includes('Z_Axis'), 'references/partdesign.md 应说明默认轴 Z_Axis');
     assert.ok(String(spec.parameters.angle.description).includes('(0, 360]'), 'angle 描述');
     assert.ok(String(spec.parameters.spacing.description).includes('polar'), 'spacing 描述');
 });
@@ -432,6 +479,45 @@ ta('host: v2.9.0 fc_headless 回执折算（SCRIPT_FAILED / HEADLESS_TIMEOUT / s
 });
 t('host: v2.9.0 fc_health 描述含 headless 能力行', () => {
     assert.ok(byName('fc_health').spec.description.includes('headless'), 'fc_health 描述应列 headless');
+});
+t('host: v2.11.0 fc_health 降本——T.health 60s；FEM 探测 TTL 缓存命中不重复 execute_code；GUI 忙跳过探测', async () => {
+    const status = {
+        addon_version: 't', protocol_version: '1',
+        gui_dispatch: { state: 'healthy', ready: true, queued_tasks: 0 },
+        script_execution: { state: 'idle' },
+        async_jobs_running: [],
+        access_policy: { mode: 'trusted' },
+        quiescent: true,
+    };
+    let now = 1000;
+    const calls = [];
+    const mkRpc = (st) => async (method, args, timeoutMs) => {
+        calls.push({ method, timeoutMs });
+        if (method === 'ping') return { ok: true, result: 'pong' };
+        if (method === 'get_rpc_status') return { ok: true, result: st };
+        if (method === 'get_parts_list') return { ok: true, result: [] };
+        if (method === 'execute_code')
+            return { ok: true, result: { success: true, output: 'FC_FEM_PROBE{"ccx":"ccx.exe","gmsh":"gmsh.exe"}' } };
+        return { ok: false, kind: 'internal', error: 'unexpected ' + method };
+    };
+    const mkHealth = (st) => createToolSpecs(fakeCtx, { rpcImpl: mkRpc(st), femProbeNow: () => now }).find((s) => s.spec.name === 'fc_health').spec;
+    const health = mkHealth(status);
+    const r1 = await health.execute({}, {});
+    assert.equal(r1.ok, true);
+    assert.equal(r1.code, 'OK');
+    assert.equal(calls.filter((c) => c.method === 'execute_code').length, 1, '首次应探测 FEM 工具链');
+    assert.ok(String(r1.text).includes('FEM 工具链: ccx=ccx.exe · gmsh=gmsh.exe'));
+    assert.equal(r1.capabilities.fem.state, 'ok');
+    await health.execute({}, {});
+    assert.equal(calls.filter((c) => c.method === 'execute_code').length, 1, 'TTL 内命中缓存，不应再调 execute_code');
+    // GUI 忙：fresh 实例、quiescent=false → 不调 execute_code，能力矩阵 fem 保持 unknown，文本写明跳过
+    calls.length = 0;
+    const busyStatus = { ...status, quiescent: false, gui_dispatch: { state: 'busy', ready: false, queued_tasks: 1 } };
+    const rb = await mkHealth(busyStatus).execute({}, {});
+    assert.equal(rb.ok, true);
+    assert.equal(calls.filter((c) => c.method === 'execute_code').length, 0, 'GUI 忙时不应 execute_code 探测');
+    assert.ok(String(rb.text).includes('FEM 工具链: 跳过探测'), String(rb.text).slice(0, 400));
+    assert.equal(rb.capabilities.fem.state, 'unknown');
 });
 
 t('host: v2.10.0 fc_techdraw_export 参数契约（pdf/svg + page + timeout；GUI-only 写）', () => {

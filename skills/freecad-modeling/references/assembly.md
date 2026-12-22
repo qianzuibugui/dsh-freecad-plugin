@@ -54,6 +54,8 @@ fc_assembly action=status   doc_name=doc                     # 零件 + 关节�
 `Gears` / `Belt` / `RackPinion` / `Screw` 不在白名单内（直接报「不支持的关节类型」）——它们需要额外的
 radius / pitch 参数，用 `fc_rt_do` 手写 JointObject 兜底。
 
+- **求解器边界（FreeCAD 26.3 实测）**：`Parallel` 为 **experimental**——强制力依赖初始位形：两 JCS 恰垂直且共轴时 `solve` 返回 0 但不挪零件（请用一般初始位形如 45°，或改用 Fixed / Revolute）；`Perpendicular` 不能处理两 JCS 平行的初始位形（JointObject.preventParallel 的限制）。
+
 ---
 
 ## 关节坐标（JCS）怎么给

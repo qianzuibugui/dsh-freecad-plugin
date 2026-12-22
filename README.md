@@ -118,12 +118,12 @@ fc_scene_info      # 看现在开着什么文档
 
 - **SKILL.md**（常驻）：四条铁律 + 完整流水线 SOP（健康检查 → 任务卡 → mm 单位 →
   建模 → 视口核对 → 体检 → FEM → 导出）+ 工具速查表。
-- **references/**（10 份，走到对应分支才读）：
+- **references/**（11 份，走到对应分支才读）：
 `sketch.md`（约束草图配方）· `spreadsheet.md`（参数表）· `partdesign.md`（特征树）· `assembly.md`（原生装配）·
 `fem-simulation.md`（FEM 完整配方）·
   `mesh-audit.md`（网格体检修复）· `spatial-comments.md`（注释生命周期）·
   `async-execution.md`（后台执行契约）· `headless.md`（无头通道契约与探针结论）·
-  `techdraw.md`（TechDraw 工程图 + 尺寸标注配方）。
+  `techdraw.md`（TechDraw 工程图 + 尺寸标注配方）· `enclosure.md`（外壳生成契约 op + 五关判据配方）。
 
 每份 reference 都带**实测坑**——都是真踩出来的，比如：
 
@@ -143,8 +143,8 @@ fc_scene_info      # 看现在开着什么文档
 
 | 层 | 文件 | 验证什么 | 要开 FreeCAD？ |
 |---|---|---|---|
-| 纯函数 | `tests/unit.mjs` | **180 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）+ **fc_enclosure**（预设 / z 带 / 判据 / v2.6.0 接口独立开窗 / 外圆角 / 接缝倒角 / 双卡扣 / 指槽）+ v2.6.1 质量门 / 轴量测 / 事务 / 探测纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 + v2.8.0 PolarPattern / IGES·BREP 导出分支 + v2.9.0 **headless 通道**（标记解析 / base64 内嵌往返 / 候选优先级 / 缓存 / 假 spawn 三路径）+ v2.10.0 **TechDraw**（建页 / 视图 / 导出 / 切回 3D / 尺寸标注脚本） | 否，秒级 |
-| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **37 + 17 条断言**：37 个工具注册契约 / 参数校验 / 超时预算 / fc_headless 回执折算 / TechDraw 回执解析；README / SKILL / locale / package / 矩阵与工具面一致；VERSION / market-entry.json 当前状态 | 否，秒级 |
+| 纯函数 | `tests/unit.mjs` | **186 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）+ **fc_enclosure**（预设 / z 带 / 判据 / v2.6.0 接口独立开窗 / 外圆角 / 接缝倒角 / 双卡扣 / 指槽）+ v2.6.1 质量门 / 轴量测 / 事务 / 探测纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 + v2.8.0 PolarPattern / IGES·BREP 导出分支 + v2.9.0 **headless 通道**（标记解析 / base64 内嵌往返 / 候选优先级 / 缓存 / 假 spawn 三路径）+ v2.10.0 **TechDraw**（建页 / 视图 / 导出 / 切回 3D / 尺寸标注脚本） | 否，秒级 |
+| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **40 + 19 条断言**：37 个工具注册契约 / 参数校验 / 超时预算 / fc_headless 回执折算 / TechDraw 回执解析；README / SKILL / locale / package / 矩阵与工具面一致；VERSION / market-entry.json 当前状态 | 否，秒级 |
 | 端到端 | `tests/e2e.mjs` | **全流程**真连 FreeCAD 跑：建模 / 体检 / 六格式导出（含回读校验）/ 测量 / 异步 / 对象 CRUD / FEM / 快照恢复 / 注释 / 网格 / 草图 / 参数表 / 特征树 / pattern+chamfer / **TechDraw 工程图（PDF/SVG + 尺寸标注 + 复导出）** / **法兰盘整包验收（走工具层）** / **装配 e2e（`tests/e2e-assembly.mjs`：create → ground → add_joint → drive → release → explode → resume）** / **无头 e2e（`tests/e2e-headless.mjs`：freecadcmd 子进程七段，全程不需要 GUI）** | 是，2–4 分钟（无头段除外） |
 | 行为矩阵 | `tests/BEHAVIOR_MATRIX.md` | 一张表追溯「每个工具 → 底层方法 → 哪些测试覆盖」，**不允许有没覆盖的工具** | — |
 
@@ -157,6 +157,7 @@ fc_scene_info      # 看现在开着什么文档
   **提示词按 code 分支，不用匹配中文文本**。码表在 `lib/envelope.js` 的 `CODES`（成功子状态码如
   `AUDIT_PASS` / `AUDIT_WARN` / `MESH_PASS` / `SKETCH_UNDERCONSTRAINED` / `LAUNCH_READY`）。
   查询类工具报告「被查的东西失败了」时 `ok` 仍为 true（查询成功），结论看 `code` / `text`。
+  v2.11.0 起 37 个工具的每条返回路径都用 `lib/receipt.js` 的 `ok(code, text, extra)` / `fail(code, text, extra)` 显式声明；`classifyReceipt()` 只在旧工具 / 第三方扩展没声明时兜底。工具清单在 `lib/manifest.js`，`npm run docs:gen` 生成 README / README.en / DETAIL / BEHAVIOR_MATRIX 的工具表（`docs:check` + `tests/docs.mjs` 断言无漂移）。
 - **出口消毒门**：AI 拿到的回执如果含 `NaN` / `Infinity` / `undefined`，整条通信链路会崩。
   插件在出口统一折成安全值并标注「已消毒」——一个字段写错，不该让整条通道不可用。
 - **超时 ≠ 失败**：FreeCAD 运算在 GUI 线程跑、会卡界面（正常）。超时回执明确告诉你
@@ -171,56 +172,66 @@ fc_scene_info      # 看现在开着什么文档
 - **能力矩阵**：`fc_health` 不只报 RPC 通不通，还按 `ok / degraded / unavailable / unknown` 报
   rpc / gui_dispatch / sync_exec / async_jobs / viewport / fem / parts / launch / export / access 和每个工具的状态；
   缺失时给 detail + fix，显式说明不支持，而不是跑到一半才失败。
+  restricted 下 export / fem / parts 能力行与写工具行统一标 degraded；FEM 探测结果 TTL 缓存 5 分钟，GUI 忙时跳过 `execute_code` 探测（`T.health` 60s）。
 - **dry_run 预检**：`fc_sketch` / `fc_spreadsheet` / `fc_partdesign` / `fc_assembly` 的写 action 可传 `dry_run=true`：
   在文档的临时副本上真实执行并校验，原文档不动；回执标 `dry_run: true · 已回滚`。
 - **测量 / 干涉检查**：`fc_measure` 支持 `distance`（对象或 Face/Edge/Vertex 最短距离）、`angle`（边/面夹角）、
   `diameter`（圆边 / 圆弧 / 圆柱面）、`interference`（a+b 或 objects 两两重叠体积）；干涉命中返回 `INTERFERENCE_FOUND`。
   `timeout` 参数（秒）默认 300、上限 1800——45 对齿轮干涉实测 121s，默认 90s 的 addon 超时会截断回执。
+- **CI**：`.github/workflows/ci.yml` 跑 `npm test` + `e2e-headless`（windows-latest 装 FreeCAD，真实 freecadcmd 子进程）；GUI e2e（e2e / assembly / enclosure）走 `.github/workflows/nightly-gui.yml`（self-hosted runner + 可见桌面会话）。
 
 ---
 
+<!-- docs:gen:readme-tools:start -->
 ## 工具一览（37 个 = 13 读 + 24 写）
 
 ### 诊断 / 只读（13）
 
 | 工具 | 说明 |
 |---|---|
-| `fc_health` | RPC 可达性、addon/协议版本、daemon 状态、FEM 工具链、零件库、Python 路径、无头通道（freecadcmd 探测）+ **能力矩阵**（每类能力 / 每工具 ok / degraded / unavailable / unknown，缺失给 detail + fix） |
-| `fc_launch` | 诊断 FreeCAD 开没开 / addon RPC 通不通 + FreeCAD.exe 探测；显式 `launch=true` 代为拉起 GUI（进程不受插件管理） |
+| `fc_health` | RPC 可达性、addon/协议版本、daemon 状态、FEM 工具链、零件库、Python 路径、无头通道 + 能力矩阵（每类能力 / 每工具 ok·degraded·unavailable·unknown，缺失给 detail+fix） |
+| `fc_launch` | FreeCAD 启动诊断 / 拉起：探 host:port + ping addon；launch=false 只诊断（FreeCAD.exe + addon 探测），launch=true detached 拉起并等就绪（就绪 / 端口开但 addon 不应答 / 端口没开 三态回执） |
 | `fc_scene_info` | 打开的文档 + 每文档对象数量 / 类型分布 / 前 15 个名字 |
 | `fc_rt_see` | 活动视口截图（标准视角 / 对焦对象）→ 图像附件；帧去重 |
-| `fc_audit` | 带 Shape 对象体检：valid / 实体 / 体积 / 面积 / 包围盒 / 面数 → solid-ok / shell / invalid |
-| `fc_audit_mesh` | 网格体检（3D 打印前质量门）：水密 / 非 manifold / 自交 / 非法点 / 朝向 → PASS / FAIL |
-| `fc_measure` | 测量 / 干涉检查：`distance`（对象或 Face/Edge/Vertex 最短距离）· `angle`（边/面夹角 + 锐角）· `diameter`（圆边/圆弧/圆柱面）· `interference`（a+b 或 objects 两两查重叠体积）；`timeout`（秒，默认 300，上限 1800） |
-| `fc_obj_get` | 对象完整序列化（全属性 / Placement / Shape / ViewObject） |
-| `fc_selection` | 读你在 GUI 里的选择锚点（对象 + 子元素 + 拾取点） |
-| `fc_task_status` | 同步 GUI 任务轮询（`fc_rt_do` 超时后按 task_id 取最终结果） |
-| `fc_rt_job` | 异步任务状态（running / done / failed + traceback） |
-| `fc_parts_list` | 零件库 .FCStd 列表 |
-| `fc_comment_list` | 列空间注释（默认不含已解决） |
+| `fc_audit` | 带 Shape 对象体检：valid / 实体 / 体积 / 面积 / 包围盒 / 面数 → solid-ok / shell / invalid，总体 PASS / WARN / FAIL |
+| `fc_rt_job` | 异步任务状态轮询（running / done / failed + traceback；不给 job_id = 列全部） |
+| `fc_obj_get` | 对象完整序列化（全属性 / Placement / Shape / ViewObject；超长自动摘要） |
+| `fc_selection` | 读用户 GUI 选择锚点（object_name + subelement + position） |
+| `fc_task_status` | 同步 GUI 任务轮询（fc_rt_do 超时后按 task_id 取最终结果） |
+| `fc_parts_list` | 零件库 .FCStd 列表（相对路径；未装库返回空） |
+| `fc_comment_list` | 列空间注释（默认不含已解决；可按 status / object_name / thread_id 过滤） |
+| `fc_audit_mesh` | 网格体检（3D 打印前质量门）：solid / 非流形 / 自交 / 非法点 / 邻接 / 朝向 / 分量 / facets / volume / area → PASS / FAIL |
+| `fc_measure` | 测量 / 干涉检查：distance（对象或 Face/Edge/Vertex 最短距离）· angle（边/面夹角 + 锐角）· diameter（圆边/圆弧/圆柱面）· interference（a+b 或 objects 两两查重叠体积）；timeout 秒（默认 300，上限 1800） |
 
 ### 执行 / 写入（24）
 
 | 工具 | 说明 |
 |---|---|
 | `fc_rt_do` | GUI 线程执行 Python（print 回传；可选 timeout / rollback） |
-| `fc_rt_do_async` | 后台线程执行重活（立即返回 job_id；写文档走 `commit(fn)`） |
-| `fc_obj_create` / `fc_obj_edit` / `fc_obj_delete` | 结构化建 / 改 / 删对象（事务回滚 + 有效性校验 + 受限模式策略） |
-| `fc_export` | glb / step / stl / 3mf / iges / brep 导出（STL 精度可调），回执含 path + bytes + md5；**默认重开文件回读校验**（exists / valid / solids / volume / bbox 与源比对；step / brep 严格体积，iges 曲面制豁免实体体积；失败 `EXPORT_VERIFY_FAILED`） |
-| `fc_snapshot` / `fc_restore` | 文档备份点 / 回滚（saveCopy + open） |
-| `fc_fem_run` | CalculiX FEM 求解（vonMises / 位移摘要） |
-| `fc_part_insert` | 从零件库插入零件 |
-| `fc_reload_document` | 重开文档拾取外部改动 |
-| `fc_comment_create` / `update` / `delete` / `confirm` | 空间注释：3D 标记 + sidecar 持久化；open → proposed → resolved |
-| `fc_mesh_repair` | 网格修复（补洞 / 去重 / 法线 → 新 Mesh::Feature） |
-| `fc_sketch` | Sketcher 约束草图：create / add（几何 + 约束）/ set_datum / delete_constraint / status → solve 码 + DoF + 全约束校验 + 面积；`dry_run=true` 预检后回滚 |
-| `fc_spreadsheet` | 参数表：create / set（cells + alias + 公式）/ status / bind（对象属性 ← 表达式）/ unbind；`dry_run=true` 预检后回滚 |
-| `fc_partdesign` | 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ status；pattern 支持 `pattern_kind=linear`（间距阵列）与 `pattern_kind=polar`（PolarPattern 圆周阵列：angle 总角度默认 360 + occurrences）；失败事务回滚；`dry_run=true` 预检后回滚 |
-| `fc_assembly` | 原生装配 Assembly：create / add_part（移入或 App::Link）/ ground / add_joint（Fixed·Revolute·Cylindrical·Slider·Ball·Distance·Parallel·Perpendicular·Angle，显式 JCS：point + Z 轴 + 可选 x_axis）/ solve / status / drive（Revolute 角度 deg · Slider 距离 mm）/ release / suppress / delete / explode / resume → solve 返回码 + components + joints；重开后自动 heal 损坏的关节 ViewObject.Proxy；Parallel 为 experimental（初始位形敏感）、Perpendicular 不能处理两 JCS 平行的初始位形（见 LIMITATIONS）；`dry_run=true` 预检后回滚 |
-| `fc_enclosure` | 外壳生成 · 契约 op：板子尺寸 → 自动出盒 + 卡扣，一次调用自带五关验收判据（fit 板装得进 / holes 实测孔距 / snap 抬盖测试锁得住 / audit 实体 / mesh 水密）；给 board 预设名（rpi4b / rpi5 / zero2w，预设带 cav_z）或 board_w/h + mount_pitch_x/y + ports（含 usb_stack 叠层 / mini_hdmi / micro_usb）；closure: snap（悬臂卡扣，45° lead-in 斜坡 + undercut 卡肩）/ press（压合定位唇）；内建 z 带避让（接口开孔带与卡扣窗口带自动错开）；v2.6.0 造型：接口按真实高度独立开窗（圆角 + 外口倒角）、外竖边圆角 + 接缝/底边/顶边倒角、默认双卡扣（auto 选端口最少的对边）+ 无卡扣边指槽；v2.7.0 host 参数校验（数值有限为正 / ports 形状·边界·重叠 / snap 带冲突 → INVALID_ARGS）+ timeout 可选（默认 300s / 上限 1800s）；`dry_run=true` 预检后回滚 |
-| `fc_headless` | **无头通道**：spawn 独立 freecadcmd 进程跑 Python（code 内联或 script 文件路径，二选一；doc 可选 .FCStd 先开文档再跑）。无 GUI / 无视口 / 不占 GUI 线程——批处理 / CI / 无桌面会话用；脚本调 `fc_hl_emit({...})` 回结构化结果，异常折成 ok:false 带 traceback（freecadcmd 未捕获异常 exit code 仍是 0，失败检测只认 `FC_HL_JSON` 标记）；截图 / 选择 / ShapeColor 等 GUI-only 能力无头不可用；不经 addon，不受 access_policy 限制；timeout 默认 300s / 上限 1800s |
-| `fc_techdraw_export` | **TechDraw 工程图（v2.10.0 恢复，GUI 通道）**：建页（默认 ISO A4 横版模板，带图框 + 标题栏）+ 投影视图（views: front/back/top/bottom/left/right/iso，按象限铺开）→ 导出 PDF/SVG；自动回填标题栏（图名 / 日期 / 比例）；`page` 给定时复导出已有页面（忽略 objects/views/scale/title/template）；`format` 只支持 pdf/svg；`timeout` 默认 300s / 上限 1800s |
-| `fc_techdraw_dimension` | **TechDraw 尺寸标注（v2.10.0 恢复，GUI 通道）**：给已有 TechDraw 页面的投影视图加一条 `DrawViewDimension`——`type`: Distance / DistanceX / DistanceY / Radius / Diameter / Angle / Angle3Pt；`refs` 是 0 基子元素名（如 `Edge0`、`Vertex0,Vertex2`、`Edge0,Edge1`）；`page` / `view` 不给 = 最后一个页面 / 页面里唯一的 DrawViewPart；`x` / `y` 文字位置（不给 = 自动）；`format` FormatSpec（默认 `%.2w`）；`measure_type` Projected / True；`label` 新对象名；加完用 `fc_techdraw_export(page=…)` 复导出 |
+| `fc_export` | glb / step / stl / 3mf / iges / brep 导出（STL 精度可调），回执含 path + bytes + md5；默认回读校验，失败 EXPORT_VERIFY_FAILED |
+| `fc_rt_do_async` | 后台线程执行重 OCCT 活（立即返回 job_id；写文档走 commit(fn)） |
+| `fc_obj_create` | 结构化建对象：TypeId + 属性字典（事务回滚 + 有效性校验 + 受限模式策略） |
+| `fc_obj_edit` | 结构化改对象属性（单事务，失败整体回滚） |
+| `fc_obj_delete` | 删对象（被引用对象会报错） |
+| `fc_snapshot` | 文档备份点（saveCopy 存当前状态，path + bytes + md5 回执） |
+| `fc_restore` | 从快照回滚（自动 pre_restore 安全快照 → 关文档 → 重开快照） |
+| `fc_fem_run` | CalculiX FEM 求解（vonMises / 位移摘要；ccx / gmsh 用 FreeCAD 自带二进制） |
+| `fc_part_insert` | 从零件库插入零件（mergeProject；路径越界拒绝） |
+| `fc_reload_document` | 重开文档拾取外部改动（重开按文件名干命名） |
+| `fc_comment_create` | 建空间注释（3D 标记 + sidecar 持久化；anchor 不传 = 用 GUI 当前选择） |
+| `fc_comment_update` | 改注释正文 / 类别 / 状态 / 解决备注（status 只能 open / resolution_proposed） |
+| `fc_comment_delete` | 删注释（视口标记 + sidecar 记录一并移除） |
+| `fc_comment_confirm` | 确认解决（标记 resolved；须先 resolution_proposed；addon 本意是用户确认） |
+| `fc_mesh_repair` | 网格修复：去重去非法点 → removeNonManifolds → fixSelfIntersections → harmonizeNormals → fillupHoles → 新 Mesh::Feature（before / after 体检回执） |
+| `fc_sketch` | Sketcher 约束草图：create / add / set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突·冗余索引 + closed + area + bbox；dry_run 预检回滚 |
+| `fc_spreadsheet` | Spreadsheet 参数表：create / set（cells + alias + 公式）/ status / bind（对象属性 ← 表达式）/ unbind；dry_run 预检回滚 |
+| `fc_partdesign` | PartDesign 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ status；pattern 支持 linear 与 polar（PolarPattern 圆周阵列）；失败事务回滚；dry_run 预检 |
+| `fc_assembly` | 原生装配 Assembly（Ondsel 求解器）：create / add_part / ground / add_joint（9 种关节，显式 JCS）/ solve / status / drive / release / suppress / delete / explode / resume；失败事务回滚；dry_run 预检 |
+| `fc_enclosure` | 外壳生成契约 op：板子尺寸 → 自动出盒 + 卡扣，一次调用自带五关验收判据（fit / holes / snap / audit / mesh）；board 预设 rpi4b / rpi5 / zero2w 或 board_w/h + ports；closure snap / press；dry_run 预检 |
+| `fc_headless` | 无头通道：spawn 独立 freecadcmd 进程跑 Python（code 内联或 script 文件；doc 可选 .FCStd 先开）。无 GUI / 无视口 / 不占 GUI 线程；失败按 kind 分码（HEADLESS_CHANNEL / TIMEOUT / NO_RESULT / SPAWN） |
+| `fc_techdraw_export` | TechDraw 工程图导出（GUI 通道）：建页（默认 ISO A4 横版模板 + 标题栏）+ 投影视图（views: front/back/top/bottom/left/right/iso）→ PDF/SVG；自动回填标题栏；page 复导出已有页面；format 只支持 pdf/svg |
+| `fc_techdraw_dimension` | TechDraw 尺寸标注（GUI 通道）：给已有页面的投影视图加 DrawViewDimension——Distance / DistanceX / DistanceY / Radius / Diameter / Angle / Angle3Pt；refs 0 基子元素名；page / view 缺省自动；x / y 文字位置 |
+<!-- docs:gen:readme-tools:end -->
 
 ---
 

@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 测试：unit 177 → 180（CODES 字面量 ⊆ 码表 / headless kind → code / skill 改文件即读新正文）；docs 16 → 17（LIMITATIONS 旧句回归）。host 37 不变。
 - 新增评审文档 `docs/REVIEW-20261222.md`（结构 / 功能面 / 问题清单 / 优化建议）。
 
+### Changed（v2.11.0 契约收敛，P1）
+- **信封显式化**：新增 `lib/receipt.js`（`ok(code, text, extra)` / `fail(code, text, extra)`，校验码表语义）；`lib/envelope.js` 新增 `rpcFailCode(r)` 与 `NO_VIEW` / `ATTACHMENT_FAILED` / `NO_SELECTION` 码；`_format.js` 新增 `sketchVerdict(info)` / `commentFailCode(r, res)`；`applyEnvelope` 尊重显式 ok/code，显式 `details` 并入 `error.details`。37 个工具的每条返回路径都改为 `ok()/fail()` 显式声明（不再依赖中文正则分类；`classifyReceipt` 仅作旧工具兜底）。
+- **拆单体**：`lib/tool-specs.js` 3,379 行 → 组装入口（`createToolSpecs` + `TOOL_ORDER` + re-export）；37 个工具规格拆到 `lib/tools/*.js`（health / scene / objects / comments / audit / export / sketch / spreadsheet / partdesign / assembly / fem / enclosure / headless + `_constants` / `_env` / `_shared` / `_format` / `_fem-probe`）。`lib/scripts.js` 3,677 行 → re-export；脚本生成器拆到 `lib/scripts/*.js`（audit / measure / export / doc / sketch / spreadsheet / partdesign / assembly / enclosure + `_shared`）。旧 import 路径不变。
+- **文档生成**：新增 `lib/manifest.js`（37 工具清单：family / mode / 中英摘要 / 方法 / e2e / notes）+ `lib/docs-gen.js` + `scripts/docs-gen.mjs`；`npm run docs:gen` 从 manifest 生成 README.md / README.en.md / DETAIL.md / BEHAVIOR_MATRIX.md 的工具表（HTML 注释标记区域），`npm run docs:check` 与 `tests/docs.mjs` 断言「已提交文档 == 重新生成结果」。
+- **描述瘦身**：37 个工具 description 全部 ≤ 250 字符（合计 14,340 → 6,693 字符，约 −53%）；长坑细节留在 references；新增第 11 份 reference `skills/freecad-modeling/references/enclosure.md`，assembly.md / headless.md 补齐边界说明。
+- **fc_health 降本**：`T.health` 40s → 60s；FEM 探测结果 TTL 缓存 5 分钟（`lib/tools/_fem-probe.js`，只缓存成功结果；`cfg.femProbeTtlMs` / `cfg.femProbeNow` 测试接缝）；GUI 忙（quiescent=false 或 gui_dispatch.state=busy/stuck）时跳过 execute_code 探测，不占 GUI 线程。
+- **能力矩阵一致性**：restricted 下 `matrix.export` / `matrix.fem` / `matrix.parts` 也标 degraded（与同一份文本里 fc_export / fc_fem_run / fc_part_insert 工具行同口径）；fc_parts_list 仍为只读 ok。
+- **CI**：`.github/workflows/ci.yml` 新增 `e2e-headless` job（windows-latest + choco 装 FreeCAD → `FC_FREECAD_CMD` → `node tests/e2e-headless.mjs`）；新增 `.github/workflows/nightly-gui.yml`（self-hosted + nightly / workflow_dispatch 跑 GUI e2e）。
+- 测试：unit 180 → 186（receipt 助手 / 显式 code 扫描 / sketchVerdict·commentFailCode / FEM 探测 TTL 缓存与 GUI 忙跳过 / 能力矩阵 restricted 一致性）；host 37 → 40（描述 ≤250 字符 / 37 工具显式 ok·code / fc_health 缓存）；docs 17 → 19（manifest 一致性 / docs:gen 无漂移）。
+
 ## [2.10.0] - 2026-12-22
 
 ### Added

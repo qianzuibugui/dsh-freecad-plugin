@@ -18,3 +18,33 @@ jobs:
       # unit / host / docs 都不需要 FreeCAD：unit 含生成脚本的 python -m py_compile 语法门。
       - name: Unit + host + docs tests (no FreeCAD)
         run: npm test
+
+  # v2.11.0：无头 e2e 进 CI——全程不需要 GUI / 视口 / addon RPC，只 spawn freecadcmd 子进程。
+  # 需要带 Assembly 工作台的 FreeCAD 1.x（tests/e2e-headless.mjs E 段用 Assembly::AssemblyObject）。
+  e2e-headless:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install FreeCAD (Chocolatey)
+        shell: pwsh
+        run: choco install freecad -y --no-progress
+      - name: Locate freecadcmd.exe and export FC_FREECAD_CMD
+        shell: pwsh
+        run: |
+          $roots = @('C:\Program Files', 'C:\Program Files (x86)', (Join-Path $env:LOCALAPPDATA 'Programs'))
+          $hits = foreach ($r in $roots) {
+            Get-ChildItem -Path (Join-Path $r 'FreeCAD*\bin\freecadcmd.exe') -ErrorAction SilentlyContinue
+          }
+          $cmd = $hits | Select-Object -First 1
+          if (-not $cmd) { throw 'freecadcmd.exe not found after choco install freecad' }
+          Write-Host "freecadcmd = $($cmd.FullName)"
+          "FC_FREECAD_CMD=$($cmd.FullName)" | Out-File -Append -FilePath $env:GITHUB_ENV -Encoding utf8
+          & $cmd.FullName --version
+      - name: Headless e2e (real freecadcmd subprocess, no GUI)
+        run: node tests/e2e-headless.mjs

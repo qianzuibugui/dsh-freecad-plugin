@@ -256,3 +256,4 @@ fc_techdraw_export: doc_name=flange, page=Page_…, format="pdf"   # 复导出�
 - **PartDesign 特征树**——草图驱动的实体建模（Pad / Pocket / Fillet / Chamfer / Pattern 线性 + 圆周）→ `references/partdesign.md`：Body + 草图 + 特征配方、Pocket 方向坑、Fillet/Chamfer 边引用、Pattern（linear / polar）、事务回滚、实测坑。
 - **原生装配**——多零件关节约束 + 求解 + 驱动（曲柄滑块 / 四连杆 / 机构）→ `references/assembly.md`：create / add_part / ground / add_joint（显式 JCS）/ solve / drive / release / explode、solve 返回码、驱动符号约定、重开后 ViewObject.Proxy 损坏的 heal、实测坑。
 - **TechDraw 工程图**——出 2D 工程图（PDF/SVG）+ 尺寸标注 → `references/techdraw.md`：fc_techdraw_export 建页 / 投影视图 / 标题栏回填 / page 复导出、fc_techdraw_dimension 的 7 种 type + 0 基 refs、自动定位、实测坑（doubleClicked + updateGui / 切回 3D / EditableTexts 只写不读）。
+- **外壳生成**——板子尺寸 → 自动出盒 + 卡扣（rpi4b / rpi5 / zero2w 或自定义）→ `references/enclosure.md`：board 预设 / ports / closure snap·press / 五关判据（fit / holes / snap / audit / mesh）/ z 带避让 / 造型参数 / dry_run / 实测坑。

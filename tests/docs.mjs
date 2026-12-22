@@ -12,6 +12,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createToolSpecs, VERSION } from '../lib/tool-specs.js';
+import { TOOL_MANIFEST, READ_TOOLS, WRITE_TOOLS } from '../lib/manifest.js';
+import { checkDocs } from '../lib/docs-gen.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
@@ -69,16 +71,17 @@ t('docs: README.en.md 同步', () => {
     assert.equal(DXF_RE.test(s), false, 'README.en 仍提到已移除的 DXF');
 });
 
-t('docs: SKILL.md 同步，references 10 份且含 techdraw.md', () => {
+t('docs: SKILL.md 同步，references 11 份且含 techdraw.md / enclosure.md', () => {
     const s = read('skills/freecad-modeling/SKILL.md');
     assert.ok(s.includes(names.length + ' 个'), 'SKILL 应写 ' + names.length + ' 个');
     assert.equal(REMOVED_RE.test(s), false, 'SKILL 仍提到已移除工具');
     assert.equal(DXF_RE.test(s), false, 'SKILL 仍提到已移除的 DXF');
     const refs = readdirSync(path.join(root, 'skills/freecad-modeling/references')).filter((f) => f.endsWith('.md'));
-    assert.equal(refs.length, 10, 'references 应为 10 份: ' + refs.join(','));
+    assert.equal(refs.length, 11, 'references 应为 11 份: ' + refs.join(','));
     assert.ok(refs.includes('assembly.md'), 'references 缺 assembly.md');
     assert.ok(refs.includes('headless.md'), 'references 缺 headless.md');
     assert.ok(refs.includes('techdraw.md'), 'references 缺 techdraw.md');
+    assert.ok(refs.includes('enclosure.md'), 'references 缺 enclosure.md');
     assert.ok(s.includes('fc_assembly'), 'SKILL 应提到 fc_assembly');
     assert.ok(s.includes('fc_headless'), 'SKILL 应提到 fc_headless');
     assert.ok(s.includes('fc_techdraw_export'), 'SKILL 应提到 fc_techdraw_export');
@@ -190,6 +193,25 @@ t('docs: index.js 已拆分为薄入口，工具面在 lib/tool-specs.js', () =>
     assert.ok(s.includes('daemon-watchdog'), 'index.js 应保留 daemon 看护');
     assert.equal(REMOVED_RE.test(s), false, 'index.js 仍提到已移除工具');
     assert.ok(existsSync(path.join(root, 'lib/tool-specs.js')), 'lib/tool-specs.js 不存在');
+});
+t('docs: manifest 与 createToolSpecs 工具面一致（名字集合 / 读+写计数 / key）', () => {
+    assert.equal(TOOL_MANIFEST.length, names.length, 'manifest 工具数=' + TOOL_MANIFEST.length);
+    assert.deepEqual(TOOL_MANIFEST.map((m) => m.name).sort(), [...names].sort(), 'manifest 名字集合与工具面不一致');
+    assert.equal(new Set(TOOL_MANIFEST.map((m) => m.key)).size, TOOL_MANIFEST.length, 'manifest key 重复');
+    assert.equal(READ_TOOLS.length, READ_N, 'manifest 读工具数=' + READ_TOOLS.length);
+    assert.equal(WRITE_TOOLS.length, WRITE_N, 'manifest 写工具数=' + WRITE_TOOLS.length);
+    for (const m of TOOL_MANIFEST) {
+        assert.ok(m.summary && m.summaryEn && m.method && m.family, m.name + ' manifest 字段不完整');
+        assert.ok(m.mode === 'read' || m.mode === 'write', m.name + ' mode');
+    }
+});
+t('docs: 工具表 == manifest 重新生成结果（npm run docs:gen 无漂移）', () => {
+    const drift = checkDocs(root);
+    assert.deepEqual(drift, [], '以下文档与 lib/manifest.js 生成结果不一致（运行 npm run docs:gen）: ' + drift.join(', '));
+    const pkg = JSON.parse(read('package.json'));
+    assert.equal(pkg.scripts['docs:gen'], 'node scripts/docs-gen.mjs');
+    assert.equal(pkg.scripts['docs:check'], 'node scripts/docs-gen.mjs --check');
+    assert.ok(existsSync(path.join(root, 'scripts/docs-gen.mjs')), 'scripts/docs-gen.mjs 不存在');
 });
 
 t('docs: 文档里的测试计数与实际一致（unit / host 实测）', () => {
