@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.1] - 2026-12-22
+
+### Fixed
+
+- **`fc_headless` 重 stdout 下结果标记丢失**（实测缺陷：6 文档循环 + 大量 OCCT 导出统计后只在结尾 `fc_hl_emit` 一次 → stdout 里 FC_HL_JSON 标记缺失、连退出横幅都丢，回执折成 `HEADLESS_NO_RESULT` 但作业实际已完成；循环内逐次 emit 则稳定）。harness 改**双通道**：`fc_hl_emit` 除打标记外把同内容写 `<script>.result.json`；父进程 stdout 无标记时从 result 文件恢复（`meta.warning` 注明），作业结束统一清理两个临时文件。+2 单测（恢复路径假 spawn 回归 / wrapper 双通道契约）。
+- 同步修正 `buildHeadlessScript` 旧断言（标记经 `_line` 单变量承载）。
+
+### Added
+
+- **`skills/freecad-modeling/references/parts-library.md`**（第 13 份 reference）：零件库目录与递归大写 `.FCStd` 语义（小写不列出，实测）、`fc_part_insert` mergeProject + 防越界、建库三条路（社区全量 / sparse checkout / 自建）、社区零件约定（分类子目录 / 双格式 / 参数化简单 / 作者许可属性）、库即代码构建器（工作区 `parts-library/` catalog + 幂等构建器）、headless 标记坑、GUI 浏览器宏用法。SKILL.md 深水参考加对应分支。
+- 本机 FreeCAD 安装 `PartsLibrary.FCMacro` 到 macros 目录并预置库目录参数（`User parameter:Plugins/parts_library` destination），GUI 浏览器免首次对话框。
+
+### Changed
+
+- 版本 3.1.0 → 3.1.1；单测 217 → **219**（headless 双通道恢复 + wrapper 契约）；host 69 / docs 19 不变；references 12 → **13**（docs.mjs 断言同步）。**工具面保持 40（14 读 + 26 写），无运行时契约变更。**
+
 ## [3.1.0] - 2026-12-22
 
 ### Fixed

@@ -1,6 +1,6 @@
 # dsh-freecad-plugin 行为矩阵（测试覆盖追溯）
 
-> 当前版本：v3.1.0 · 40 个工具
+> 当前版本：v3.1.1 · 40 个工具
 
 本插件的测试分**四层**，各自验证不同的东西：
 
@@ -78,7 +78,7 @@ $base = '<本目录绝对路径>'
 
 > **端到端组合验收（法兰盘）**：`fc_spreadsheet` + `fc_sketch` + `fc_partdesign` + `fc_rt_do` + `fc_audit` + `fc_audit_mesh` + `fc_export` → ✓ `flange_build` / `flange_change` / `flange_audit` / `flange_mesh_audit` / `flange_step` / `flange_stl`；参数化建模 + 改参数重算体积断言 + solid-ok + 网格 PASS + STEP/STL 两件套 md5；v2.0.0 起走工具包装层。
 
-## unit.mjs 覆盖（217 断言）
+## unit.mjs 覆盖（219 断言）
 
 - **auditScript**：FC_AUDIT_JSON 标记 / 遍历文档对象 / 无实体体积 None / 忽略草图·基准·Origin 辅助对象 / isNull 容错
 - **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / **iges·brep→Part.export+Part.read 回读（v2.8.0：structure_ok 豁免 iges solids、brep 严格体积）** / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记 / **默认回读校验 + verify=false 跳过**

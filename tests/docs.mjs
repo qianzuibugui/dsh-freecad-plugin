@@ -58,18 +58,19 @@ t('docs: README.en.md 同步', () => {
     assert.equal(DXF_RE.test(s), false, 'README.en 仍提到已移除的 DXF');
 });
 
-t('docs: SKILL.md 同步，references 12 份且含 techdraw.md / enclosure.md / deliver.md', () => {
+t('docs: SKILL.md 同步，references 13 份且含 techdraw.md / enclosure.md / deliver.md / parts-library.md', () => {
     const s = read('skills/freecad-modeling/SKILL.md');
     assert.ok(s.includes(names.length + ' 个'), 'SKILL 应写 ' + names.length + ' 个');
     assert.equal(REMOVED_RE.test(s), false, 'SKILL 仍提到已移除工具');
     assert.equal(DXF_RE.test(s), false, 'SKILL 仍提到已移除的 DXF');
     const refs = readdirSync(path.join(root, 'skills/freecad-modeling/references')).filter((f) => f.endsWith('.md'));
-    assert.equal(refs.length, 12, 'references 应为 12 份: ' + refs.join(','));
+    assert.equal(refs.length, 13, 'references 应为 13 份: ' + refs.join(','));
     assert.ok(refs.includes('assembly.md'), 'references 缺 assembly.md');
     assert.ok(refs.includes('headless.md'), 'references 缺 headless.md');
     assert.ok(refs.includes('techdraw.md'), 'references 缺 techdraw.md');
     assert.ok(refs.includes('enclosure.md'), 'references 缺 enclosure.md');
     assert.ok(refs.includes('deliver.md'), 'references 缺 deliver.md');
+    assert.ok(refs.includes('parts-library.md'), 'references 缺 parts-library.md');
     assert.ok(s.includes('fc_assembly'), 'SKILL 应提到 fc_assembly');
     assert.ok(s.includes('fc_headless'), 'SKILL 应提到 fc_headless');
     assert.ok(s.includes('fc_techdraw_export'), 'SKILL 应提到 fc_techdraw_export');

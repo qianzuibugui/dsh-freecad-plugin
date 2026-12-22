@@ -50,7 +50,9 @@ t('headless: parseHeadlessMarker 坏 JSON → null；多标记取最后一个；
 t('headless: buildHeadlessScript harness 要素（reconfigure / 标记 / ensure_ascii / 异常兜底 / 默认 note）', () => {
     const src = buildHeadlessScript('print(1)');
     assert.ok(src.includes('sys.stdout.reconfigure(encoding="utf-8"'), 'reconfigure');
-    assert.ok(src.includes('print("' + HEADLESS_MARKER + '"'), '标记');
+    // v3.1.1：标记经 _line 单变量承载（stdout print + result 文件双通道同内容）
+    assert.ok(src.includes('_line = "' + HEADLESS_MARKER + '"'), '标记');
+    assert.ok(src.includes('print(_line)'), '标记 print');
     assert.ok(src.includes('ensure_ascii=True'), 'ensure_ascii');
     assert.ok(src.includes('traceback.format_exc'), '异常兜底');
     assert.ok(src.includes('except SystemExit'), 'SystemExit 放行');
@@ -272,4 +274,52 @@ ta('headless v2.11.0 P2: 同一 .FCStd 并发 → 第二个回执带 meta.warnin
         __resetFreecadCmdCache();
         rmSync(tmp, { recursive: true, force: true });
     }
+});
+
+ta('headless v3.1.1: stdout 无标记但 result 文件在 → ok:true 恢复 + warning（双通道回归）', async () => {
+    __resetFreecadCmdCache();
+    const fakeExe = 'X:\\fake-freecadcmd.exe';
+    const exists = (p) => p === fakeExe;
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'fc-hl-recover-'));
+    const { EventEmitter } = await import('node:events');
+    try {
+        const fakeSpawn = (exe, args) => {
+            const scriptPath = String(args[args.length - 1]);
+            const child = new EventEmitter();
+            child.stdout = new EventEmitter();
+            child.stderr = new EventEmitter();
+            child.kill = () => {};
+            setTimeout(() => {
+                // 模拟 v3.1.1 实测缺陷：stdout 只有 OCCT 噪声、标记丢失；harness 双通道已落 result 文件。
+                writeFileSync(scriptPath + '.result.json', HEADLESS_MARKER + '{"ok": true, "recovered": true}', 'utf8');
+                child.stdout.emit('data', Buffer.from('OCCT ****** Transferring Shape ******\n', 'utf8'));
+                child.stdout.emit('end');
+                child.stderr.emit('end');
+                child.emit('close', 0);
+            }, 5);
+            return child;
+        };
+        const r = await headlessRun({
+            userSource: 'print(1)',
+            cfgCmd: fakeExe,
+            existsImpl: exists,
+            spawnImpl: fakeSpawn,
+            tmpImpl: () => tmp,
+            timeoutMs: 60000,
+        });
+        __resetFreecadCmdCache();
+        assert.equal(r.ok, true, JSON.stringify(r).slice(0, 200));
+        assert.equal(r.result.recovered, true);
+        assert.ok(String(r.meta.warning || '').includes('result 文件恢复'), String(r.meta.warning));
+        assert.equal(existsSync(path.join(tmp, 'fc-hl-x.result.json')), false, 'result 文件应在作业结束后删除');
+    }
+    finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
+});
+t('headless v3.1.1: harness 双通道——fc_hl_emit 把标记同内容写 result 文件', () => {
+    const src = buildHeadlessScript('print(1)');
+    assert.ok(src.includes('.result.json'), 'result 文件路径');
+    assert.ok(src.includes('open(_FC_RESULT, "w"'), 'result 文件写入');
+    assert.ok(src.includes('_line = "' + HEADLESS_MARKER + '"'), '标记与 result 文件同内容');
 });

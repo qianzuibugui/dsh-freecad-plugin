@@ -2,7 +2,7 @@
 
 [English](README.en.md) · 中文
 
-**当前版本：v3.1.0**（40 个工具 · 14 读 + 26 写）
+**当前版本：v3.1.1**（40 个工具 · 14 读 + 26 写）
 
 **让 AI 直接操作你电脑上的 FreeCAD，把一句话需求变成可制造、可复算的机械零件工程包。**
 
@@ -118,12 +118,12 @@ fc_scene_info      # 看现在开着什么文档
 
 - **SKILL.md**（常驻）：四条铁律 + 完整流水线 SOP（健康检查 → 任务卡 → mm 单位 →
   建模 → 视口核对 → 体检 → FEM → 导出）+ 工具速查表。
-- **references/**（12 份，走到对应分支才读）：
+- **references/**（13 份，走到对应分支才读）：
 `sketch.md`（约束草图配方）· `spreadsheet.md`（参数表）· `partdesign.md`（特征树）· `assembly.md`（原生装配）·
 `fem-simulation.md`（FEM 完整配方）·
   `mesh-audit.md`（网格体检修复）· `spatial-comments.md`（注释生命周期）·
   `async-execution.md`（后台执行契约）· `headless.md`（无头通道契约与探针结论）·
-  `techdraw.md`（TechDraw 工程图 + 尺寸标注配方）· `enclosure.md`（外壳生成契约 op + 五关判据配方）· `deliver.md`（交付包 fc_deliver 编排 / manifest / 失败短路）。
+  `techdraw.md`（TechDraw 工程图 + 尺寸标注配方）· `enclosure.md`（外壳生成契约 op + 五关判据配方）· `deliver.md`（交付包 fc_deliver 编排 / manifest / 失败短路）· `parts-library.md`（零件库建库与插入约定）。
 
 每份 reference 都带**实测坑**——都是真踩出来的，比如：
 
@@ -143,7 +143,7 @@ fc_scene_info      # 看现在开着什么文档
 
 | 层 | 文件 | 验证什么 | 要开 FreeCAD？ |
 |---|---|---|---|
-| 纯函数 | `tests/unit.mjs` | **217 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）+ **fc_enclosure**（预设 / z 带 / 判据 / v2.6.0 接口独立开窗 / 外圆角 / 接缝倒角 / 双卡扣 / 指槽）+ v2.6.1 质量门 / 轴量测 / 事务 / 探测纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 + v2.8.0 PolarPattern / IGES·BREP 导出分支 + v2.9.0 **headless 通道**（标记解析 / base64 内嵌往返 / 候选优先级 / 缓存 / 假 spawn 三路径）+ v2.10.0 **TechDraw**（建页 / 视图 / 导出 / 切回 3D / 尺寸标注脚本）+ v2.12.0 **fc_deliver**（fake RPC 成功 / 失败短路 / manifest）/ 模板脚本 / docName 过滤 / 结构化 result + v2.13.0 **deliver-integrity**（sha256 / md5 / verifyManifest 各失败分支）+ v2.14.0 **plate / standoff 模板脚本 + verifyManifest drawing[]** + v3.0.0 **setup doctor**（diagnoseSetup 10 项判定 / 合成 facts） | 否，秒级 |
+| 纯函数 | `tests/unit.mjs` | **219 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）+ **fc_enclosure**（预设 / z 带 / 判据 / v2.6.0 接口独立开窗 / 外圆角 / 接缝倒角 / 双卡扣 / 指槽）+ v2.6.1 质量门 / 轴量测 / 事务 / 探测纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 + v2.8.0 PolarPattern / IGES·BREP 导出分支 + v2.9.0 **headless 通道**（标记解析 / base64 内嵌往返 / 候选优先级 / 缓存 / 假 spawn 三路径）+ v2.10.0 **TechDraw**（建页 / 视图 / 导出 / 切回 3D / 尺寸标注脚本）+ v2.12.0 **fc_deliver**（fake RPC 成功 / 失败短路 / manifest）/ 模板脚本 / docName 过滤 / 结构化 result + v2.13.0 **deliver-integrity**（sha256 / md5 / verifyManifest 各失败分支）+ v2.14.0 **plate / standoff 模板脚本 + verifyManifest drawing[]** + v3.0.0 **setup doctor**（diagnoseSetup 10 项判定 / 合成 facts） | 否，秒级 |
 | 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **69 + 19 条断言**：40 个工具注册契约 / 参数校验 / 超时预算 / fc_headless 回执折算 / TechDraw 回执解析 / fc_deliver 编排 / fc_deliver_verify 校验与清理范围 / drawing 正负向 / plate·standoff 参数校验 / fc_techdraw_export result；README / SKILL / locale / package / 矩阵与工具面一致；VERSION / market-entry.json 当前状态 | 否，秒级 |
 | 端到端 | `tests/e2e.mjs` | **全流程**真连 FreeCAD 跑：建模 / 体检 / 六格式导出（含回读校验）/ 测量 / 异步 / 对象 CRUD / FEM / 快照恢复 / 注释 / 网格 / 草图 / 参数表 / 特征树 / pattern+chamfer / **TechDraw 工程图（PDF/SVG + 尺寸标注 + 复导出）** / **法兰盘整包验收（走工具层）** / **装配 e2e（`tests/e2e-assembly.mjs`：create → ground → add_joint → drive → release → explode → resume）** / **无头 e2e（`tests/e2e-headless.mjs`：freecadcmd 子进程七段，全程不需要 GUI）** | 是，2–4 分钟（无头段除外） |
 | 行为矩阵 | `tests/BEHAVIOR_MATRIX.md` | 一张表追溯「每个工具 → 底层方法 → 哪些测试覆盖」，**不允许有没覆盖的工具** | — |
