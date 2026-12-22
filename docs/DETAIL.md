@@ -173,6 +173,7 @@ $exe = 'C:\Users\wy\AppData\Local\Programs\DeepSeek Harness\DeepSeek Harness.exe
 ## 路线图
 
 见 [`ROADMAP.md`](ROADMAP.md)——大方向、已做什么、接下来做什么（按优先级）、开发注意事项、开发测试流程都整合在那里。
+下一阶段执行计划（v2.13 → v3.0.0：交付包 2.0 / 工程图与模板 / 发布与部署）见 [`PLAN-v2.13.md`](PLAN-v2.13.md)。
 
 ## 与旧桥接插件的关系
 

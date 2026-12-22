@@ -258,7 +258,8 @@ fc_scene_info      # 看现在开着什么文档
 | 文件 | 给谁看 |
 |---|---|
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | **开发指南与路线图**——大方向、已做什么、接下来做什么、**踩过的坑（§四）**、开发测试流程 |
-| [`docs/PLAN.md`](docs/PLAN.md) | 分阶段开发计划（P1–P8）——交付物、验收判据、状态跟踪 |
+| [`docs/PLAN-v2.13.md`](docs/PLAN-v2.13.md) | **下一阶段开发计划（v2.13 → v3.0.0）**——交付包 2.0、工程图与模板、发布与部署；交付物 / 验收判据 / 规模 / 依赖 |
+| [`docs/PLAN.md`](docs/PLAN.md) | 历史开发计划（v0.11 → v1.0，P1–P8）——交付物、验收判据、状态跟踪 |
 | [`docs/DETAIL.md`](docs/DETAIL.md) | 架构、前置条件、故障排查、工具与配置 |
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | 宿主集成契约（出口消毒门 / daemon 看护 / 注册隔离） |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | 给 AI 看的安装指引 |

@@ -5,7 +5,8 @@
 相关文档分工：
 
 - 用户向使用说明 → [`README.md`](../README.md)、[`docs/DETAIL.md`](DETAIL.md)
-- 分阶段开发计划（v0.11 → v1.0） → [`docs/PLAN.md`](PLAN.md)
+- 下一阶段开发计划（v2.13 → v3.0.0） → [`docs/PLAN-v2.13.md`](PLAN-v2.13.md)
+- 历史开发计划（v0.11 → v1.0） → [`docs/PLAN.md`](PLAN.md)
 - 建模 / 交付 SOP → [`skills/freecad-modeling/SKILL.md`](../skills/freecad-modeling/SKILL.md)
 - 逐版变更 → [`CHANGELOG.md`](../CHANGELOG.md)
 - 测试覆盖追溯 → [`tests/BEHAVIOR_MATRIX.md`](../tests/BEHAVIOR_MATRIX.md)
@@ -134,11 +135,29 @@ DSH host（Node，index.js）
 
 ## 三、路线图（接下来做什么）
 
-> 分阶段执行计划（交付物 / 验收判据 / 规模 / 依赖）见 [`PLAN.md`](PLAN.md)。
+> 下一阶段执行计划（v2.13 → v3.0.0，交付物 / 验收判据 / 规模 / 依赖）见 [`PLAN-v2.13.md`](PLAN-v2.13.md)；v0.11 → v1.0 历史计划见 [`PLAN.md`](PLAN.md)。
 
 按「价值 / 可行性」排序，★★★ 最该先做。可行性依据是 FreeCAD 26.3 实装的工作台（`Assembly` `BIM` `CAM` `Sketcher` `Spreadsheet` `PartDesign` `Mesh` `MeshPart` `TechDraw` `FEM` …，见安装目录 `Mod\`）。
 
 > 已完成：v2.3.0 `fc_enclosure` 外壳生成契约 op · v2.4.0 rpi5 预设 · v2.5.0 zero2w 预设 · v2.6.0 外壳造型优化 · **v2.6.1 质量门 / 诊断 / 事务纠偏** · **v2.7.0 参数可靠性** · **v2.8.0 常用建模能力补齐（PolarPattern / iges·brep / 关节 smoke）** · **v2.9.0 无头通道（`fc_headless`）** · **v2.10.0 恢复 TechDraw 工程图（`fc_techdraw_export` / `fc_techdraw_dimension`）**。**Assembly 装配已于 v2.2.0 完成**（`fc_assembly`，见 §二）。
+
+### ★★★ v2.13.0 计划（下一版，未开始）：交付包 2.0
+
+- **目标**：从「能交付」到「交付可信」——`fc_deliver` 支持六格式（`step / stl / 3mf / glb / iges / brep`，默认仍 `step,stl`）、manifest `@2`（新增 `sha256` / 版本来源 / 参数摘要，保留旧字段）、只读交付校验器 `fc_deliver_verify`（第 39 个工具，读）、可选 `cleanup_on_failure`（默认 `false`，只删本次调用新建的文件）。
+- **验收**：host fake RPC 覆盖六格式 / 非法格式不发起 RPC / manifest @2 / 校验器各失败分支 / 清理范围；真实 GUI e2e 用 flange 模板六格式交付 → `DELIVER_PASS` → verify pass → 篡改副本失败；工具面 39 = 14 读 + 25 写。
+- **规模 / 依赖**：M（约 1 周），无前置依赖，立即开工。详见 [`PLAN-v2.13.md`](PLAN-v2.13.md) §2。
+
+### ★★ v2.14.0 计划（未开始）：工程图并入交付 + 模板库 2.0
+
+- **目标**：`fc_deliver` 增加默认关闭的 `drawing` 块（TechDraw PDF / SVG，GUI-only，失败 `DELIVER_DRAWING_FAILED` 并短路）；新增 `plate`（矩形安装板）与 `standoff`（圆柱隔柱）模板，host 校验 + 脚本事务 + 独立体积断言。
+- **验收**：drawing 参数校验与失败短路；plate / standoff 非法参数 `INVALID_ARGS` 不发起 RPC、合法模板 1 solid 且体积误差 < 0.01 mm³；真实 GUI e2e 交付 PDF/SVG 并进入 manifest；不启用 drawing 时 v2.13 行为不变。
+- **规模 / 依赖**：M/L（约 1.5–2 周），依赖 v2.13 的 manifest @2 与校验器。详见 [`PLAN-v2.13.md`](PLAN-v2.13.md) §3。
+
+### ★ v3.0.0 计划（未开始）：发布与部署
+
+- **目标**：新增只读 `scripts/setup-doctor.mjs` / `npm run setup:check`（探测 FreeCAD / freecadcmd / Python / addon / RPC 并给修复步骤，不自动安装）；新增仅 `workflow_dispatch` + 手动审批的 `release.yml`；补 `docs/MIGRATION.md` 与 GUI nightly 运行手册。
+- **验收**：setup doctor 本机报告健康、伪造缺失路径给可执行指引、无网络；release workflow dry-run 通过且版本不一致时门禁失败；`npm pack --dry-run` 包含 `client.js` / `lib/config.js` / references / docs；全新 profile 按迁移说明可装好并跑 `fc_health`。
+- **规模 / 依赖**：M（约 1 周），依赖 v2.14 契约稳定。详见 [`PLAN-v2.13.md`](PLAN-v2.13.md) §4。
 
 ### ★★★ v2.12.0 已完成的交付与模板
 

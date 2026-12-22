@@ -286,7 +286,8 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 |---|---|
 | [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) | **Known limitations and "what this is not"** — read before relying on exports or filing bugs |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | **Development guide and roadmap** — direction, done, next, **pitfalls hit (§4)**, dev/test workflow |
-| [`docs/PLAN.md`](docs/PLAN.md) | Phased development plan (P1–P8) — deliverables, acceptance criteria, status tracking |
+| [`docs/PLAN-v2.13.md`](docs/PLAN-v2.13.md) | **Next-stage development plan (v2.13 → v3.0.0)** — delivery package 2.0, drawings and templates, release and deployment; deliverables / acceptance criteria / size / dependencies |
+| [`docs/PLAN.md`](docs/PLAN.md) | Historical development plan (v0.11 → v1.0, P1–P8) — deliverables, acceptance criteria, status tracking |
 | [`docs/DETAIL.md`](docs/DETAIL.md) | Architecture, prerequisites, troubleshooting, tools and configuration |
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | Host integration contract (egress sanitization gate / daemon supervision / registration isolation) |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | Install guide written for AI |
