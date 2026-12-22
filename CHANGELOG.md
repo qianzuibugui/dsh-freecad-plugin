@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.13.0] - 2026-12-22
+
+### Added
+- **`fc_deliver_verify` 只读交付校验（第 39 个工具，读）**：`lib/tools/deliver-verify.js` + `lib/deliver-integrity.js`。读取 manifest（`manifest` 必填，`strict` 默认 true），校验 schema @1/@2、`status=delivered`、`exports` 非空、每件文件存在、`bytes` / `md5` / `sha256` 一致、`verify.ok` 不为 false；@2 严格模式还要求 `requested_formats` / `params` / `freecad_version` / 每件 `sha256`。不重新体检、不导出、不发 RPC；`isConcurrencySafe: () => true`，restricted 模式可用，不加入 `ADDON_WRITE_TOOLS`。成功码 `DELIVER_VERIFY_PASS`，失败码 `DELIVER_VERIFY_FAILED`。
+- **`fc_deliver` manifest @2**：schema 升为 `dsh-freecad-plugin/deliver-manifest@2`，新增 `freecad_version`（拿不到写 null，不为版本号额外发 RPC）、`requested_formats`、`params{linear_deflection, angular_deflection}`（未显式给时记录默认 0.1 / 0.5）、每件 export 的 `sha256`。保留 `version` 表示插件版本与全部旧字段；`@1` 旧 manifest 不重写，新校验器同时识别 @1/@2。
+- **`cleanup_on_failure` 可选清理**：`fc_deliver` 参数，默认 false（保留现场）；true 时在发起 RPC 前检查所有目标导出文件与 manifest 是否已存在，已存在则 `INVALID_ARGS` 且不写 manifest。失败时只删除本次尝试新建的导出文件，manifest 仍落盘 `status=failed` + `failure` + `cleanup{requested,removed,failed}`；清理失败不掩盖原始失败码，只在回执文本与 `cleanup.failed` 中标注。
+
+### Changed
+- `fc_deliver` 保持 step/stl 双件套；`formats` 为空 / 非 step/stl 的文案明确指向 `fc_export`（3mf / glb / iges / brep 继续由 `fc_export` 提供）。成功回执与 manifest 行带 sha256。
+- 工具面 38 → 39（14 读 + 25 写）；版本 2.12.0 → 2.13.0；`T.deliverVerify` 超时 30s；`CODES` 新增 `DELIVER_VERIFY_PASS` / `DELIVER_VERIFY_FAILED`。
+- manifest 文档（`lib/manifest.js`）、README×2、DETAIL、ROADMAP、LIMITATIONS、INTEGRATION、locale、market-entry、SKILL、`references/deliver.md` 同步到 v2.13.0。
+
+### Tests
+- `tests/unit.mjs` 194 → **199**：新增 sha256File / md5File 标准哈希、verifyManifest @2 相对路径正向、@1 兼容与 @2 严格字段缺失、文件缺失 / bytes / md5 / sha256 / verify 失败分支、非对象 / 非法 schema / 非 delivered / 空 exports。
+- `tests/host.mjs` 50 → **57**：新增格式边界指引、cleanup_on_failure=true 失败删除本次文件且保留 manifest、默认 false 保留现场与目标已存在前置拒绝、verify @2 正向 + 同长度篡改、@1 / 缺文件 / 非法 JSON / 缺参数、failed manifest 与 @2 缺 sha256 严格/宽松。
+- `tests/docs.mjs` 19（READ_N 13 → 14、工具面 39、英文描述 `Thirty-nine tools`）；`tests/e2e.mjs` v2.12 交付段升级为 manifest @2 并追加 verify 正反向断言。
+
 ## [2.12.0] - 2026-12-22
 
 ### Added

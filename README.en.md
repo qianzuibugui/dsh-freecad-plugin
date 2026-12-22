@@ -2,7 +2,7 @@
 
 [中文](README.md) · English
 
-**Current version: v2.12.0** (38 tools · 13 read + 25 write)
+**Current version: v2.13.0** (39 tools · 14 read + 25 write)
 
 **Let the AI operate FreeCAD on your own computer directly, turning a one-sentence request into a manufacturable, recomputable mechanical-part engineering package.**
 
@@ -114,14 +114,14 @@ fc_scene_info      # See what documents are open
 ```
 
 After that, just state your request. The AI uses the bundled `freecad-modeling` skill
-to know how these 38 tools work, in which order, and which pitfalls to avoid (see below).
+to know how these 39 tools work, in which order, and which pitfalls to avoid (see below).
 
 ---
 
-## How the AI learns these 38 tools
+## How the AI learns these 39 tools
 
 The plugin ships one skill: **`freecad-modeling`**. It does not stuff full manuals of all
-38 tools into the AI's context (that would blow it up); it uses **progressive disclosure**:
+39 tools into the AI's context (that would blow it up); it uses **progressive disclosure**:
 
 - **SKILL.md** (always resident): four iron rules + the full pipeline SOP (health check → task card →
   mm units → modeling → viewport check → audit → FEM → export) + a tool quick-reference.
@@ -151,8 +151,8 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 
 | Layer | File | Verifies | Needs FreeCAD? |
 |---|---|---|---|
-| Pure functions | `tests/unit.mjs` | **194 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) + **fc_enclosure** (presets / z-band / criteria / v2.6.0 per-port openings / outer fillets / seam chamfer / two-sided snaps / finger notch) + v2.6.1 quality-gate / axis measurement / transaction / detection fixes + v2.7.0 host argument validation / timeout budgets / still_running / incremental UTF-8 decoding + v2.8.0 PolarPattern / IGES·BREP export branches + v2.9.0 **headless channel** (marker parsing / base64 embedding round-trip / candidate priority / cache / fake-spawn three paths) + v2.10.0 **TechDraw** (page / views / export / back-to-3D / dimension script) + v2.12.0 **fc_deliver** (fake-RPC success / failure short-circuit / manifest) / template scripts / docName filter / structured result | No, seconds |
-| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **50 + 19 assertions**: 38-tool registration contract / argument validation / timeout budgets / fc_headless receipt folding / TechDraw receipt parsing / fc_deliver orchestration; README / SKILL / locale / package / matrix consistent with the tool surface; VERSION / market-entry.json current state | No, seconds |
+| Pure functions | `tests/unit.mjs` | **199 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) + **fc_enclosure** (presets / z-band / criteria / v2.6.0 per-port openings / outer fillets / seam chamfer / two-sided snaps / finger notch) + v2.6.1 quality-gate / axis measurement / transaction / detection fixes + v2.7.0 host argument validation / timeout budgets / still_running / incremental UTF-8 decoding + v2.8.0 PolarPattern / IGES·BREP export branches + v2.9.0 **headless channel** (marker parsing / base64 embedding round-trip / candidate priority / cache / fake-spawn three paths) + v2.10.0 **TechDraw** (page / views / export / back-to-3D / dimension script) + v2.12.0 **fc_deliver** (fake-RPC success / failure short-circuit / manifest) / template scripts / docName filter / structured result + v2.13.0 **deliver-integrity** (sha256 / md5 / verifyManifest failure branches) | No, seconds |
+| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **57 + 19 assertions**: 39-tool registration contract / argument validation / timeout budgets / fc_headless receipt folding / TechDraw receipt parsing / fc_deliver orchestration / fc_deliver_verify verification and cleanup scope; README / SKILL / locale / package / matrix consistent with the tool surface; VERSION / market-entry.json current state | No, seconds |
 | End-to-end | `tests/e2e.mjs` | **Full flow** against a real FreeCAD: modeling / audit / six-format export (with readback verification) / measurement / async / object CRUD / FEM / snapshot restore / comments / mesh / sketch / parameter table / feature tree / pattern+chamfer / **TechDraw drawings (PDF/SVG + dimensions + re-export)** / **full flange-package acceptance (through the tool layer)** / **assembly e2e (`tests/e2e-assembly.mjs`: create → ground → add_joint → drive → release → explode → resume)** / **headless e2e (`tests/e2e-headless.mjs`: seven sections against a freecadcmd subprocess; no GUI needed at all)** | Yes, 2–4 minutes (except the headless section) |
 | Behavior matrix | `tests/BEHAVIOR_MATRIX.md` | One table tracing "every tool → underlying method → which tests cover it"; **no uncovered tool allowed** | — |
 
@@ -167,7 +167,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
   `lib/envelope.js` (`CODES`; success sub-codes include `AUDIT_PASS` / `AUDIT_WARN` / `MESH_PASS` /
   `SKETCH_UNDERCONSTRAINED` / `LAUNCH_READY`). Query tools that successfully report a failed
   target still return `ok: true` — read `code` / `text` for the verdict.
-  Since v2.11.0 every return path of all 38 tools declares its outcome explicitly via `lib/receipt.js`
+  Since v2.11.0 every return path of all 39 tools declares its outcome explicitly via `lib/receipt.js`
   (`ok(code, text, extra)` / `fail(code, text, extra)`); `classifyReceipt()` only remains as a fallback
   for legacy tools / third-party extensions. The tool list lives in `lib/manifest.js`; `npm run docs:gen`
   regenerates the tool tables in README / README.en / DETAIL / BEHAVIOR_MATRIX (`docs:check` +
@@ -205,6 +205,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
   a 45-pair gear interference check took 121s in practice, beyond the addon's 90s default.
 - **v2.11.0 P2 cleanup**: TechDraw page size is derived from the template (A3 landscape 420×297 covered by e2e; receipts carry `page_w / page_h`); `T.launch → T.asyncLaunch` and `WRITE_TOOLS → ADDON_WRITE_TOOLS` (manifest 24 writes = 23 addon writes + fc_headless); concurrent fc_headless jobs on the same document get a ⚠ in the receipt; `npm run clean:out [-- --keep N] [-- --dry-run]` keeps only the newest N timestamped test artifacts.
 - **v2.12.0 delivery and templates**: `fc_deliver` runs `fc_audit` (must be AUDIT_PASS) → `fc_audit_mesh` (MESH_PASS per object) → `step` / `stl` export (readback verified) → `<name>.manifest.json` (version / time / document / objects / audit receipts / per-file path·bytes·md5·verify) in one command. It stops at the first failure and still persists the manifest with `status=failed` + `failure`. `fc_partdesign action=template` ships parametric flange (outer diameter / bore / thickness / equally spaced bolt holes) and L-bracket (base / wall / mounting holes) templates; invalid arguments return `INVALID_ARGS` in the host layer, are re-validated in the script, and failures roll back the transaction. `fc_audit` accepts `doc_name`; `fc_export` returns structured `result` + `verify` on both success and `EXPORT_VERIFY_FAILED`; fixes the shadowed failure variable in `fc_audit` and the missing import in `fc_launch`. A DSH settings card edits all six config fields (volatile, effective immediately).
+- **v2.13.0 delivery verification**: `fc_deliver` keeps the `step` / `stl` pair; its manifest is now `deliver-manifest@2` with `freecad_version` (null when unavailable) / `requested_formats` / `params{linear_deflection, angular_deflection}` / per-file `sha256`. New read-only `fc_deliver_verify` (39th tool, 14 read + 25 write) checks schema @1/@2, `status=delivered`, non-empty exports, file existence, and bytes / md5 / sha256; it does not re-audit, export, or call RPC. `cleanup_on_failure` defaults to false; when true it removes only files created by this call, refuses up-front with `INVALID_ARGS` if a target exists, and always keeps the manifest. `3mf / glb / iges / brep` remain `fc_export` formats, and `fc_deliver`'s invalid-format message points there.
 - **CI**: `.github/workflows/ci.yml` runs `npm test` + `e2e-headless` (windows-latest installs FreeCAD and
   runs a real freecadcmd subprocess); GUI e2e (e2e / assembly / enclosure) runs in
   `.github/workflows/nightly-gui.yml` on a self-hosted runner with a visible desktop session.
@@ -212,9 +213,9 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 ---
 
 <!-- docs:gen:readme-en-tools:start -->
-## Tool list (38 = 13 read + 25 write)
+## Tool list (39 = 14 read + 25 write)
 
-### Diagnostics / read-only (13)
+### Diagnostics / read-only (14)
 
 | Tool | Description |
 |---|---|
@@ -223,6 +224,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `fc_scene_info` | Open documents + per-document object counts / type distribution / first 15 names |
 | `fc_rt_see` | Active-viewport screenshot (standard views / focus object) → image attachment; frame dedup |
 | `fc_audit` | Shape-object audit: valid / solids / volume / area / bounding box / face count → solid-ok / shell / invalid, overall PASS / WARN / FAIL; doc_name limits the audit to one document (omitted = all open documents) |
+| `fc_deliver_verify` | Read-only delivery verification: read manifest, verify schema @1/@2 / status=delivered / non-empty exports / file existence / bytes / md5 / sha256; no re-audit, export, or RPC |
 | `fc_rt_job` | Async job status polling (running / done / failed + traceback; omit job_id to list all) |
 | `fc_obj_get` | Full object serialization (all properties / Placement / Shape / ViewObject; auto-summary when oversized) |
 | `fc_selection` | Read the user GUI selection anchor (object_name + subelement + position) |
@@ -238,7 +240,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 |---|---|
 | `fc_rt_do` | Run Python on the GUI thread (print returned; optional timeout / rollback) |
 | `fc_export` | glb / step / stl / 3mf / iges / brep export (tunable STL precision), receipt has path + bytes + md5; readback verification by default, failure → EXPORT_VERIFY_FAILED |
-| `fc_deliver` | Delivery-bundle orchestration: fc_audit (must be AUDIT_PASS) → fc_audit_mesh (each target must be MESH_PASS) → step/stl export (default both, verify=true) → write <name>.manifest.json (version / time / document / objects / audit receipts / per-file path+bytes+md5+verify); stops at the first failure and keeps the failed manifest |
+| `fc_deliver` | Delivery-bundle orchestration: fc_audit (must be AUDIT_PASS) → fc_audit_mesh (each target must be MESH_PASS) → step/stl export (default both, verify=true) → write <name>.manifest.json (schema @2: version / time / document / objects / requested_formats / params / audit receipts / per-file path+bytes+md5+sha256+verify); stops at the first failure and keeps the failed manifest |
 | `fc_rt_do_async` | Run heavy OCCT work on a background thread (returns job_id immediately; document writes go through commit(fn)) |
 | `fc_obj_create` | Structured object creation: TypeId + property dict (transaction rollback + validity check + restricted-mode policy) |
 | `fc_obj_edit` | Structured object property edit (single transaction, full rollback on failure) |
@@ -291,7 +293,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | [`docs/DETAIL.md`](docs/DETAIL.md) | Architecture, prerequisites, troubleshooting, tools and configuration |
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | Host integration contract (egress sanitization gate / daemon supervision / registration isolation) |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | Install guide written for AI |
-| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.12.0) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.13.0) |
 | `skills/freecad-modeling/SKILL.md` | Modeling / FEM / delivery SOP (the AI's operations manual) |
 | `tests/BEHAVIOR_MATRIX.md` | Test-coverage traceability |
 

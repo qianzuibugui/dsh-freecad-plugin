@@ -41,6 +41,8 @@
 > **v2.11.0 更新（2026-12-22）**：契约收敛（不加新工具）——P0 码表补齐 / skill 每次读盘 / LIMITATIONS 纠偏；P1 信封显式化（`lib/receipt.js` 的 ok/fail，37 工具全显式 ok·code）、拆单体（`lib/tools/*` + `lib/scripts/*`）、`lib/manifest.js` + `npm run docs:gen` / `docs:check`（4 份文档工具表生成 + 无漂移断言）、description ≤250 字符（14,340 → 6,693）、`fc_health` 降本（T.health 60s / FEM 探测 TTL 5min / GUI 忙跳过）、restricted 能力矩阵同口径、CI 加 `e2e-headless` + `nightly-gui.yml`；P2 TechDraw 页面尺寸按模板推导（A3 420×297 e2e）、`T.asyncLaunch` / `ADDON_WRITE_TOOLS` 改名、fc_headless 同文档并发回执 ⚠、`npm run clean:out`（按时间戳保留最近 N 次）；单测 177 → 189 / host 37 → 40 / docs 17 → 19；工具数仍 37（13 读 + 24 写）。
 >
 > **v2.12.0 更新（2026-12-22）**：交付与模板——新增 `fc_deliver`（第 38 个工具，写）：`fc_audit`（须 AUDIT_PASS）→ `fc_audit_mesh`（逐对象 MESH_PASS）→ `step` / `stl` 导出（verify=true 回读）→ `<name>.manifest.json`（版本 / 时间 / 文档 / 对象 / 体检回执 / 每件 path+bytes+md5+verify），任一步失败短路且 manifest 落盘 `status=failed` + `failure`；`fc_partdesign action=template` 内置法兰盘 / L 形支架参数化模板（host 校验 + 脚本再校验 + 事务回滚）；`fc_audit` 支持 `doc_name`；`fc_export` 成功与 `EXPORT_VERIFY_FAILED` 都带结构化 `result` + `verify`；修复 `fc_audit` 失败路径变量遮蔽与 `fc_launch` 缺 import；DSH 设置页配置卡片（6 字段，volatile 即时生效）；单测 189 → 194 / host 40 → 50 / docs 19；工具数 37 → 38（13 读 + 25 写）。
+>
+> **v2.13.0 更新（2026-12-22）**：交付校验——`fc_deliver` 保持 step/stl 双件套，manifest 升级 `deliver-manifest@2`（`freecad_version` / `requested_formats` / `params` / 每件 `sha256`）；新增只读 `fc_deliver_verify`（第 39 个工具，读）校验 manifest 与文件存在、bytes / md5 / sha256，不重新体检、不导出、不发 RPC；`cleanup_on_failure` 默认 false，true 时目标已存在前置 `INVALID_ARGS`、失败仅删本次新建导出文件且 manifest 保留；非法格式指引 `fc_export`；单测 194 → 199 / host 50 → 56 / docs 19；工具数 38 → 39（14 读 + 25 写）。
 
 ---
 
@@ -236,4 +238,4 @@
 
 ---
 
-*最后更新：2026-12-22 · v2.12.0（交付与模板）· 历史计划依据 ROADMAP e74e0fd*
+*最后更新：2026-12-22 · v2.13.0（交付校验）· 历史计划依据 ROADMAP e74e0fd*

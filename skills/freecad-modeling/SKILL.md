@@ -1,13 +1,13 @@
 ---
 name: freecad-modeling
-description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，38 个 fc_* 工具，含 fc_deliver 交付包与 fc_partdesign 模板）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/3mf/IGES/BREP、出 TechDraw 工程图（PDF/SVG + 尺寸标注）、做 FEM 仿真、给模型加空间注释、批量导出 / 批量体检（无头通道 fc_headless）时用。
+description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，39 个 fc_* 工具，含 fc_deliver 交付包、fc_deliver_verify 校验与 fc_partdesign 模板）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/3mf/IGES/BREP、出 TechDraw 工程图（PDF/SVG + 尺寸标注）、做 FEM 仿真、给模型加空间注释、批量导出 / 批量体检（无头通道 fc_headless）时用。
 ---
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-> 当前版本：v2.12.0 · 38 个 `fc_*` 工具
+> 当前版本：v2.13.0 · 39 个 `fc_*` 工具
 
-用 38 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
+用 39 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（`Part.makeBox` 等）一律毫米，文档的单位显示设置不影响 API；用户说 cm 就 ×10。
@@ -23,10 +23,10 @@ description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，38 �
   `TIMEOUT_STILL_RUNNING`（带 task_id，**别重发**，用 `fc_task_status` 取结果）/
   `RESTRICTED_MODE` / `TRANSACTION_BLOCKED`（先 `fc_reload_document`）/
   `EXPORT_FAILED` / `EXPORT_VERIFY_FAILED`（回读失败，别交付）/ `FEM_FAILED` / `AUDIT_FAIL` / `MESH_FAIL` /
-  `DELIVER_AUDIT_FAILED` / `DELIVER_MESH_FAILED` / `DELIVER_EXPORT_FAILED` / `DELIVER_OUTPUT_FAILED` / `DELIVER_MANIFEST_FAILED`（交付包各阶段，见 `references/deliver.md`）/
+  `DELIVER_AUDIT_FAILED` / `DELIVER_MESH_FAILED` / `DELIVER_EXPORT_FAILED` / `DELIVER_OUTPUT_FAILED` / `DELIVER_MANIFEST_FAILED`（交付包各阶段，见 `references/deliver.md`）/ `DELIVER_VERIFY_FAILED`（只读校验失败：manifest / 文件 / 哈希不一致）/
   `MEASURE_FAILED` / `INTERFERENCE_FOUND`（干涉命中）/ `SHAPE_INVALID` / `SKETCH_*` / `LAUNCH_*` /
   `COMMENT_FAILED` / `OBJECT_FAILED` / `TOOL_INTERNAL_ERROR` / `TOOL_FAILED`。
-- **`ok=true` 的子状态码**：`AUDIT_PASS` / `AUDIT_WARN` / `MESH_PASS` / `DELIVER_PASS` / `SKETCH_UNDERCONSTRAINED` /
+- **`ok=true` 的子状态码**：`AUDIT_PASS` / `AUDIT_WARN` / `MESH_PASS` / `DELIVER_PASS` / `DELIVER_VERIFY_PASS` / `SKETCH_UNDERCONSTRAINED` /
   `LAUNCH_READY` / `LAUNCHED_READY` / `NO_DOCUMENTS` / `NO_SHAPES` / `NO_MESH` / `NO_PARTS` / `NO_JOBS` / `NO_TASKS`。
 - **质量门**：`AUDIT_PASS` + `MESH_PASS` 才放行导出；`AUDIT_WARN` / `AUDIT_FAIL` / `MESH_FAIL` 不放行。
 - `error.details` 可机读：`task_id` / `job_id` / `solve` / `dof` / `mutation_outcome`。
@@ -213,7 +213,8 @@ fc_techdraw_export: doc_name=flange, page=Page_…, format="pdf"   # 复导出�
 | `fc_audit` | 几何体检（verdict 三态） | 读 |
 | `fc_measure` | 测量 / 干涉检查（distance / angle / diameter / interference） | 读 |
 | `fc_export` | glb/step/stl/3mf/iges/brep 导出 + md5 回执 + **默认回读校验**（STL 精度可调；iges 曲面制豁免实体体积） | 写 |
-| `fc_deliver` | 交付包编排：`fc_audit`（须 AUDIT_PASS）→ `fc_audit_mesh`（逐对象 MESH_PASS）→ `step` / `stl` 导出（verify=true 回读）→ `<name>.manifest.json`；任一步失败短路，manifest 仍落盘 `status=failed` + `failure`；`formats` 只支持 step/stl | 写 |
+| `fc_deliver` | 交付包编排：`fc_audit`（须 AUDIT_PASS）→ `fc_audit_mesh`（逐对象 MESH_PASS）→ `step` / `stl` 导出（verify=true 回读）→ `<name>.manifest.json`（@2：requested_formats / params / 每件 sha256）；任一步失败短路，manifest 仍落盘 `status=failed` + `failure`；`cleanup_on_failure` 默认 false，true 只删本次新建文件；`formats` 只支持 step/stl，其他格式用 `fc_export` | 写 |
+| `fc_deliver_verify` | 只读校验 `fc_deliver` 的 manifest 与落盘文件：schema @1/@2、status=delivered、exports 非空、文件存在、bytes / md5 / sha256；不重新体检、不导出、不发 RPC；`strict` 默认 true | 读 |
 | `fc_rt_do_async` | 后台线程执行重活（写文档走 commit） | 写 |
 | `fc_rt_job` | 异步任务状态轮询 | 读 |
 | `fc_obj_create` | 结构化建对象（事务回滚 + 有效性校验） | 写 |
@@ -259,4 +260,4 @@ fc_techdraw_export: doc_name=flange, page=Page_…, format="pdf"   # 复导出�
 - **原生装配**——多零件关节约束 + 求解 + 驱动（曲柄滑块 / 四连杆 / 机构）→ `references/assembly.md`：create / add_part / ground / add_joint（显式 JCS）/ solve / drive / release / explode、solve 返回码、驱动符号约定、重开后 ViewObject.Proxy 损坏的 heal、实测坑。
 - **TechDraw 工程图**——出 2D 工程图（PDF/SVG）+ 尺寸标注 → `references/techdraw.md`：fc_techdraw_export 建页 / 投影视图 / 标题栏回填 / page 复导出、fc_techdraw_dimension 的 7 种 type + 0 基 refs、自动定位、实测坑（doubleClicked + updateGui / 切回 3D / EditableTexts 只写不读）。
 - **外壳生成**——板子尺寸 → 自动出盒 + 卡扣（rpi4b / rpi5 / zero2w 或自定义）→ `references/enclosure.md`：board 预设 / ports / closure snap·press / 五关判据（fit / holes / snap / audit / mesh）/ z 带避让 / 造型参数 / dry_run / 实测坑。
-- **交付包**——体检通过后一次落盘制造文件与回执 → `references/deliver.md`：`fc_deliver` 的 audit → 逐对象 mesh → step/stl 导出 → `<name>.manifest.json`、manifest schema / 字段、失败短路码与保留现场、实测坑。
+- **交付包**——体检通过后一次落盘制造文件与回执，再用只读校验确认 → `references/deliver.md`：`fc_deliver` 的 audit → 逐对象 mesh → step/stl 导出 → `<name>.manifest.json`（@2 / sha256）、失败短路码与保留现场、`cleanup_on_failure` 清理范围、`fc_deliver_verify` 的 strict 校验与失败分支、实测坑。

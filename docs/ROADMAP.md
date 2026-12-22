@@ -66,15 +66,16 @@
 → **v2.10.0 恢复 TechDraw 工程图：fc_techdraw_export + fc_techdraw_dimension（37 工具）**。
 → **v2.11.0 契约收敛：显式 code + 拆单体 + 文档生成 + CI 无头 e2e + P2 收口（37 工具，不加新工具）**。
 → **v2.12.0 交付与模板：fc_deliver 交付包编排 + fc_partdesign template 参数化模板 + DSH 配置页（38 工具）**。
+→ **v2.13.0 交付校验：manifest @2 + 只读 fc_deliver_verify + cleanup_on_failure（39 工具）**。
 
 **非目标**：不做 FreeCAD 全 API 的机械封装（按场景挑工具）；不做没有真实场景的 BIM / CAM 深水；
 不为「看起来全」堆工具。
 
-**当前状态**：**v2.12.0** · 38 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 制造文件（STEP + STL 两件套，默认回读校验）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。**v2.0.0 移除 TechDraw / DXF，v2.10.0 恢复 TechDraw 工程图（`fc_techdraw_export` / `fc_techdraw_dimension`），DXF 仍不在工具面**；v2.1.0 新增导出回读、`fc_health` 能力矩阵、`fc_measure` 测量/干涉、写工具 `dry_run` 预检。闭环：3D（GLB / STEP / STL / 3MF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；**原生装配 `fc_assembly`（v2.2.0：create / add_part / ground / add_joint 显式 JCS / solve / drive / release / suppress / delete / explode / resume）**；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）；v2.2.1 修 `fc_assembly drive` 的 Revolute 角度回绕误判；v2.5.0 新增 `BOARD_PRESETS.zero2w`（Raspberry Pi Zero 2 W：65×30、58×23 孔距、板厚 1.6、cav_z 16 → 外形 70.8×35.8×18.4）+ `mini_hdmi` / `micro_usb` 开孔；v2.6.0 外壳造型优化：接口按真实高度独立开窗（圆角 + 外口倒角）、外竖边圆角 + 接缝/底边/顶边倒角、默认双卡扣 + 无卡扣边指槽；v2.6.1 质量门 / 诊断 / 事务纠偏；v2.7.0 参数可靠性：`fc_enclosure` host 层参数校验 + `INVALID_ARGS`，`fc_sketch` / `fc_spreadsheet` / `fc_partdesign` / `fc_enclosure` 可选 `timeout`（默认 300s / 上限 1800s）并保留 `still_running` 的 `task_id`，RPC UTF-8 增量解码；v2.8.0 常用建模能力补齐：`fc_partdesign` PolarPattern（`pattern_kind=polar`，法兰螺栓孔走工具层）、`fc_export` iges / brep、`fc_assembly` 9 种关节全 e2e smoke（Parallel 标 experimental）；v2.9.0 无头通道：`fc_headless` spawn 独立 freecadcmd 进程跑脚本（批处理 / CI / 无桌面会话；FC_HL_JSON 标记协议 + harness gbk→utf-8 / base64 内嵌 / 异常兜底；stl·3mf 走网格路径；glb / 截图 / 选择仍 GUI-only；不经 addon 不受 access_policy 限制；fc_health 加 headless 行 + config.freecadCmdExe）；v2.10.0 恢复 TechDraw 工程图：`fc_techdraw_export` 建页 + 投影视图 → PDF/SVG（标题栏回填 / `page` 复导出）、`fc_techdraw_dimension` 加 DrawViewDimension（7 种 type，0 基子元素 refs）；走 GUI 通道；DXF 仍不在工具面（见 §二）；v2.12.0 新增 `fc_deliver` 交付包编排、`fc_partdesign action=template` 模板（法兰盘 / L 形支架）与 DSH 设置页配置卡片。
+**当前状态**：**v2.13.0** · 39 个工具 · **North Star 验收通过**——一条 e2e（法兰盘）跑通：参数化建模（Spreadsheet 驱动 PartDesign + 改参数重算体积断言）→ 质量门（fc_audit solid-ok + 网格体检 PASS）→ 制造文件（STEP + STL 两件套，默认回读校验）→ e2e 全绿 + BEHAVIOR_MATRIX 无未覆盖。**v2.0.0 移除 TechDraw / DXF，v2.10.0 恢复 TechDraw 工程图（`fc_techdraw_export` / `fc_techdraw_dimension`），DXF 仍不在工具面**；v2.1.0 新增导出回读、`fc_health` 能力矩阵、`fc_measure` 测量/干涉、写工具 `dry_run` 预检。闭环：3D（GLB / STEP / STL / 3MF）；网格体检 + 修复；Sketcher 约束草图；Spreadsheet 参数表；PartDesign 特征树；**原生装配 `fc_assembly`（v2.2.0：create / add_part / ground / add_joint 显式 JCS / solve / drive / release / suppress / delete / explode / resume）**；FEM；空间注释；工程加固（返回出口门 + daemon 看护 + 注册隔离）；v2.1.1 修复 daemon 看护误杀长任务（有在途请求时跳过探活）；v2.2.1 修 `fc_assembly drive` 的 Revolute 角度回绕误判；v2.5.0 新增 `BOARD_PRESETS.zero2w`（Raspberry Pi Zero 2 W：65×30、58×23 孔距、板厚 1.6、cav_z 16 → 外形 70.8×35.8×18.4）+ `mini_hdmi` / `micro_usb` 开孔；v2.6.0 外壳造型优化：接口按真实高度独立开窗（圆角 + 外口倒角）、外竖边圆角 + 接缝/底边/顶边倒角、默认双卡扣 + 无卡扣边指槽；v2.6.1 质量门 / 诊断 / 事务纠偏；v2.7.0 参数可靠性：`fc_enclosure` host 层参数校验 + `INVALID_ARGS`，`fc_sketch` / `fc_spreadsheet` / `fc_partdesign` / `fc_enclosure` 可选 `timeout`（默认 300s / 上限 1800s）并保留 `still_running` 的 `task_id`，RPC UTF-8 增量解码；v2.8.0 常用建模能力补齐：`fc_partdesign` PolarPattern（`pattern_kind=polar`，法兰螺栓孔走工具层）、`fc_export` iges / brep、`fc_assembly` 9 种关节全 e2e smoke（Parallel 标 experimental）；v2.9.0 无头通道：`fc_headless` spawn 独立 freecadcmd 进程跑脚本（批处理 / CI / 无桌面会话；FC_HL_JSON 标记协议 + harness gbk→utf-8 / base64 内嵌 / 异常兜底；stl·3mf 走网格路径；glb / 截图 / 选择仍 GUI-only；不经 addon 不受 access_policy 限制；fc_health 加 headless 行 + config.freecadCmdExe）；v2.10.0 恢复 TechDraw 工程图：`fc_techdraw_export` 建页 + 投影视图 → PDF/SVG（标题栏回填 / `page` 复导出）、`fc_techdraw_dimension` 加 DrawViewDimension（7 种 type，0 基子元素 refs）；走 GUI 通道；DXF 仍不在工具面（见 §二）；v2.12.0 新增 `fc_deliver` 交付包编排、`fc_partdesign action=template` 模板（法兰盘 / L 形支架）与 DSH 设置页配置卡片；v2.13.0 交付校验：`fc_deliver` manifest 升级 `@2`（`requested_formats` / `params` / 每件 `sha256`），新增只读 `fc_deliver_verify` 校验文件存在与 bytes / md5 / sha256，`cleanup_on_failure` 可选清理本次新建文件（默认保留现场）。
 
 ---
 
-## 二、已完成（v0.1.0 → v2.12.0）
+## 二、已完成（v0.1.0 → v2.13.0）
 
 逐版细节见 [`CHANGELOG.md`](../CHANGELOG.md)，这里只列能力里程碑：
 
@@ -115,6 +116,7 @@
 | v2.10.0 | **恢复 TechDraw 工程图**（GUI 通道，v2.0.0 曾移除）：新增 `fc_techdraw_export`（建页 + 投影视图 → PDF/SVG，标题栏回填 / `page` 复导出）与 `fc_techdraw_dimension`（DrawViewDimension：Distance / DistanceX / DistanceY / Radius / Diameter / Angle / Angle3Pt，`refs` 0 基子元素名）；`timeout` 可选（默认 300s / 上限 1800s）；DXF 仍不在工具面；references/techdraw.md（第 10 份）+ e2e TechDraw 段；单测 172 → 177 / host 32 → 37 / docs 16 | 37 |
 | v2.11.0 | **契约收敛**（不加新工具）：P0 码表 / skill 每次读盘 / LIMITATIONS 纠偏；P1 信封显式化（`lib/receipt.js` 的 ok/fail，37 工具全显式 ok·code）、拆单体（`lib/tools/*` + `lib/scripts/*`）、`lib/manifest.js` + `docs:gen`（4 份文档工具表生成 + docs:check）、description ≤250 字符（14,340 → 6,693）、`fc_health` 降本（T.health 60s / FEM 探测 TTL 5min / GUI 忙跳过）、restricted 能力矩阵同口径、CI 加 `e2e-headless` + `nightly-gui.yml`；P2 TechDraw 页面尺寸按模板推导（A3 420×297 e2e）、`T.asyncLaunch` / `ADDON_WRITE_TOOLS` 改名、fc_headless 同文档并发回执 ⚠、`npm run clean:out`（按时间戳保留最近 N 次）；单测 177 → 189 / host 37 → 40 / docs 17 → 19 | 37 |
 | v2.12.0 | **交付与模板**：新增 `fc_deliver`（第 38 个工具，写）——`fc_audit`（须 AUDIT_PASS）→ `fc_audit_mesh`（逐对象 MESH_PASS）→ `step` / `stl` 导出（verify=true 回读）→ `<name>.manifest.json`（schema / 版本 / 时间 / 文档 / 对象 / 体检回执 / 每件 path+bytes+md5+verify），任一步失败短路且 manifest 落盘 `status=failed` + `failure{code,text,details}`；`fc_partdesign action=template` 内置法兰盘（outer_dia / inner_dia / thickness / bolt_count / bolt_circle_dia / bolt_dia）与 L 形支架（length / width / height / thickness / hole_count / hole_dia）参数化模板，host 先校验 + 脚本再校验 + 事务回滚；`fc_audit` 支持 `doc_name`；`fc_export` 成功与 `EXPORT_VERIFY_FAILED` 都带结构化 `result` + `verify`；修复 `fc_audit` 失败路径变量遮蔽与 `fc_launch` 缺 import；新增 DSH 设置页配置卡片（6 字段，volatile 即时生效）；references/deliver.md（第 12 份）；单测 189 → 194 / host 40 → 50 / docs 19 | 38 |
+| v2.13.0 | **交付校验**：新增只读 `fc_deliver_verify`（第 39 个工具，14 读 + 25 写）；`fc_deliver` manifest 升级 `deliver-manifest@2`（`freecad_version` / `requested_formats` / `params` / 每件 `sha256`），保持 step/stl 双件套，非法格式指引 `fc_export`；`cleanup_on_failure` 默认 false，true 时目标已存在前置 `INVALID_ARGS`、失败仅删本次新建导出文件且 manifest 保留；`lib/deliver-integrity.js` 校验 schema @1/@2 / status / exports / 文件存在 / bytes / md5 / sha256；单测 194 → 199 / host 50 → 57 / docs 19 | 39 |
 
 **通道架构**（贯穿各版本）：
 
@@ -126,10 +128,10 @@ DSH host（Node，index.js）
   → FreeCADMCP addon（FreeCAD 26.x 内，GUI 线程分发）
 ```
 
-**38 个工具**（按读 / 写）：
+**39 个工具**（按读 / 写）：
 
-- **只读（13）**：`fc_health` · `fc_launch` · `fc_scene_info` · `fc_rt_see` · `fc_audit` · `fc_audit_mesh` · `fc_measure` · `fc_obj_get` · `fc_selection` · `fc_task_status` · `fc_rt_job` · `fc_parts_list` · `fc_comment_list`
-- **写（25）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_mesh_repair` · `fc_sketch` · `fc_spreadsheet` · `fc_partdesign` · `fc_assembly` · `fc_enclosure` · `fc_headless` · `fc_techdraw_export` · `fc_techdraw_dimension · fc_deliver`
+- **只读（14）**：`fc_health` · `fc_launch` · `fc_scene_info` · `fc_rt_see` · `fc_audit` · `fc_audit_mesh` · `fc_measure` · `fc_obj_get` · `fc_selection` · `fc_task_status` · `fc_rt_job` · `fc_parts_list` · `fc_comment_list` · `fc_deliver_verify`
+- **写（25）**：`fc_rt_do` · `fc_rt_do_async` · `fc_obj_create` · `fc_obj_edit` · `fc_obj_delete` · `fc_export` · `fc_snapshot` · `fc_restore` · `fc_fem_run` · `fc_part_insert` · `fc_reload_document` · `fc_comment_create` · `fc_comment_update` · `fc_comment_delete` · `fc_comment_confirm` · `fc_mesh_repair` · `fc_sketch` · `fc_spreadsheet` · `fc_partdesign` · `fc_assembly` · `fc_enclosure` · `fc_headless` · `fc_techdraw_export` · `fc_techdraw_dimension` · `fc_deliver`
 
 ---
 
@@ -141,11 +143,11 @@ DSH host（Node，index.js）
 
 > 已完成：v2.3.0 `fc_enclosure` 外壳生成契约 op · v2.4.0 rpi5 预设 · v2.5.0 zero2w 预设 · v2.6.0 外壳造型优化 · **v2.6.1 质量门 / 诊断 / 事务纠偏** · **v2.7.0 参数可靠性** · **v2.8.0 常用建模能力补齐（PolarPattern / iges·brep / 关节 smoke）** · **v2.9.0 无头通道（`fc_headless`）** · **v2.10.0 恢复 TechDraw 工程图（`fc_techdraw_export` / `fc_techdraw_dimension`）**。**Assembly 装配已于 v2.2.0 完成**（`fc_assembly`，见 §二）。
 
-### ★★★ v2.13.0 计划（下一版，未开始）：交付包 2.0
+### ★★★ v2.13.0 已完成：交付包 2.0（可验证、可清理）
 
-- **目标**：从「能交付」到「交付可信」——`fc_deliver` 保持 `step / stl` 双件套（`3mf / glb / iges / brep` 继续走 `fc_export`，不把六格式塞进交付包）、manifest `@2`（新增 `sha256` / 版本来源 / 参数摘要，保留旧字段）、只读交付校验器 `fc_deliver_verify`（第 39 个工具，读）、可选 `cleanup_on_failure`（默认 `false`，只删本次调用新建的文件）。
-- **验收**：host fake RPC 覆盖 step/stl / 非法格式指引 `fc_export` / manifest @2 / 校验器各失败分支 / 清理范围；真实 GUI e2e 用 flange 模板 step/stl 交付 → `DELIVER_PASS` → verify pass → 篡改副本失败；工具面 39 = 14 读 + 25 写。
-- **规模 / 依赖**：M（约 1 周），无前置依赖，立即开工。详见 [`PLAN-v2.13.md`](PLAN-v2.13.md) §2。
+- **已完成**：`fc_deliver` 保持 `step / stl` 双件套（`3mf / glb / iges / brep` 继续走 `fc_export`，不把六格式塞进交付包）、manifest `@2`（新增 `requested_formats` / `params` / 每件 `sha256` / `freecad_version`，保留旧字段）、只读交付校验器 `fc_deliver_verify`（第 39 个工具，读）、可选 `cleanup_on_failure`（默认 `false`，只删本次调用新建的文件）。
+- **验收结果**：host fake RPC 覆盖 step/stl / 非法格式指引 `fc_export` / manifest @2 / 校验器各失败分支 / 清理范围；真实 GUI e2e 用 flange 模板 step/stl 交付 → `DELIVER_PASS` → verify pass → 篡改副本失败；工具面 39 = 14 读 + 25 写；单测 199 / host 56 / docs 19。
+- **依赖**：无前置依赖；已交付。详见 [`PLAN-v2.13.md`](PLAN-v2.13.md) §2。
 
 ### ★★ v2.14.0 计划（未开始）：工程图并入交付 + 模板库 2.0
 
@@ -324,8 +326,8 @@ plugin_manager action=install_bundle target=<本目录绝对路径>
 
 **四层验证**（任何断言失败 `exit 1`，绿灯 = 全链路绿）：
 
-- `tests/unit.mjs`——**纯函数层**（无需 FreeCAD，秒级）：`lib/scripts.js` 各脚本生成器的字符串正确性 + skill frontmatter 解析 + 出口消毒门 + 生成脚本 `python -m py_compile` 语法门 + 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护 + fc_assembly（JCS / 驱动 / heal / 回执 / 新码）+ fc_enclosure 判据与 v2.6.1 纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 + v2.8.0 PolarPattern / IGES·BREP 导出分支 + v2.9.0 headless 通道（标记解析 / base64 内嵌往返 / 候选优先级 / 缓存 / 假 spawn 三路径）+ v2.10.0 TechDraw 工程图（建页 / 视图 / 导出 / 切回 3D / 尺寸标注脚本）+ v2.11.0 P2（ADDON_WRITE_TOOLS 口径 / headless 同文档并发 warning / clean:out 规划与执行）+ v2.12.0 fc_deliver 编排（fake RPC 成功 / 失败短路 / 异常落盘 / 参数校验）、模板脚本与 formatter、fc_audit docName 过滤、fc_export 结构化 result，194 断言。
-- `tests/host.mjs`——**工具面层**（无需 FreeCAD）：`createToolSpecs` 的 38 个工具注册契约、参数校验、超时预算 + v2.7.0 timeout / INVALID_ARGS 契约 + v2.8.0 pattern_kind / iges / brep 契约 + v2.9.0 fc_headless 参数校验 / 回执折算（注入 headlessImpl）+ v2.10.0 fc_techdraw_export / fc_techdraw_dimension 参数校验 / 回执解析 / timeout 透传 + v2.11.0 描述 ≤250 字符 / 38 工具显式 ok·code / fc_health FEM 缓存 + v2.12.0 template 参数校验 / fc_deliver 编排 / 失败短路 / manifest / fc_export result，50 断言。
+- `tests/unit.mjs`——**纯函数层**（无需 FreeCAD，秒级）：`lib/scripts.js` 各脚本生成器的字符串正确性 + skill frontmatter 解析 + 出口消毒门 + 生成脚本 `python -m py_compile` 语法门 + 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护 + fc_assembly（JCS / 驱动 / heal / 回执 / 新码）+ fc_enclosure 判据与 v2.6.1 纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 + v2.8.0 PolarPattern / IGES·BREP 导出分支 + v2.9.0 headless 通道（标记解析 / base64 内嵌往返 / 候选优先级 / 缓存 / 假 spawn 三路径）+ v2.10.0 TechDraw 工程图（建页 / 视图 / 导出 / 切回 3D / 尺寸标注脚本）+ v2.11.0 P2（ADDON_WRITE_TOOLS 口径 / headless 同文档并发 warning / clean:out 规划与执行）+ v2.12.0 fc_deliver 编排（fake RPC 成功 / 失败短路 / 异常落盘 / 参数校验）、模板脚本与 formatter、fc_audit docName 过滤、fc_export 结构化 result + v2.13.0 deliver-integrity（sha256 / md5 / verifyManifest 失败分支），199 断言。
+- `tests/host.mjs`——**工具面层**（无需 FreeCAD）：`createToolSpecs` 的 39 个工具注册契约、参数校验、超时预算 + v2.7.0 timeout / INVALID_ARGS 契约 + v2.8.0 pattern_kind / iges / brep 契约 + v2.9.0 fc_headless 参数校验 / 回执折算（注入 headlessImpl）+ v2.10.0 fc_techdraw_export / fc_techdraw_dimension 参数校验 / 回执解析 / timeout 透传 + v2.11.0 描述 ≤250 字符 / 39 工具显式 ok·code / fc_health FEM 缓存 + v2.12.0 template 参数校验 / fc_deliver 编排 / 失败短路 / manifest / fc_export result + v2.13.0 fc_deliver_verify 校验 / cleanup_on_failure 清理范围 / 格式边界，57 断言。
 - `tests/docs.mjs`——**文档一致性**（无需 FreeCAD）：README / SKILL / locale / package / 矩阵与工具面一致，并从 VERSION + manifest 推导当前状态（含 market-entry.json），v2.11.0 加 manifest 一致性 + docs:gen 无漂移，19 断言。
 - `tests/e2e.mjs`——**通道 + 脚本层**（需 FreeCAD + addon RPC，约 2–4 分钟含 FEM 求解）：建模 / 体检 / 六格式导出（含回读校验，v2.8.0 加 iges / brep）/ 测量 / 异步 / 结构化对象 / FEM / 快照-恢复 / 零件库 / 重载 / 注释 / 网格体检修复 / 草图 / 参数表 / 特征树（含 pattern 间距 / PolarPattern / chamfer）/ 法兰盘整包验收（走工具层，圆周阵列已走 fc_partdesign polar）的端到端行为。
 - `tests/e2e-assembly.mjs`——**装配层**（需 FreeCAD + addon RPC）：create → add_part → ground → add_joint（Revolute）→ solve → drive → release → suppress → explode → resume → delete，断言 solve 0、yaw、滑块销 x 解析值、回执码 + v2.8.0 D 段其余 7 种关节 smoke（几何不变量）。
@@ -360,4 +362,4 @@ $base = "<本目录绝对路径>"
 
 ---
 
-*最后更新：2026-12-22 · v2.12.0 · 38 工具*
+*最后更新：2026-12-22 · v2.13.0 · 39 工具*

@@ -1,15 +1,15 @@
 # dsh-freecad-plugin 行为矩阵（测试覆盖追溯）
 
-> 当前版本：v2.12.0 · 38 个工具
+> 当前版本：v2.13.0 · 39 个工具
 
 本插件的测试分**四层**，各自验证不同的东西：
 
 | 层 | 文件 | 验证什么 | 需要 FreeCAD？ |
 |---|---|---|---|
 | 纯函数层 | `tests/unit.mjs` | 脚本生成的字符串正确性（pyLit / 格式分支 / 精度注入 / 标记行）+ skill frontmatter 解析 + 统一回执信封分类 + 生成脚本 `py_compile` 语法门 | 否 |
-| 工具面 / 文档一致性 | `tests/host.mjs` + `tests/docs.mjs` | `createToolSpecs` 的 38 个工具契约（名称 / 参数 / execute / 回执 / 超时预算）+ README / SKILL / locale / package / 矩阵与工具面一致 | 否 |
+| 工具面 / 文档一致性 | `tests/host.mjs` + `tests/docs.mjs` | `createToolSpecs` 的 39 个工具契约（名称 / 参数 / execute / 回执 / 超时预算）+ README / SKILL / locale / package / 矩阵与工具面一致 | 否 |
 | 通道 + 脚本层 | `tests/e2e.mjs` | RPC 通道 + 脚本在真实 FreeCAD 里的端到端行为（建模 / 体检 / 导出 / FEM / 快照…） | 是 |
-| 工具注册层 | `tests/host.mjs` + `install_bundle` → `applied` | 全部 38 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活；工具名 / 参数 / 回执契约由 host 测试断言 | 否 |
+| 工具注册层 | `tests/host.mjs` + `install_bundle` → `applied` | 全部 39 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活；工具名 / 参数 / 回执契约由 host 测试断言 | 否 |
 
 ## 跑法
 
@@ -41,7 +41,8 @@ $base = '<本目录绝对路径>'
 | `fc_rt_see` | get_active_screenshot（空回执时 execute_code 切回 3D 视图重试） | ✓ screenshot | 帧去重在工具层（注册 + 审查）；空回执 → `NO_VIEW` |
 | `fc_audit` | execute_code（auditScript） | ✓ audit | v2.12.0：auditScript 支持可选 docName 过滤（fc_deliver 限定文档时复用）；无参仍遍历全部文档 |
 | `fc_export` | execute_code（exportScript） | ✓ stl / glb / step / 3mf / iges / brep（默认回读校验） | 精度参数由 unit 覆盖；回读校验覆盖 exists/bytes/valid/solids/volume/bbox；iges 曲面制豁免实体体积、brep 严格体积（e2e 六格式） |
-| `fc_deliver` | 编排 fc_audit + fc_audit_mesh + fc_export（原始 execute）+ Node fs 写 manifest | ✓ host 注入 fake RPC：audit + 逐对象 mesh + step/stl + manifest 字段；audit / mesh / export 失败与异常均短路落盘 failed；✓ 真实 GUI e2e（tests/e2e.mjs）：法兰模板 → fc_deliver → DELIVER_PASS + STEP/STL 落盘 + manifest delivered | host 侧编排，不是 addon 直写方法；已纳入 ADDON_WRITE_TOOLS（受限模式同样拦截）；formats 只支持 step/stl；out_dir 默认 config.exportsDir 再退当前目录；timeout 为每件导出预算 20–750s；失败 manifest 保留 failure{code,text,details} |
+| `fc_deliver` | 编排 fc_audit + fc_audit_mesh + fc_export（原始 execute）+ Node fs 写 manifest | ✓ host 注入 fake RPC：audit + 逐对象 mesh + step/stl + manifest @2 字段 + cleanup；audit / mesh / export 失败与异常均短路落盘 failed；✓ 真实 GUI e2e（tests/e2e.mjs）：法兰模板 → fc_deliver → DELIVER_PASS + STEP/STL 落盘 + manifest @2 delivered | host 侧编排，不是 addon 直写方法；已纳入 ADDON_WRITE_TOOLS（受限模式同样拦截）；formats 只支持 step/stl（3mf/glb/iges/brep 用 fc_export）；cleanup_on_failure 默认 false，true 时目标已存在前置拒绝且只删本次新建文件；out_dir 默认 config.exportsDir 再退当前目录；timeout 为每件导出预算 20–750s；失败 manifest 保留 failure{code,text,details} |
+| `fc_deliver_verify` | Node fs 读 manifest + node:crypto 哈希（verifyManifest） | ✓ host：@1/@2 正向、缺文件 / bytes / md5 / sha256 不符、非法 JSON、失败 manifest；✓ 真实 GUI e2e：step/stl 交付后 verify pass，篡改副本 fail | 只读；isConcurrencySafe=true；restricted 可用；不加入 ADDON_WRITE_TOOLS；manifest 路径必填；strict=true（默认）要求 @2 带 sha256 / requested_formats / params / freecad_version |
 | `fc_rt_do_async` | execute_code_async | ✓ async_launch |  |
 | `fc_rt_job` | get_async_status | ✓ async_job |  |
 | `fc_obj_create` | create_object | ✓ obj_create |  |
@@ -76,7 +77,7 @@ $base = '<本目录绝对路径>'
 
 > **端到端组合验收（法兰盘）**：`fc_spreadsheet` + `fc_sketch` + `fc_partdesign` + `fc_rt_do` + `fc_audit` + `fc_audit_mesh` + `fc_export` → ✓ `flange_build` / `flange_change` / `flange_audit` / `flange_mesh_audit` / `flange_step` / `flange_stl`；参数化建模 + 改参数重算体积断言 + solid-ok + 网格 PASS + STEP/STL 两件套 md5；v2.0.0 起走工具包装层。
 
-## unit.mjs 覆盖（194 断言）
+## unit.mjs 覆盖（199 断言）
 
 - **auditScript**：FC_AUDIT_JSON 标记 / 遍历文档对象 / 无实体体积 None / 忽略草图·基准·Origin 辅助对象 / isNull 容错
 - **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / **iges·brep→Part.export+Part.read 回读（v2.8.0：structure_ok 豁免 iges solids、brep 严格体积）** / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记 / **默认回读校验 + verify=false 跳过**
@@ -125,6 +126,8 @@ $base = '<本目录绝对路径>'
 - **fc_partdesign template（v2.12.0）**：flange 默认参数 / 自定义 od=80 idd=30 th=10 n=4 bc=60 bd=8 生成 FlangeDisk + FlangeBore + FlangeBoltHole + FlangeBoltPattern（脚本含 `action = "template"` / `template = "flange"` / `PartDesign::PolarPattern`）；bracket 默认生成 BracketBase + BracketWall + 2×BracketHole；非法模板名 / 非正尺寸 / 内孔越界 / 孔超出外圆 / 孔侵入内孔 / 孔数越界 / 支架高≤厚·厚≥宽 / 孔间距不足 → INVALID_ARGS 且 RPC 0 次；host 合法参数透传（`\"outer_dia\":80` 等）与 `formatPartDesignStatus` 的 `template <name> · params <JSON>` 行。
 - **fc_deliver（v2.12.0）**：host 注入 fake RPC 成功编排——audit（`docname = "Doc"`）→ 逐对象 mesh（`obj_name = "Part"` / `"Part2"`）→ step/stl 导出（`fmt = "step"` / `"stl"`、out path、ld/ad、args[1]=300）→ manifest（schema / version / status delivered / doc / objects / audit / mesh[] 逐对象 MESH_PASS / exports[] step+stl OK·verify.ok·bytes>0·md5 32hex / completed_at / 无 failure），调用数 5，`DELIVER_PASS`；`formats=STL` + `linear_deflection=0.05` + `angular_deflection=0.3` + `timeout=600` → 只导 stl、调用数 3、args[1]=600；audit 失败 → `DELIVER_AUDIT_FAILED`、调用数 1、manifest status failed、failure.details.step=audit、audit.code=AUDIT_FAIL、无导出文件；mesh 失败 → `DELIVER_MESH_FAILED`、调用数 2、failure.details.step=mesh、mesh[0] MESH_FAIL；导出 verify 失败 → `DELIVER_EXPORT_FAILED`、调用数 3、failure.details.step=export、exports[0] EXPORT_VERIFY_FAILED·verify.ok=false；audit 抛异常 → `DELIVER_AUDIT_FAILED`、failure.details.code=TOOL_INTERNAL_ERROR、text 含原异常、exports 空；非法 formats（glb / step,stp）/ name（../evil、a/b）/ timeout（10、751）/ 精度（0、-1）→ INVALID_ARGS 且 RPC 0 次。
 - **fc_audit / fc_export（v2.12.0）**：fc_audit 生成脚本含 `docname = "Doc"`（doc_name 过滤）；fc_export 成功与 verify 失败都返回结构化 `result.format/path/bytes/md5` 与 `verify.ok`（成功 true、回读失败 false）。
+- **deliver-integrity（v2.13.0）**：sha256File / md5File 与标准哈希一致；verifyManifest @2 正向（相对 path 按 baseDir 解析）、@1 兼容（仅 md5）与 @2 严格字段缺失（requested_formats / params / freecad_version / sha256）、strict=false 放宽、文件缺失 / bytes / md5 / sha256 / verify 失败分支、非对象 / 非法 schema / 非 delivered / 空 exports。
+- **fc_deliver / fc_deliver_verify（v2.13.0）**：host 注入 fake RPC——step/stl 成功编排断言 manifest @2（freecad_version=null / requested_formats / params / 每件 sha256=sha256File）；formats 非 step/stl → INVALID_ARGS 且文案含 fc_export；cleanup_on_failure=true 失败后删除本次新建 step/stl、保留 failed manifest、cleanup.removed=2；默认 false 保留现场；true 且目标已存在 → INVALID_ARGS 不 RPC、原文件保留；cleanup 失败不掩盖原始失败码（DELIVER_EXPORT_FAILED + cleanup.failed）；fc_deliver_verify @2 正向 pass、同长度篡改 → md5/sha256 mismatch 但不 bytes mismatch、verify 不调用 RPC、isConcurrencySafe()=true、@1 兼容 / 缺文件 missing / 非法 JSON bad_json / 缺参数 INVALID_ARGS、failed manifest not_delivered、@2 缺 sha256 strict 失败 / strict=false 通过。e2e 10d 升级 manifest @2 + verify 正反向（篡改副本）。
 
 ## 已知边界（诚实标注）
 

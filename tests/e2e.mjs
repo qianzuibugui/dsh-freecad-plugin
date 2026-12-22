@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { rpcCall, findPython } from '../lib/rpc.js';
 import { auditScript, exportScript, snapshotScript, restoreScript, activate3DViewScript, techDrawScript, techDrawDimensionScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript } from '../lib/scripts.js';
 import { createToolSpecs } from '../lib/tool-specs.js';
+import { sha256File } from '../lib/deliver-integrity.js';
 
 const NL = String.fromCharCode(10);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1504,7 +1505,7 @@ const rgCheck = await rpcCall('execute_code', ['import FreeCAD\nprint("RG_STILL_
 expect('restore.guard_not_closed', /RG_STILL_OPEN True/.test(execTextOf(rgCheck)), execTextOf(rgCheck).slice(0, 160));
 await rpcCall('execute_code', ['import FreeCAD\nFreeCAD.closeDocument("fc_restore_guard_probe")\nprint("RG_CLOSED")'], { timeoutMs: 15000 });
 
-// 10d) v2.12.0：真实 GUI e2e —— 参数化模板 → fc_deliver（audit → mesh → step/stl → manifest）
+// 10d) v2.13.0：真实 GUI e2e —— 参数化模板 → fc_deliver（audit → mesh → step/stl → manifest @2）→ 只读 verify
 //      独立文档，避免主测试文档里的坏网格 / 临时对象影响交付审计。
 const v212Doc = 'fc_plugin_test_v212';
 const v212Dir = path.join(outDir, 'v212-e2e');
@@ -1545,9 +1546,11 @@ let v212Manifest = null;
 try {
     v212Manifest = JSON.parse(fs.readFileSync(v212ManifestPath, 'utf8'));
 } catch { /* 断言会抓到 */ }
-expect('v212.deliver.manifest', v212Manifest !== null && v212Manifest.schema === 'dsh-freecad-plugin/deliver-manifest@1' &&
-    v212Manifest.version === '2.12.0' && v212Manifest.status === 'delivered' && v212Manifest.doc === v212Doc &&
-    Array.isArray(v212Manifest.objects) && v212Manifest.objects.length === 1 && v212Manifest.objects[0] === 'V212Flange',
+expect('v212.deliver.manifest', v212Manifest !== null && v212Manifest.schema === 'dsh-freecad-plugin/deliver-manifest@2' &&
+    v212Manifest.version === '2.13.0' && v212Manifest.freecad_version === null && v212Manifest.status === 'delivered' && v212Manifest.doc === v212Doc &&
+    Array.isArray(v212Manifest.objects) && v212Manifest.objects.length === 1 && v212Manifest.objects[0] === 'V212Flange' &&
+    Array.isArray(v212Manifest.requested_formats) && v212Manifest.requested_formats.join(',') === 'step,stl' &&
+    v212Manifest.params && v212Manifest.params.linear_deflection === 0.1 && v212Manifest.params.angular_deflection === 0.5,
     v212Manifest ? JSON.stringify({ schema: v212Manifest.schema, status: v212Manifest.status, objects: v212Manifest.objects }).slice(0, 240) : 'manifest 不存在');
 expect('v212.deliver.audit', v212Manifest !== null && v212Manifest.audit && v212Manifest.audit.code === 'AUDIT_PASS',
     v212Manifest && v212Manifest.audit ? String(v212Manifest.audit.code) : 'null');
@@ -1558,10 +1561,42 @@ const v212Exports = v212Manifest && Array.isArray(v212Manifest.exports) ? v212Ma
 expect('v212.deliver.exports', v212Exports.length === 2 &&
     v212Exports.every((ex) => ['step', 'stl'].includes(ex.format) && ex.ok === true && ex.code === 'OK' &&
         Number(ex.bytes) > 0 && /^[0-9a-f]{32}$/.test(String(ex.md5)) && ex.verify && ex.verify.ok === true &&
+        /^[0-9a-f]{64}$/.test(String(ex.sha256)) && ex.sha256 === sha256File(ex.path) &&
         typeof ex.path === 'string' && fs.existsSync(ex.path) && fs.statSync(ex.path).size === Number(ex.bytes)),
     JSON.stringify(v212Exports.map((ex) => ({ format: ex.format, code: ex.code, bytes: ex.bytes, verify: ex.verify && ex.verify.ok }))).slice(0, 320));
 for (const fmt of ['step', 'stl'])
     expect('v212.deliver.file.' + fmt, fs.existsSync(path.join(v212Dir, 'v212_flange.' + fmt)), '缺少 ' + fmt + ' 产物');
+
+// 只读校验：@2 交付包正向通过；复制一份并在副本上同长度篡改 → 哈希失败，原交付包不受影响。
+const v213Verify = await e2eTool('fc_deliver_verify').execute({ manifest: v212ManifestPath }, {});
+say('v213_verify_pass', v213Verify.text.slice(0, 220));
+expect('v213.verify.pass', v213Verify.ok === true && v213Verify.code === 'DELIVER_VERIFY_PASS' &&
+    v213Verify.report && v213Verify.report.ok === true && v213Verify.report.checked === 2 && v213Verify.report.schema === 'dsh-freecad-plugin/deliver-manifest@2',
+    v213Verify.text.slice(0, 280));
+const v213TamperDir = path.join(outDir, 'v213-verify-tamper');
+fs.rmSync(v213TamperDir, { recursive: true, force: true });
+fs.mkdirSync(v213TamperDir, { recursive: true });
+const v213TamperManifestPath = path.join(v213TamperDir, 'v212_flange.manifest.json');
+const v213TamperManifest = JSON.parse(fs.readFileSync(v212ManifestPath, 'utf8'));
+v213TamperManifest.exports = v213TamperManifest.exports.map((ex) => {
+    const copyPath = path.join(v213TamperDir, path.basename(ex.path));
+    fs.copyFileSync(ex.path, copyPath);
+    return { ...ex, path: copyPath };
+});
+fs.writeFileSync(v213TamperManifestPath, JSON.stringify(v213TamperManifest, null, 2));
+const v213TamperStep = path.join(v213TamperDir, 'v212_flange.step');
+const v213TamperBytes = fs.readFileSync(v213TamperStep);
+const v213TamperModified = Buffer.from(v213TamperBytes);
+v213TamperModified[0] = v213TamperModified[0] ^ 0x01;
+fs.writeFileSync(v213TamperStep, v213TamperModified);
+const v213VerifyBad = await e2eTool('fc_deliver_verify').execute({ manifest: v213TamperManifestPath }, {});
+say('v213_verify_tamper', v213VerifyBad.text.slice(0, 220));
+expect('v213.verify.tamper_fails', v213VerifyBad.ok === false && v213VerifyBad.code === 'DELIVER_VERIFY_FAILED' &&
+    v213VerifyBad.report && v213VerifyBad.report.ok === false && v213VerifyBad.report.checked === 2 &&
+    v213VerifyBad.report.errors.some((e) => e.reason === 'md5_mismatch') &&
+    v213VerifyBad.report.errors.some((e) => e.reason === 'sha256_mismatch') &&
+    !v213VerifyBad.report.errors.some((e) => e.reason === 'bytes_mismatch'),
+    v213VerifyBad.text.slice(0, 300));
 
 // 支架模板默认参数：60×40×40 / t6 / 2×Ø6 → 1 solid / 体积 26300.708 mm³
 const v212Bracket = await e2eTool('fc_partdesign').execute({

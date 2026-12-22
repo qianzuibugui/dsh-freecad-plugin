@@ -113,7 +113,8 @@
 - 只编排 `step` / `stl` 两件套（`formats` 只支持这两个值），不做 GLB / 3MF / IGES / BREP 的交付包；需要时直接用 `fc_export`。
 - 只做「体检 → 导出 → 落盘 manifest」的顺序编排：不做签名、版本库、BOM、图纸或包装；manifest 是 JSON 文件，不是发布系统。
 - `fc_deliver` 走宿主 Node 侧编排（audit / mesh / export 仍走各自工具与 RPC）；它已纳入 `ADDON_WRITE_TOOLS`，restricted 模式同样阻断。
-- 任一步失败即短路并写 `status=failed` 的 manifest；**之前阶段已写出的文件不会删除**（例如 STEP 已成功、STL 失败时 STEP 仍在 `out_dir`），每件的 ok / code / path / bytes / md5 / verify 都记录在 `exports` 里。
+- 任一步失败即短路并写 `status=failed` 的 manifest；默认（`cleanup_on_failure=false`）**之前阶段已写出的文件不会删除**（例如 STEP 已成功、STL 失败时 STEP 仍在 `out_dir`），每件的 ok / code / path / bytes / md5 / sha256 / verify 都记录在 `exports` 里。`cleanup_on_failure=true` 时只删除本次尝试新建的导出文件，manifest 仍保留，`cleanup.removed` / `cleanup.failed` 可核对；若目标导出文件或 manifest 已存在则前置 `INVALID_ARGS`，不覆盖、不误删已有文件。清理失败不会掩盖原始失败码。
+- `fc_deliver_verify` 只读校验 manifest 与文件存在 / bytes / md5 / sha256，不重新体检几何、不验证 CAD 可读性、不导出、不发 RPC；`freecad_version: null` 合法，`strict:false` 仅放宽 @2 新增字段要求，不放过已存在字段的不一致。它只读、restricted 可用，不加入 `ADDON_WRITE_TOOLS`。
 - `out_dir` 不可写时回 `DELIVER_OUTPUT_FAILED`，此时 manifest 也无法落盘；`name` 只能是文件名基名（不能含路径分隔符或 `..`）。
 - 不是沙箱：导出仍以当前用户权限写文件，`out_dir` 由调用方决定。
 

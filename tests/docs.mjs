@@ -25,8 +25,8 @@ const REMOVED_RE = /fc_export_dxf/;
 const DXF_RE = /dxf/i;
 const pkg = JSON.parse(read('package.json'));
 const market = JSON.parse(read('docs/market-entry.json'));
-// 读写分类：fc_headless（v2.9.0）、fc_techdraw_*（v2.10.0）、fc_deliver（v2.12.0）是写工具 → 13 读 + 25 写 = 38。
-const READ_N = 13;
+// 读写分类：fc_headless（v2.9.0）、fc_techdraw_*（v2.10.0）、fc_deliver（v2.12.0）是写工具；v2.13.0 新增只读 fc_deliver_verify → 14 读 + 25 写 = 39。
+const READ_N = 14;
 const WRITE_N = names.length - READ_N;
 
 let passed = 0;
@@ -95,7 +95,7 @@ t('docs: locale zh/en 同步', () => {
     const zh = JSON.parse(read('locale/zh.json'));
     const en = JSON.parse(read('locale/en.json'));
     assert.ok(zh.meta.description.includes(names.length + ' 个工具'), 'zh 描述应写 ' + names.length + ' 个工具');
-    assert.ok(en.meta.description.includes('Thirty-eight tools'), 'en 描述应以 Thirty-eight tools 开头');
+    assert.ok(en.meta.description.includes('Thirty-nine tools'), 'en 描述应以 Thirty-nine tools 开头');
     for (const [label, s] of [['zh', zh.meta.description], ['en', en.meta.description]]) {
         assert.equal(REMOVED_RE.test(s), false, label + ' 仍提到已移除工具');
         assert.equal(DXF_RE.test(s), false, label + ' 仍提到已移除的 DXF');
