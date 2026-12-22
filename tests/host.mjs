@@ -28,6 +28,7 @@ const EXPECTED = [
     'fc_comment_update', 'fc_comment_delete', 'fc_comment_confirm', 'fc_audit_mesh',
     'fc_mesh_repair', 'fc_sketch', 'fc_spreadsheet', 'fc_partdesign', 'fc_measure', 'fc_launch', 'fc_assembly',
     'fc_enclosure', 'fc_headless', 'fc_techdraw_export', 'fc_techdraw_dimension',
+    'fc_cam',
 ];
 const REMOVED = ['fc_export_dxf'];
 
@@ -115,8 +116,8 @@ function makeDeliverRpc(log, overrides = {}) {
     };
 }
 
-t('host: 工具面 39 个，名字与 manifest 完全一致', () => {
-    assert.equal(specs.length, 39);
+t('host: 工具面 40 个，名字与 manifest 完全一致', () => {
+    assert.equal(specs.length, 40);
     assert.deepEqual([...names].sort(), [...EXPECTED].sort());
 });
 t('host: 工具名唯一、key 唯一', () => {
@@ -137,7 +138,7 @@ t('host: 每个工具都有完整契约字段', () => {
         assert.equal(typeof spec.isConcurrencySafe(), 'boolean', key + ' isConcurrencySafe()');
     }
 });
-ta('host: v2.13.0 39 个工具在注入假 RPC 下都返回显式 ok/code（code 在 CODES 码表里，ok 与码表一致）', async () => {
+ta('host: v2.13.0 起全工具在注入假 RPC 下都返回显式 ok/code（code 在 CODES 码表里，ok 与码表一致）', async () => {
     const fakeRpc = async (method) => {
         if (method === 'ping') return { ok: true, result: 'pong' };
         if (method === 'get_rpc_status')
@@ -161,7 +162,7 @@ ta('host: v2.13.0 39 个工具在注入假 RPC 下都返回显式 ok/code（code
         rpcImpl: fakeRpc,
         headlessImpl: async () => ({ ok: true, result: { ok: true, result: {} }, meta: { ms: 1 } }),
     });
-    assert.equal(fake.length, 39);
+    assert.equal(fake.length, 40);
     // fc_deliver 的默认 out_dir 是当前目录：泛测必须给临时目录，否则失败 manifest 会落进仓库。
     const genericTmp = mkdtempSync(path.join(os.tmpdir(), 'dsh-freecad-host-generic-'));
     try {
@@ -189,12 +190,12 @@ t('host: v2.11.0 工具描述瘦身——每个 description ≤ 250 字符（v2.
         total += spec.description.length;
         assert.ok(spec.description.length <= 250, spec.name + ' description=' + spec.description.length + ' > 250');
     }
-    assert.ok(total <= 39 * 250, 'total description chars=' + total);
+    assert.ok(total <= 40 * 250, 'total description chars=' + total);
     assert.ok(total < 8000, 'total description chars 应明显低于 v2.10.0 的 14,340，实际 ' + total);
 });
-t('host: VERSION 与 package.json 一致且为 2.14.0', () => {
+t('host: VERSION 与 package.json 一致且为 2.15.0', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
-    assert.equal(VERSION, '2.14.0');
+    assert.equal(VERSION, '2.15.0');
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {
@@ -1298,6 +1299,83 @@ ta('host: v2.12.0 fc_export 成功 / 回读失败回执都带结构化 result + 
     assert.equal(b.result.format, 'stl');
     assert.equal(b.result.path, 'C:/tmp/x.stl');
     assert.equal(b.verify.ok, false);
+});
+
+// ── v2.15.0：fc_cam（CAM 平面立铣）──
+function makeCamRpc(log, overrides = {}) {
+    return async (method, args, timeoutMs) => {
+        const py = String(args?.[0] ?? '');
+        log.push({ method, args, timeoutMs, py });
+        if (py.includes('FC_CAM_JSON')) {
+            if (overrides.err)
+                return { ok: true, result: { success: true, message: 'FC_CAM_ERR' + JSON.stringify(overrides.err) + '\n' } };
+            if (overrides.still)
+                return { ok: true, result: { success: false, mutation_outcome: 'still_running', task_id: 'fc:88', error: 'GUI dispatch timed out' } };
+            const info = overrides.info ?? {
+                op: 'face', model: 'Part', job: 'Job_Part_face', tool_dia: 6, tool_number: 1, commands: 34,
+                stock_top: 20, depth: 2, cycle_time: 12.5, faces: null,
+                path_bbox: { xmin: -4, xmax: 44, ymin: -1, ymax: 38, zmin: 18, zmax: 18 },
+                gates: { compute: true, bounds: true, post: true },
+                gcode: { path: 'C:/x/face.ngc', bytes: 1831, processor: 'generic' },
+            };
+            return { ok: true, result: { success: true, message: 'FC_CAM_JSON' + JSON.stringify(info) + '\n' } };
+        }
+        throw new Error('unexpected script');
+    };
+}
+ta('host: v2.15.0 fc_cam 成功回执 → CAM_PASS + result / text', async () => {
+    const log = [];
+    const specs = createToolSpecs(fakeCtx, { rpcImpl: makeCamRpc(log) });
+    const spec = specs.find((s) => s.spec.name === 'fc_cam').spec;
+    const r = await spec.execute({ op: 'face', model: 'Part', depth: 2, tool_dia: 6, gcode_path: 'C:/x/face.ngc' }, {});
+    assert.equal(r.ok, true);
+    assert.equal(r.code, 'CAM_PASS');
+    assert.ok(String(r.text).includes('✓ fc_cam [face]'), String(r.text).slice(0, 200));
+    assert.ok(String(r.text).includes('gcode: generic'), String(r.text).slice(0, 300));
+    assert.equal(r.result.commands, 34);
+    assert.equal(log.length, 1, 'calls=' + String(log.length));
+    assert.equal(log[0].method, 'execute_code');
+});
+ta('host: v2.15.0 fc_cam FC_CAM_ERR → CAM_FAILED + error.details.stage', async () => {
+    const specs = createToolSpecs(fakeCtx, { rpcImpl: makeCamRpc([], { err: { stage: 'bounds', message: 'toolpath bbox outside' } }) });
+    const spec = specs.find((s) => s.spec.name === 'fc_cam').spec;
+    const r = await spec.execute({ op: 'pocket', model: 'Part', depth: 5, tool_dia: 6 }, {});
+    assert.equal(r.ok, false);
+    assert.equal(r.code, 'CAM_FAILED');
+    assert.equal(r.error.details.stage, 'bounds');
+    assert.ok(String(r.text).includes('bounds'), String(r.text).slice(0, 200));
+});
+ta('host: v2.15.0 fc_cam 非法参数 → INVALID_ARGS 且不发起 RPC', async () => {
+    const log = [];
+    const specs = createToolSpecs(fakeCtx, { rpcImpl: makeCamRpc(log) });
+    const spec = specs.find((s) => s.spec.name === 'fc_cam').spec;
+    const cases = [
+        [{ op: 'surfacing', model: 'P', depth: 2, tool_dia: 6 }, 'op 只支持'],
+        [{ op: 'face', depth: 2, tool_dia: 6 }, 'model 必填'],
+        [{ op: 'face', model: 'P', depth: 0, tool_dia: 6 }, 'depth'],
+        [{ op: 'face', model: 'P', depth: 2, tool_dia: 0 }, 'tool_dia'],
+        [{ op: 'profile', model: 'P', depth: 2, tool_dia: 6, stepover: 50 }, 'stepover 仅用于'],
+        [{ op: 'face', model: 'P', depth: 2, tool_dia: 6, side: 'inside' }, 'side 仅用于'],
+        [{ op: 'face', model: 'P', depth: 2, tool_dia: 6, faces: ['Face1'] }, 'face 不需要 faces'],
+        [{ op: 'pocket', model: 'P', depth: 2, tool_dia: 6, faces: 'Face1' }, 'faces 必须是'],
+        [{ op: 'pocket', model: 'P', depth: 2, tool_dia: 6, faces: ['F1'] }, '非法面名'],
+        [{ op: 'face', model: 'P', depth: 2, tool_dia: 6, spindle_dir: 'up' }, 'spindle_dir 只支持'],
+    ];
+    for (const [args, needle] of cases) {
+        const r = await spec.execute(args, {});
+        assert.equal(r.ok, false, JSON.stringify(args) + ' ok');
+        assert.equal(r.code, 'INVALID_ARGS', JSON.stringify(args) + ' code=' + String(r.code));
+        assert.ok(String(r.text).includes(needle), JSON.stringify(args) + ' → ' + String(r.text).slice(0, 160));
+    }
+    assert.equal(log.length, 0, '非法参数不应发起 RPC，calls=' + String(log.length));
+});
+ta('host: v2.15.0 fc_cam still_running → TIMEOUT_STILL_RUNNING + task_id', async () => {
+    const specs = createToolSpecs(fakeCtx, { rpcImpl: makeCamRpc([], { still: true }) });
+    const spec = specs.find((s) => s.spec.name === 'fc_cam').spec;
+    const r = await spec.execute({ op: 'face', model: 'P', depth: 2, tool_dia: 6 }, {});
+    assert.equal(r.ok, false);
+    assert.equal(r.code, 'TIMEOUT_STILL_RUNNING');
+    assert.equal(r.task_id, 'fc:88');
 });
 
 for (const [name, fn] of asyncQueue) {

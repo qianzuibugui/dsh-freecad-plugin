@@ -1,15 +1,15 @@
 # dsh-freecad-plugin 行为矩阵（测试覆盖追溯）
 
-> 当前版本：v2.14.0 · 39 个工具
+> 当前版本：v2.15.0 · 40 个工具
 
 本插件的测试分**四层**，各自验证不同的东西：
 
 | 层 | 文件 | 验证什么 | 需要 FreeCAD？ |
 |---|---|---|---|
 | 纯函数层 | `tests/unit.mjs` | 脚本生成的字符串正确性（pyLit / 格式分支 / 精度注入 / 标记行）+ skill frontmatter 解析 + 统一回执信封分类 + 生成脚本 `py_compile` 语法门 | 否 |
-| 工具面 / 文档一致性 | `tests/host.mjs` + `tests/docs.mjs` | `createToolSpecs` 的 39 个工具契约（名称 / 参数 / execute / 回执 / 超时预算）+ README / SKILL / locale / package / 矩阵与工具面一致 | 否 |
+| 工具面 / 文档一致性 | `tests/host.mjs` + `tests/docs.mjs` | `createToolSpecs` 的 40 个工具契约（名称 / 参数 / execute / 回执 / 超时预算）+ README / SKILL / locale / package / 矩阵与工具面一致 | 否 |
 | 通道 + 脚本层 | `tests/e2e.mjs` | RPC 通道 + 脚本在真实 FreeCAD 里的端到端行为（建模 / 体检 / 导出 / FEM / 快照…） | 是 |
-| 工具注册层 | `tests/host.mjs` + `install_bundle` → `applied` | 全部 39 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活；工具名 / 参数 / 回执契约由 host 测试断言 | 否 |
+| 工具注册层 | `tests/host.mjs` + `install_bundle` → `applied` | 全部 40 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活；工具名 / 参数 / 回执契约由 host 测试断言 | 否 |
 
 ## 跑法
 
@@ -70,6 +70,7 @@ $base = '<本目录绝对路径>'
 | `fc_partdesign` | execute_code（partDesignScript） | ✓ pd_create_body / pd_pad / pd_pocket / pd_fillet / pd_bad_pad / pd_rollback / pd_pattern_* / pd_polar_* / pd_chamfer_* + 法兰段①-7（工具层 polar）+ host template 参数校验 / 脚本透传 + v2.14.0 plate / standoff 真实体积断言 | create_body → rect 草图 → pad 6000 → pocket ThroughAll ≈5214.6 → fillet UseAllEdges（变小仍 valid）→ open-wire pad 失败 → 事务回滚无残留；pattern spacing=20/occurrences=3 体积 5748.67 且 Spacings=[20,20]；v2.8.0 polar：圆盘 Ø80×10 + 孔 Ø8 → angle=360/occurrences=4 体积 48254.863 且 Angle/Occurrences/Mode=Extent 回读；chamfer size=1 valid 且体积变小；v2.12.0 template：flange 默认 4 特征 / 1 solid / 体积 41186.28，bracket 默认 5 特征 / 1 solid / 体积 26300.708；v2.14.0 template：plate（四角安装孔 + 可选中心孔）体积 = L·W·T − 4·(π/4·hole_dia²·T) − 中心孔，standoff（实心 / 通孔）体积 = π/4·(outer_dia² − inner_dia²)·height；参数非法 → INVALID_ARGS，不发起 RPC |
 | `fc_assembly` | execute_code（assemblyScript） | ✓ `tests/e2e-assembly.mjs`：A.create / add_part / add_link / ground / add_joint / drive90 / drive0 / release / suppress / explode / resume / dry_run / delete / status；A-txn；B 曲柄滑块 drive60 解析式；C 三轴；D 9 种关节 smoke | v2.2.0 显式 JCS + Detach + 9 种关节；drive = Fixed + 目标位形 + 小扰动重解 + achieved 校验；重开后 ViewObject.Proxy 损坏自动 heal；新码 ASSEMBLY_FAILED / ASSEMBLY_SOLVE_FAILED / ASSEMBLY_DRIVE_FAILED；v2.6.1 Revolute 转角按 JCS 局部 Z 量；每个 mutating action 包事务 |
 | `fc_enclosure` | execute_code（enclosureScript） | ✓ `tests/e2e-enclosure.mjs`：A.snap（rpi4b → ENCLOSURE_PASS）/ A-neg（自交 / 缺孔 / 单边卡扣）/ A.repeat / A-tall / B.dry_run / C.press / D.rpi5 / E.zero2w / F.host_invalid | v2.3.0 契约 op；z 带避让 + 悬臂卡扣（45° lead-in + undercut 卡肩）+ 抬盖测试；新码 ENCLOSURE_PASS / ENCLOSURE_FAILED / ENCLOSURE_FIT_FAILED / SNAP_NOT_ENGAGED / ENCLOSURE_AUDIT_FAILED / ENCLOSURE_MESH_FAILED；v2.6.0 造型；v2.6.1 五关判据改真实几何；v2.7.0 host 参数校验 + timeout |
+| `fc_cam` | execute_code（camScript：Path.Main.Job + ToolController + MillFacing / Pocket / Profile + PostProcessorFactory） | ✓ host fake RPC：三种 op 成功 / 非法参数 INVALID_ARGS / CAM_FAILED 分阶段；✓ 真实 GUI e2e：face / pocket / profile + G-code 落盘 | v2.15.0 P2；「只关注平面立铣」——不做 3D 曲面 / 钻孔 / 螺纹 / 多轴 / 转台 / 槽铣；新码 CAM_PASS / CAM_FAILED（stage ∈ doc / model / geometry / compute / bounds / post / script）；深度语义与枚举值见 lib/scripts/cam.js 头注（freecadcmd 探针沉淀）；G-code 不进 fc_deliver manifest（留后续） |
 | `fc_headless` | headlessRun（lib/headless.js，freecadcmd 子进程，不经 addon RPC） | ✓ `tests/e2e-headless.mjs`（全程不需要 GUI）：A.basic / B.exception / C.export / D.partdesign / E.assembly / F.doc 生命周期 / G.viewobject | v2.9.0 无头通道：code/script 互斥 + doc .FCStd 校验（INVALID_ARGS 不 spawn）；FC_HL_JSON 标记协议（取最后一个）；harness gbk→utf-8 reconfigure + base64 内嵌 + 异常兜底；候选探测 config → FC_FREECAD_CMD → freecadExe 同目录 → 扫描（只缓存命中）；传输失败 kind 分支 HEADLESS_CHANNEL / TIMEOUT / NO_RESULT / SPAWN；脚本失败 SCRIPT_FAILED；不经 addon 不受 access_policy 限制 |
 | `fc_techdraw_export` | execute_code（techDrawScript，TechDrawGui PDF/SVG） | ✓ `tests/e2e.mjs` 9h 段：单前视图 PDF、双视图 SVG、标题栏回填、导出后截图恢复、`page` 复导出；负向 format / 后缀 / timeout → INVALID_ARGS | GUI-only：需 FreeCAD GUI 在线；无头通道不能出图 |
 | `fc_techdraw_dimension` | execute_code（techDrawDimensionScript，DrawViewDimension） | ✓ `tests/e2e.mjs` 9h-4 段：DistanceX（Vertex0→Vertex2）= 20 + text + 自动定位 + page 复导出 SVG 文本 "20"；负向未知 type / 缺 refs / timeout=0 → INVALID_ARGS | GUI-only；refs 0 基；page/view 缺省自动选 |
@@ -77,7 +78,7 @@ $base = '<本目录绝对路径>'
 
 > **端到端组合验收（法兰盘）**：`fc_spreadsheet` + `fc_sketch` + `fc_partdesign` + `fc_rt_do` + `fc_audit` + `fc_audit_mesh` + `fc_export` → ✓ `flange_build` / `flange_change` / `flange_audit` / `flange_mesh_audit` / `flange_step` / `flange_stl`；参数化建模 + 改参数重算体积断言 + solid-ok + 网格 PASS + STEP/STL 两件套 md5；v2.0.0 起走工具包装层。
 
-## unit.mjs 覆盖（203 断言）
+## unit.mjs 覆盖（206 断言）
 
 - **auditScript**：FC_AUDIT_JSON 标记 / 遍历文档对象 / 无实体体积 None / 忽略草图·基准·Origin 辅助对象 / isNull 容错
 - **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / **iges·brep→Part.export+Part.read 回读（v2.8.0：structure_ok 豁免 iges solids、brep 严格体积）** / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记 / **默认回读校验 + verify=false 跳过**

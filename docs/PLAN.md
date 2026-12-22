@@ -45,6 +45,8 @@
 > **v2.13.0 更新（2026-12-22）**：交付校验——`fc_deliver` 保持 step/stl 双件套，manifest 升级 `deliver-manifest@2`（`freecad_version` / `requested_formats` / `params` / 每件 `sha256`）；新增只读 `fc_deliver_verify`（第 39 个工具，读）校验 manifest 与文件存在、bytes / md5 / sha256，不重新体检、不导出、不发 RPC；`cleanup_on_failure` 默认 false，true 时目标已存在前置 `INVALID_ARGS`、失败仅删本次新建导出文件且 manifest 保留；非法格式指引 `fc_export`；单测 194 → 199 / host 50 → 57 / docs 19；工具数 38 → 39（14 读 + 25 写）。
 >
 > **v2.14.0 更新（2026-12-22）**：工程图并入交付 + 模板库 2.0——`fc_deliver` 新增可选 `drawing_format`（none / pdf / svg / both，GUI-only TechDraw）+ `drawing_views` / `drawing_title` / `drawing_scale` / `drawing_template`，manifest `drawing[]`（与 exports 同构，verify=null），失败 `DELIVER_DRAWING_FAILED`；`fc_partdesign action=template` 新增 `plate`（矩形安装板，四角孔 + 可选中心孔）与 `standoff`（圆柱隔柱，实心 / 通孔），host + 脚本双层校验；`fc_techdraw_export` 成功回执带结构化 `result`；`verifyManifest` 扩展校验 `drawing[]`；单测 199 → 203 / host 57 → 64 / docs 19；工具数仍 39（不新增工具）。
+>
+> **v2.15.0 更新（2026-12-22）**：CAM 平面立铣（P2）——新增 `fc_cam`（第 40 个工具，写）：2.5D 平底立铣刀 face / pocket / profile + 质量门（compute / bounds / post）+ 可选 G-code 后处理落盘；新码 `CAM_PASS` / `CAM_FAILED`；「只关注平面立铣」，不做 3D 曲面 / 钻孔 / 螺纹 / 多轴；原「v3.0.0 发布与部署」顺延 P3。执行计划见 [`PLAN-v2.15.md`](PLAN-v2.15.md)；单测 203 → 206 / host 64 → 68 / docs 19；工具数 39 → 40（14 读 + 26 写）。
 
 ---
 
@@ -240,4 +242,4 @@
 
 ---
 
-*最后更新：2026-12-22 · v2.14.0（工程图并入交付 + 模板库 2.0）· 历史计划依据 ROADMAP e74e0fd*
+*最后更新：2026-12-22 · v2.15.0（CAM 平面立铣 fc_cam）· 历史计划依据 ROADMAP e74e0fd*

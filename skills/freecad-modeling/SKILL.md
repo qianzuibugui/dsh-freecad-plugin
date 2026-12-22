@@ -1,13 +1,13 @@
 ---
 name: freecad-modeling
-description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，39 个 fc_* 工具，含 fc_deliver 交付包、fc_deliver_verify 校验与 fc_partdesign 模板）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/3mf/IGES/BREP、出 TechDraw 工程图（PDF/SVG + 尺寸标注）、做 FEM 仿真、给模型加空间注释、批量导出 / 批量体检（无头通道 fc_headless）时用。
+description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，40 个 fc_* 工具，含 fc_deliver 交付包、fc_deliver_verify 校验与 fc_partdesign 模板）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/3mf/IGES/BREP、出 TechDraw 工程图（PDF/SVG + 尺寸标注）、做 FEM 仿真、给模型加空间注释、批量导出 / 批量体检（无头通道 fc_headless）时用。
 ---
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-> 当前版本：v2.14.0 · 39 个 `fc_*` 工具
+> 当前版本：v2.15.0 · 40 个 `fc_*` 工具
 
-用 39 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
+用 40 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（`Part.makeBox` 等）一律毫米，文档的单位显示设置不影响 API；用户说 cm 就 ×10。
@@ -182,6 +182,18 @@ fc_techdraw_export: doc_name=flange, page=Page_…, format="pdf"   # 复导出�
 - `format` 只支持 pdf / svg；`timeout` 默认 300s / 上限 1800s；只做投影视图 + 尺寸标注 + PDF/SVG 页面。
 - 实测坑：导出前必须 `doubleClicked()` + `updateGui()`；导出后自动切回 3D 视图；标题栏 EditableTexts 只写不读；`getRawValue()` mm / `getText()` 文字。
 - 完整配方与坑见 `references/techdraw.md`。
+
+## CAM 平面立铣：fc_cam（v2.15.0）
+
+2.5D 平底立铣刀平面立铣用 `fc_cam`（`face` 面铣 / `pocket` 型腔铣 / `profile` 轮廓铣；stock = model 包围盒）：
+
+```
+fc_cam: op="pocket", doc_name="part", model="Part", depth=5, tool_dia=6, stepover=50, gcode_path="D:\\cam\\pocket.ngc"
+```
+
+- 质量门 compute / bounds / post；任一门不过 → `CAM_FAILED`（`error.details.stage` ∈ doc / model / geometry / compute / bounds / post / script）。
+- pocket 自动选 Z = stock_top − depth 的水平面当 pocket 底面（`faces` 可覆盖）；profile 自动选全高竖直面（`side` outside / inside）。
+- 「只关注平面立铣」：不做 3D 曲面 / 钻孔 / 螺纹 / 多轴 / 刀路仿真（GUI 能力）。
 
 ## 人机协同与任务环
 

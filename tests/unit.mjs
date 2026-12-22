@@ -30,6 +30,8 @@ import { WRITE_TOOLS as MANIFEST_WRITE_TOOLS } from '../lib/manifest.js';
 import { HEADLESS_MARKER, parseHeadlessMarker, buildHeadlessScript, freecadCmdCandidates, findFreecadCmd, __resetFreecadCmdCache, probeFreecadCmd, headlessRun, headlessFailCode } from '../lib/headless.js';
 import { probeFemToolchain, createFemProbeCache, FEM_PROBE_TTL_MS } from '../lib/tools/_fem-probe.js';
 import { verifyManifest, sha256File, md5File } from '../lib/deliver-integrity.js';
+import { validateCamArgs, CAM_FEED_DEFAULTS } from '../lib/cam-args.js';
+import { camScript } from '../lib/scripts/cam.js';
 import { planCleanOut, cleanOut } from '../scripts/clean-out.mjs';
 import net from 'node:net';
 
@@ -960,10 +962,10 @@ t('envelope: lib/tools 与 tool-specs 里所有字面量结果码都在 CODES �
     for (const c of ['SCRIPT_FAILED', 'AUDIT_PASS', 'EXPORT_VERIFY_FAILED', 'TIMEOUT_STILL_RUNNING', 'NO_SELECTION'])
         assert.ok(found.has(c), '应抓到显式码 ' + c);
 });
-t('envelope v2.11.0: 15 个工具族模块不再用裸 { text } 返回（全部经 ok()/fail() 显式声明 ok/code）', () => {
+t('envelope v2.11.0: 16 个工具族模块不再用裸 { text } 返回（全部经 ok()/fail() 显式声明 ok/code）', () => {
     const toolsDir = path.join(here, '..', 'lib', 'tools');
     const family = readdirSync(toolsDir).filter((f) => f.endsWith('.js') && !f.startsWith('_'));
-    assert.equal(family.length, 15, '工具族模块数=' + family.length);
+    assert.equal(family.length, 16, '工具族模块数=' + family.length);
     for (const f of family) {
         const src = readFileSync(path.join(toolsDir, f), 'utf8');
         assert.equal(/return\s*\{\s*text\s*:/.test(src), false, f + ' 仍有裸 { text } 返回');
@@ -2478,6 +2480,69 @@ t('deliver-integrity: verifyManifest 非对象 / 非法 schema / 非 delivered /
     const reasons = unsupported.errors.map((e) => e.reason);
     for (const need of ['unsupported_schema', 'not_delivered', 'no_exports'])
         assert.ok(reasons.includes(need), '缺 ' + need + ': ' + JSON.stringify(reasons));
+});
+
+// ── v2.15.0：fc_cam（CAM 平面立铣）──
+t('unit: cam-args 校验（op / model / depth / tool_dia / stepover / side / faces / spindle_dir / 默认值）', () => {
+    const bad = (args, needle) => {
+        const r = validateCamArgs(args);
+        assert.ok(r.error && String(r.error).includes(needle), JSON.stringify(args) + ' → ' + String(r.error));
+    };
+    bad({ op: '3d', model: 'P', depth: 1, tool_dia: 6 }, 'op 只支持');
+    bad({ op: 'face', depth: 1, tool_dia: 6 }, 'model 必填');
+    bad({ op: 'face', model: 'P', depth: -1, tool_dia: 6 }, 'depth');
+    bad({ op: 'face', model: 'P', depth: 1 }, 'tool_dia');
+    bad({ op: 'face', model: 'P', depth: 1, tool_dia: 6, stepover: 0 }, 'stepover');
+    bad({ op: 'face', model: 'P', depth: 1, tool_dia: 6, stepover: 96 }, 'stepover');
+    bad({ op: 'profile', model: 'P', depth: 1, tool_dia: 6, stepover: 50 }, 'stepover 仅用于');
+    bad({ op: 'face', model: 'P', depth: 1, tool_dia: 6, side: 'outside' }, 'side 仅用于');
+    bad({ op: 'profile', model: 'P', depth: 1, tool_dia: 6, side: 'both' }, 'side 只支持');
+    bad({ op: 'face', model: 'P', depth: 1, tool_dia: 6, faces: ['Face1'] }, 'face 不需要 faces');
+    bad({ op: 'pocket', model: 'P', depth: 1, tool_dia: 6, faces: 'Face1' }, 'faces 必须是');
+    bad({ op: 'pocket', model: 'P', depth: 1, tool_dia: 6, faces: ['F1'] }, '非法面名');
+    bad({ op: 'face', model: 'P', depth: 1, tool_dia: 6, spindle_dir: 'up' }, 'spindle_dir');
+    bad({ op: 'face', model: 'P', depth: 1, tool_dia: 6, feed_xy: -5 }, 'feed_xy');
+    const okv = validateCamArgs({ op: 'POCKET', model: ' Part ', depth: 5, tool_dia: 6 });
+    assert.ok(!okv.error, String(okv.error));
+    assert.equal(okv.value.op, 'pocket');
+    assert.equal(okv.value.model, 'Part');
+    assert.equal(okv.value.stepover, null);
+    assert.equal(okv.value.stepdown, null);
+    assert.equal(okv.value.side, null);
+    assert.equal(okv.value.faces, null);
+    assert.equal(okv.value.feedXY, CAM_FEED_DEFAULTS.xy);
+    assert.equal(okv.value.feedZ, CAM_FEED_DEFAULTS.z);
+    assert.equal(okv.value.rapidXY, CAM_FEED_DEFAULTS.rapidXY);
+    assert.equal(okv.value.spindle, CAM_FEED_DEFAULTS.spindle);
+    assert.equal(okv.value.spindleDir, 'Forward');
+    assert.equal(okv.value.post, 'generic');
+    assert.equal(okv.value.jobName, null);
+    assert.equal(okv.value.gcodePath, null);
+    const cw = validateCamArgs({ op: 'face', model: 'P', depth: 1, tool_dia: 6, spindle_dir: 'CCW' });
+    assert.equal(cw.value.spindleDir, 'Reverse');
+});
+t('unit: camScript 字符串契约（op 分支 / 深度映射 / 质量门标记 / G-code 落盘）', () => {
+    const py = camScript({ op: 'pocket', model: 'Part', toolDia: 6, depth: 5, stepover: 50, gcodePath: 'C:/x/p.ngc' });
+    assert.ok(py.includes('OP = "pocket"'), py.slice(0, 200));
+    assert.ok(py.includes('TOOLDIA = 6'));
+    assert.ok(py.includes('FC_CAM_JSON') && py.includes('FC_CAM_ERR'));
+    assert.ok(py.includes('PostProcessorFactory') && py.includes('Path.Op.Pocket'));
+    assert.ok(py.includes('_setp(opobj, "StepOver", STEPOVER if STEPOVER else 50)'));
+    const face = camScript({ op: 'face', model: 'P', toolDia: 6, depth: 2 });
+    assert.ok(face.includes('_setp(opobj, "PassExtension", 0)'), 'face 应清零 PassExtension（刀路包络门依赖）');
+    assert.ok(face.includes('GCODE = None'));
+    assert.ok(face.includes('"FinalDepth", stock_top - DEPTH'));
+    const prof = camScript({ op: 'profile', model: 'P', toolDia: 6, depth: 10 });
+    assert.ok(prof.includes('Path.Op.Profile') && prof.includes('"Side"'));
+    assert.ok(prof.includes('_cycle_seconds(opobj)'));
+});
+t('unit: envelope CAM 码表 + capabilities / manifest 计数（v2.15.0）', () => {
+    assert.equal(CODES.CAM_PASS.ok, true);
+    assert.equal(CODES.CAM_FAILED.ok, false);
+    assert.ok(isKnownCode('CAM_PASS') && isKnownCode('CAM_FAILED'));
+    assert.ok(ADDON_WRITE_TOOLS.has('fc_cam'));
+    assert.ok(MANIFEST_WRITE_TOOLS.includes('fc_cam'));
+    assert.equal(MANIFEST_WRITE_TOOLS.length, 26);
 });
 
 // ── 汇总 ──

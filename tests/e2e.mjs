@@ -1673,6 +1673,59 @@ expect('v214.deliver.drawing.verify', v214DrawVerify.ok === true && v214DrawVeri
     v214DrawVerify.report && v214DrawVerify.report.ok === true && v214DrawVerify.report.checked === 3,
     v214DrawVerify.text.slice(0, 280));
 
+// 13) v2.15.0：CAM 平面立铣（fc_cam）——face / pocket / profile + G-code 落盘 + 几何门负向。
+const v215Doc = 'E2ECam';
+const v215SetupPy = [
+    'import FreeCAD, Part',
+    'name = ' + JSON.stringify(v215Doc),
+    'if name in FreeCAD.listDocuments(): FreeCAD.closeDocument(name)',
+    'd = FreeCAD.newDocument(name)',
+    'p = d.addObject("Part::Feature", "CamPart")',
+    'p.Shape = Part.makeBox(40, 40, 20).cut(Part.makeBox(20, 20, 5, FreeCAD.Vector(10, 10, 15)))',
+    'd.recompute()',
+    'print("CAM_SETUP", d.Name, len(d.Objects))',
+].join(NL);
+const v215SetupTxt = execTextOf(await rpcCall('execute_code', [v215SetupPy, null, false], { timeoutMs: 60000 }));
+say('v215_setup', v215SetupTxt.slice(0, 140));
+expect('v215.setup', /CAM_SETUP\s+E2ECam/.test(v215SetupTxt), v215SetupTxt.slice(0, 200));
+const v215Dir = path.join(outDir, 'v215-e2e-gcode');
+fs.rmSync(v215Dir, { recursive: true, force: true });
+fs.mkdirSync(v215Dir, { recursive: true });
+const v215Face = await e2eTool('fc_cam').execute({
+    op: 'face', doc_name: v215Doc, model: 'CamPart', depth: 2, tool_dia: 6,
+    gcode_path: path.join(v215Dir, 'face.ngc'), timeout: 300,
+}, {});
+say('v215_face', v215Face.text.slice(0, 260));
+expect('v215.face.ok', v215Face.ok === true && v215Face.code === 'CAM_PASS', v215Face.text.slice(0, 300));
+expect('v215.face.commands', Number(resOf(v215Face).commands ?? 0) > 0, JSON.stringify(resOf(v215Face)).slice(0, 200));
+expect('v215.face.z', Math.abs(Number(resOf(v215Face).path_bbox?.zmin ?? NaN) - 18) < 0.01, JSON.stringify(resOf(v215Face).path_bbox ?? null));
+expect('v215.face.gcode', fs.existsSync(path.join(v215Dir, 'face.ngc')) && fs.statSync(path.join(v215Dir, 'face.ngc')).size > 0, 'face.ngc 缺失');
+const v215Pocket = await e2eTool('fc_cam').execute({
+    op: 'pocket', doc_name: v215Doc, model: 'CamPart', depth: 5, tool_dia: 6, stepover: 50,
+    gcode_path: path.join(v215Dir, 'pocket.ngc'), timeout: 300,
+}, {});
+say('v215_pocket', v215Pocket.text.slice(0, 260));
+expect('v215.pocket.ok', v215Pocket.ok === true && v215Pocket.code === 'CAM_PASS', v215Pocket.text.slice(0, 300));
+expect('v215.pocket.faces', Array.isArray(resOf(v215Pocket).faces) && resOf(v215Pocket).faces.length >= 1, JSON.stringify(resOf(v215Pocket).faces ?? null));
+expect('v215.pocket.gcode', fs.existsSync(path.join(v215Dir, 'pocket.ngc')), 'pocket.ngc 缺失');
+const v215Profile = await e2eTool('fc_cam').execute({
+    op: 'profile', doc_name: v215Doc, model: 'CamPart', depth: 10, tool_dia: 6, timeout: 300,
+}, {});
+say('v215_profile', v215Profile.text.slice(0, 260));
+expect('v215.profile.ok', v215Profile.ok === true && v215Profile.code === 'CAM_PASS', v215Profile.text.slice(0, 300));
+expect('v215.profile.nogcode', resOf(v215Profile).gcode === null, JSON.stringify(resOf(v215Profile).gcode ?? null));
+// 几何门负向：pocket depth 15 → Z=5 无水平面 → CAM_FAILED(geometry)
+const v215Bad = await e2eTool('fc_cam').execute({
+    op: 'pocket', doc_name: v215Doc, model: 'CamPart', depth: 15, tool_dia: 6, timeout: 120,
+}, {});
+say('v215_bad_geometry', v215Bad.text.slice(0, 260));
+expect('v215.bad_geometry', v215Bad.ok === false && v215Bad.code === 'CAM_FAILED' &&
+    v215Bad.error?.details?.stage === 'geometry', v215Bad.text.slice(0, 300));
+// 参数门负向
+const v215Args = await e2eTool('fc_cam').execute({ op: 'surfacing', model: 'CamPart', depth: 1, tool_dia: 6 }, {});
+expect('v215.bad_args', v215Args.ok === false && v215Args.code === 'INVALID_ARGS', v215Args.text.slice(0, 200));
+await rpcCall('execute_code', ['import FreeCAD\nFreeCAD.closeDocument(' + JSON.stringify(v215Doc) + ')\nprint("CAM_CLOSED")'], { timeoutMs: 15000 });
+
 await rpcCall('execute_code', ['import FreeCAD\nFreeCAD.closeDocument(' + JSON.stringify(v212Doc) + ')\nprint("V212_CLOSED")'], { timeoutMs: 15000 });
 
 // 11) 收尾：再清一次测试文档（软失败；恢复后的文档名是快照文件名干，同样以 fc_plugin_test 开头）

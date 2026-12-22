@@ -2,7 +2,7 @@
 
 [中文](README.md) · English
 
-**Current version: v2.14.0** (39 tools · 14 read + 25 write)
+**Current version: v2.15.0** (40 tools · 14 read + 26 write)
 
 **Let the AI operate FreeCAD on your own computer directly, turning a one-sentence request into a manufacturable, recomputable mechanical-part engineering package.**
 
@@ -114,14 +114,14 @@ fc_scene_info      # See what documents are open
 ```
 
 After that, just state your request. The AI uses the bundled `freecad-modeling` skill
-to know how these 39 tools work, in which order, and which pitfalls to avoid (see below).
+to know how these 40 tools work, in which order, and which pitfalls to avoid (see below).
 
 ---
 
-## How the AI learns these 39 tools
+## How the AI learns these 40 tools
 
 The plugin ships one skill: **`freecad-modeling`**. It does not stuff full manuals of all
-39 tools into the AI's context (that would blow it up); it uses **progressive disclosure**:
+40 tools into the AI's context (that would blow it up); it uses **progressive disclosure**:
 
 - **SKILL.md** (always resident): four iron rules + the full pipeline SOP (health check → task card →
   mm units → modeling → viewport check → audit → FEM → export) + a tool quick-reference.
@@ -151,8 +151,8 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 
 | Layer | File | Verifies | Needs FreeCAD? |
 |---|---|---|---|
-| Pure functions | `tests/unit.mjs` | **203 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) + **fc_enclosure** (presets / z-band / criteria / v2.6.0 per-port openings / outer fillets / seam chamfer / two-sided snaps / finger notch) + v2.6.1 quality-gate / axis measurement / transaction / detection fixes + v2.7.0 host argument validation / timeout budgets / still_running / incremental UTF-8 decoding + v2.8.0 PolarPattern / IGES·BREP export branches + v2.9.0 **headless channel** (marker parsing / base64 embedding round-trip / candidate priority / cache / fake-spawn three paths) + v2.10.0 **TechDraw** (page / views / export / back-to-3D / dimension script) + v2.12.0 **fc_deliver** (fake-RPC success / failure short-circuit / manifest) / template scripts / docName filter / structured result + v2.13.0 **deliver-integrity** (sha256 / md5 / verifyManifest failure branches) + v2.14.0 **plate / standoff template scripts + verifyManifest drawing[]** | No, seconds |
-| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **64 + 19 assertions**: 39-tool registration contract / argument validation / timeout budgets / fc_headless receipt folding / TechDraw receipt parsing / fc_deliver orchestration / fc_deliver_verify verification and cleanup scope / drawing positive+negative / plate·standoff argument validation / fc_techdraw_export result; README / SKILL / locale / package / matrix consistent with the tool surface; VERSION / market-entry.json current state | No, seconds |
+| Pure functions | `tests/unit.mjs` | **206 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) + **fc_enclosure** (presets / z-band / criteria / v2.6.0 per-port openings / outer fillets / seam chamfer / two-sided snaps / finger notch) + v2.6.1 quality-gate / axis measurement / transaction / detection fixes + v2.7.0 host argument validation / timeout budgets / still_running / incremental UTF-8 decoding + v2.8.0 PolarPattern / IGES·BREP export branches + v2.9.0 **headless channel** (marker parsing / base64 embedding round-trip / candidate priority / cache / fake-spawn three paths) + v2.10.0 **TechDraw** (page / views / export / back-to-3D / dimension script) + v2.12.0 **fc_deliver** (fake-RPC success / failure short-circuit / manifest) / template scripts / docName filter / structured result + v2.13.0 **deliver-integrity** (sha256 / md5 / verifyManifest failure branches) + v2.14.0 **plate / standoff template scripts + verifyManifest drawing[]** | No, seconds |
+| Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **68 + 19 assertions**: 40-tool registration contract / argument validation / timeout budgets / fc_headless receipt folding / TechDraw receipt parsing / fc_deliver orchestration / fc_deliver_verify verification and cleanup scope / drawing positive+negative / plate·standoff argument validation / fc_techdraw_export result; README / SKILL / locale / package / matrix consistent with the tool surface; VERSION / market-entry.json current state | No, seconds |
 | End-to-end | `tests/e2e.mjs` | **Full flow** against a real FreeCAD: modeling / audit / six-format export (with readback verification) / measurement / async / object CRUD / FEM / snapshot restore / comments / mesh / sketch / parameter table / feature tree / pattern+chamfer / **TechDraw drawings (PDF/SVG + dimensions + re-export)** / **full flange-package acceptance (through the tool layer)** / **assembly e2e (`tests/e2e-assembly.mjs`: create → ground → add_joint → drive → release → explode → resume)** / **headless e2e (`tests/e2e-headless.mjs`: seven sections against a freecadcmd subprocess; no GUI needed at all)** | Yes, 2–4 minutes (except the headless section) |
 | Behavior matrix | `tests/BEHAVIOR_MATRIX.md` | One table tracing "every tool → underlying method → which tests cover it"; **no uncovered tool allowed** | — |
 
@@ -167,7 +167,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
   `lib/envelope.js` (`CODES`; success sub-codes include `AUDIT_PASS` / `AUDIT_WARN` / `MESH_PASS` /
   `SKETCH_UNDERCONSTRAINED` / `LAUNCH_READY`). Query tools that successfully report a failed
   target still return `ok: true` — read `code` / `text` for the verdict.
-  Since v2.11.0 every return path of all 39 tools declares its outcome explicitly via `lib/receipt.js`
+  Since v2.11.0 every return path of all 40 tools declares its outcome explicitly via `lib/receipt.js`
   (`ok(code, text, extra)` / `fail(code, text, extra)`); `classifyReceipt()` only remains as a fallback
   for legacy tools / third-party extensions. The tool list lives in `lib/manifest.js`; `npm run docs:gen`
   regenerates the tool tables in README / README.en / DETAIL / BEHAVIOR_MATRIX (`docs:check` +
@@ -213,7 +213,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 ---
 
 <!-- docs:gen:readme-en-tools:start -->
-## Tool list (39 = 14 read + 25 write)
+## Tool list (40 = 14 read + 26 write)
 
 ### Diagnostics / read-only (14)
 
@@ -234,7 +234,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `fc_audit_mesh` | Mesh audit (quality gate before 3D printing): solid / non-manifold / self-intersection / invalid points / neighbourhood / orientation / components / facets / volume / area → PASS / FAIL |
 | `fc_measure` | Measurement / interference checks: distance (shortest distance between objects or Face/Edge/Vertex) · angle (edge/face angle + acute) · diameter (circle edge/arc/cylinder) · interference (a+b or pairwise objects overlap volume); timeout in seconds (default 300, max 1800) |
 
-### Execution / write (25)
+### Execution / write (26)
 
 | Tool | Description |
 |---|---|
@@ -260,6 +260,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | `fc_partdesign` | PartDesign feature tree: create_body / add_feature (pad / pocket / fillet / chamfer / pattern) / template (parametric flange / L-bracket / plate / standoff) / status; pattern supports linear and polar (PolarPattern); failure rolls back the transaction; dry_run preflight |
 | `fc_assembly` | Native Assembly (Ondsel solver): create / add_part / ground / add_joint (9 joint types, explicit JCS) / solve / status / drive / release / suppress / delete / explode / resume; failure rolls back the transaction; dry_run preflight |
 | `fc_enclosure` | Enclosure generator contract op: board dimensions → automatic box + snap-fit in one call with five acceptance criteria (fit / holes / snap / audit / mesh); board presets rpi4b / rpi5 / zero2w or board_w/h + ports; closure snap / press; dry_run preflight |
+| `fc_cam` | CAM flat-end-mill contract op (2.5D): face / pocket / profile; stock = model bounding box; one call builds Job + ToolController + op + recompute + quality gates (compute / bounds / post) + optional G-code post export (default processor generic) |
 | `fc_headless` | Headless channel: spawn an independent freecadcmd process to run Python (inline code or script file; optional doc .FCStd opened first). No GUI / viewport / GUI-thread use; failures map to HEADLESS_CHANNEL / TIMEOUT / NO_RESULT / SPAWN |
 | `fc_techdraw_export` | TechDraw drawing export (GUI channel): create a page (default ISO A4 landscape template + title block) + projected views (views: front/back/top/bottom/left/right/iso) → PDF/SVG; auto-fill title block; page re-exports an existing page; format only pdf/svg |
 | `fc_techdraw_dimension` | TechDraw dimensioning (GUI channel): add a DrawViewDimension to a projected view on an existing page — Distance / DistanceX / DistanceY / Radius / Diameter / Angle / Angle3Pt; refs are 0-based subelement names; page / view auto-selected; x / y text position |

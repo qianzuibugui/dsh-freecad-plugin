@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.15.0] - 2026-12-22
+
+### Added
+
+- **`fc_cam` CAM 平面立铣契约 op（第 40 个工具，写）**：`lib/tools/cam.js` + `lib/scripts/cam.js` + `lib/cam-args.js`。2.5D 平底立铣刀平面立铣：`face` 面铣 / `pocket` 型腔铣 / `profile` 轮廓铣；stock = model 包围盒；一次调用建 Path Main Job + 平底刀 ToolController（直径 / 进给 / 转速）+ op（MillFacing / Pocket / Profile）+ 重算 + 质量门（compute / bounds / post）+ 可选 G-code 后处理落盘（`post` 默认 generic，`gcode_path` 相对路径按 config.exportsDir 解析）。新码 `CAM_PASS` / `CAM_FAILED`（`error.details.stage` ∈ doc / model / geometry / compute / bounds / post / script）。「只关注平面立铣」：不做 3D 曲面 / 钻孔 / 螺纹 / 多轴 / 转台 / 槽铣；不做刀路仿真（GUI 能力）。
+- 深度语义探针沉淀（FreeCAD 26.3 CAM 工作台，freecadcmd 实测）：MillFacing StartDepth / FinalDepth 为绝对 Z、StepDown 分层（PassExtension 清零以保包络门）；Pocket Base = pocket 底面（Z = stock_top − depth 的水平面自动选，`faces` 可覆盖）；Profile FinalDepth 绝对 Z + Side ∈ Outside / Inside；ToolController.SpindleDir ∈ Forward / Reverse。
+
+### Changed
+
+- 工具面 39 → 40（14 读 + 26 写）；`ADDON_WRITE_TOOLS` 24 → 25；版本 2.14.0 → 2.15.0；单测 203 → 206 / host 64 → 68 / docs 19；P2 里程碑按 [`docs/PLAN-v2.15.md`](docs/PLAN-v2.15.md) 执行，原「v3.0.0 发布与部署」顺延 P3。
+
 ## [2.14.0] - 2026-12-22
 
 ### Added
