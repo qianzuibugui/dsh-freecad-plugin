@@ -143,8 +143,8 @@ DSH host（Node，index.js）
 
 ### ★★★ v2.13.0 计划（下一版，未开始）：交付包 2.0
 
-- **目标**：从「能交付」到「交付可信」——`fc_deliver` 支持六格式（`step / stl / 3mf / glb / iges / brep`，默认仍 `step,stl`）、manifest `@2`（新增 `sha256` / 版本来源 / 参数摘要，保留旧字段）、只读交付校验器 `fc_deliver_verify`（第 39 个工具，读）、可选 `cleanup_on_failure`（默认 `false`，只删本次调用新建的文件）。
-- **验收**：host fake RPC 覆盖六格式 / 非法格式不发起 RPC / manifest @2 / 校验器各失败分支 / 清理范围；真实 GUI e2e 用 flange 模板六格式交付 → `DELIVER_PASS` → verify pass → 篡改副本失败；工具面 39 = 14 读 + 25 写。
+- **目标**：从「能交付」到「交付可信」——`fc_deliver` 保持 `step / stl` 双件套（`3mf / glb / iges / brep` 继续走 `fc_export`，不把六格式塞进交付包）、manifest `@2`（新增 `sha256` / 版本来源 / 参数摘要，保留旧字段）、只读交付校验器 `fc_deliver_verify`（第 39 个工具，读）、可选 `cleanup_on_failure`（默认 `false`，只删本次调用新建的文件）。
+- **验收**：host fake RPC 覆盖 step/stl / 非法格式指引 `fc_export` / manifest @2 / 校验器各失败分支 / 清理范围；真实 GUI e2e 用 flange 模板 step/stl 交付 → `DELIVER_PASS` → verify pass → 篡改副本失败；工具面 39 = 14 读 + 25 写。
 - **规模 / 依赖**：M（约 1 周），无前置依赖，立即开工。详见 [`PLAN-v2.13.md`](PLAN-v2.13.md) §2。
 
 ### ★★ v2.14.0 计划（未开始）：工程图并入交付 + 模板库 2.0

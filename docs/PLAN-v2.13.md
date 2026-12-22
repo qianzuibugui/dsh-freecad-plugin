@@ -32,7 +32,7 @@
 
 | 版本 | 主题 | 优先级 | 规模 | 依赖 | 关键结果 |
 |---|---|---|---|---|---|
-| **v2.13.0** | **交付包 2.0：完整、可验证、可清理** | ★★★ P0 | M（约 3.5 人日 + 缓冲，1 周） | 无，立即开工 | 六格式 + manifest @2（sha256 / 来源 / 参数）+ 只读校验器 + 可选失败清理 |
+| **v2.13.0** | **交付包 2.0：可验证、可清理** | ★★★ P0 | M（约 3 人日 + 缓冲，1 周） | 无，立即开工 | 保持 step/stl 双件套 + manifest @2（sha256 / 来源 / 参数）+ 只读校验器 + 可选失败清理 |
 | **v2.14.0** | **工程图并入交付 + 模板库 2.0** | ★★ P1 | M/L（约 4.5 人日 + 缓冲，1.5–2 周） | v2.13 的 manifest @2 / 校验器 | `fc_deliver` 可选 TechDraw PDF/SVG；新增 `plate` / `standoff` 模板 |
 | **v3.0.0** | **发布与部署：可重复安装与发布** | ★ P2 | M（约 2.5 人日 + 缓冲，1 周） | v2.14 稳定后 | 环境自检引导 + 手动审批的发布 workflow + 迁移 / 升级说明 |
 
@@ -44,9 +44,9 @@
 
 | 时间 | 工作 | 产出 / 检查点 |
 |---|---|---|
-| 第 1 周 Day 1 | WP1.1 六格式 + WP1.2 manifest @2 的测试与实现 | `fc_deliver` 六格式 host 测试绿；manifest @2 字段可断言 |
+| 第 1 周 Day 1 | WP1.1 格式边界 + WP1.2 manifest @2 的测试与实现 | `fc_deliver` 仍只接受 step/stl；manifest @2 字段可断言 |
 | 第 1 周 Day 2 | WP1.3 `fc_deliver_verify` | 只读工具注册；host 正向 / 负向测试绿 |
-| 第 1 周 Day 3 | WP1.4 `cleanup_on_failure` + WP1.5 真实 GUI e2e | 六格式真实交付 + verify pass；篡改失败；清理边界测试 |
+| 第 1 周 Day 3 | WP1.4 `cleanup_on_failure` + WP1.5 真实 GUI e2e | step/stl 真实交付 + verify pass；篡改失败；清理边界测试 |
 | 第 1 周 Day 4 | 文档生成 / 回归 / v2.13.0 提交 | `unit / host / docs / docs:check / e2e` 全绿；版本号与计数同步 |
 | 第 1 周 Day 5 | 缓冲 / 修真实环境差异 | v2.13.0 收口 |
 | 第 2 周 | WP2.1 drawing + WP2.2 TechDraw 结构化回执 | PDF / SVG 进入 manifest；GUI e2e 绿 |
@@ -57,7 +57,7 @@
 
 | ID | 工作包 | 交付物 | 估算 | 依赖 |
 |---|---|---|---:|---|
-| WP1.1 | `fc_deliver` 六格式 | 格式白名单、扩展名映射、host 测试 | 0.5 人日 | 无 |
+| WP1.1 | `fc_deliver` 格式边界 | 保持 step/stl；其他格式明确拒绝并指引 `fc_export`；host 测试 | 0.25 人日 | 无 |
 | WP1.2 | manifest @2 | `sha256`、版本 / 参数摘要、host 断言 | 0.5 人日 | WP1.1 |
 | WP1.3 | `fc_deliver_verify` | 只读校验核心 + 第 39 个工具 + 测试 | 1.0 人日 | WP1.2 |
 | WP1.4 | `cleanup_on_failure` | 安全清理策略 + 测试 + 文档 | 0.5 人日 | WP1.1 |
@@ -74,19 +74,19 @@
 
 ## 3. v2.13.0 · 交付包 2.0
 
-**目标**：`fc_deliver` 从「只产 step/stl」升级为「多格式、可自证、失败可清理」的交付门。
+**目标**：`fc_deliver` 从「只产 step/stl」升级为「可自证、失败可清理」的交付门；**不把六格式塞进交付包**。
 
-### 3.1 `fc_deliver` 六格式
+### 3.1 交付格式边界：继续只做 step/stl
 
 **接口变更**（`lib/tools/deliver.js`）
 
-- `formats` 仍为逗号分隔字符串，默认 `step,stl`；允许值扩为 `step / stl / 3mf / glb / iges / brep`，与 `lib/capabilities.js` 的 `EXPORT_FORMATS` 单一真源对齐（实现时不要让两个白名单漂移）。
-- 扩展名映射：`step → .step`、`stl → .stl`、`3mf → .3mf`、`glb → .glb`、`iges → .iges`、`brep → .brep`。
-- 去重保持首次出现顺序；空值 / 非法格式 / 重复项在发起 RPC 前返回 `INVALID_ARGS`，不产生文件。
-- 每个格式复用 `fc_export` 的现有回读校验语义：`glb` / `iges` 按曲面制规则豁免实体体积，`step` / `stl` / `3mf` / `brep` 按既有严格校验；任何格式失败都显式失败，不静默跳过。
-- 错误文案与 description / `references/deliver.md` 同步；`glb` 等 GUI-only 能力的边界继续写进 `LIMITATIONS.md`。
+- `formats` 仍为逗号分隔字符串，默认 `step,stl`；允许值**继续只有 `step / stl`**；`3mf / glb / iges / brep` 仍由 `fc_export` 提供，不进入 `fc_deliver`。
+- 扩展名映射保持 `step → .step`、`stl → .stl`；去重保持首次出现顺序；空值 / 非法格式在发起 RPC 前返回 `INVALID_ARGS`，不产生文件。
+- 非法格式的错误文案明确写：`fc_deliver 只编排 step/stl；3mf/glb/iges/brep 请用 fc_export`，避免用户误以为交付包不支持其他格式就是能力缺失。
+- 每个格式继续复用 `fc_export` 的现有回读校验语义；失败显式返回 `DELIVER_EXPORT_FAILED`，不静默跳过。
+- `references/deliver.md` 写清「为什么不是六格式」：STEP 是 CAD / 加工交换主件，STL 是 3D 打印 / 网格主件；3MF 只在真实打印场景出现后再评估，GLB 是预览，IGES 偏旧式曲面交换，BREP 是 OpenCascade 内部调试格式，都不应冒充「制造交付」。
 
-**验收**：host fake RPC 断言六格式都被接受、默认仍 `step,stl`、非法值不发起 RPC、导出记录格式 / 路径 / 字节数正确；真实 GUI e2e 六格式全部 `code=OK` 且 `verify.ok=true`。
+**验收**：host fake RPC 断言默认 `step,stl`、重复去重、`3mf / glb / iges / brep` 被拒绝且错误文案指引 `fc_export`、非法值不发起 RPC；真实 GUI e2e 的 step/stl 全部 `code=OK` 且 `verify.ok=true`。
 
 ### 3.2 manifest @2
 
@@ -139,7 +139,7 @@
 5. `isConcurrencySafe: true`；只读、不写文件、不发 RPC；restricted 模式下可用（不加入 `ADDON_WRITE_TOOLS`）。
 6. 工具 timeout：Node 侧只读校验，使用较短预算（建议 `T.deliverVerify = 30000` 或复用现有 30s 档，具体常量实施时按 `_constants.js` 命名习惯落位）。
 
-**验收**：host 测试覆盖正常 `@2`、正常 `@1`、缺文件、字节数不符、md5 不符、sha256 不符、非法 JSON、失败 manifest、缺必填参数；真实 GUI e2e 对六格式交付包 pass，复制并篡改一个文件后 fail。
+**验收**：host 测试覆盖正常 `@2`、正常 `@1`、缺文件、字节数不符、md5 不符、sha256 不符、非法 JSON、失败 manifest、缺必填参数；真实 GUI e2e 对 step/stl 交付包 pass，复制并篡改一个文件后 fail。
 
 ### 3.4 `cleanup_on_failure`
 
@@ -159,7 +159,7 @@
 
 | 文件 | 改动 |
 |---|---|
-| `lib/tools/deliver.js` | 六格式白名单 / 扩展名；manifest @2；sha256；`cleanup_on_failure`；description / 参数说明 |
+| `lib/tools/deliver.js` | 保持 step/stl 白名单；非法格式文案指引 `fc_export`；manifest @2；sha256；`cleanup_on_failure`；description / 参数说明 |
 | `lib/deliver-integrity.js`（新） | `sha256File`、`verifyManifest` 纯核心 |
 | `lib/tools/deliver-verify.js`（新） | `fc_deliver_verify` 工具注册 |
 | `lib/tool-specs.js` | 注册新工具；`TOOL_ORDER` 增加 `fc-deliver-verify` |
@@ -167,35 +167,35 @@
 | `lib/envelope.js` | `DELIVER_VERIFY_PASS` / `DELIVER_VERIFY_FAILED` 码 |
 | `lib/tools/_constants.js` | 如需，新增 `T.deliverVerify` |
 | `lib/capabilities.js` | 检查能力矩阵 / 只读分类（`ADDON_WRITE_TOOLS` 不新增） |
-| `tests/unit.mjs` | 码表、六格式 / manifest 纯逻辑、`verifyManifest` 分支、清理边界 |
-| `tests/host.mjs` | 工具面 39 项、`fc_deliver` 六格式 / manifest @2 / cleanup、`fc_deliver_verify` 正负向、计数 14 读 |
-| `tests/e2e.mjs` | 10d 扩展：六格式交付 + verify pass / 篡改失败 |
+| `tests/unit.mjs` | 码表、格式边界 / manifest 纯逻辑、`verifyManifest` 分支、清理边界 |
+| `tests/host.mjs` | 工具面 39 项、`fc_deliver` step/stl / 非法格式指引 / manifest @2 / cleanup、`fc_deliver_verify` 正负向、计数 14 读 |
+| `tests/e2e.mjs` | 10d 扩展：step/stl 交付 + verify pass / 篡改失败 |
 | `tests/docs.mjs` | `READ_N 13 → 14`、工具数 / 文档断言同步（当前硬编码 13 与 specs 长度 38 需更新） |
 | `README.md` / `README.en.md` / `docs/DETAIL.md` / `tests/BEHAVIOR_MATRIX.md` | `docs:gen` 重新生成工具表；当前状态行 38 → 39 工具 / 13 读 → 14 读 |
 | `docs/ROADMAP.md` / `CHANGELOG.md` / `docs/LIMITATIONS.md` / `docs/market-entry.json` / `locale/zh.json` / `locale/en.json` | 版本、能力、边界、摘要同步 |
-| `skills/freecad-modeling/references/deliver.md` | 六格式、manifest @2、校验器、cleanup 语义、GUI-only 边界 |
+| `skills/freecad-modeling/references/deliver.md` | 格式边界（step/stl；其他走 `fc_export`）、manifest @2、校验器、cleanup 语义、GUI-only 边界 |
 
 ### 3.6 测试矩阵
 
 | 层 | 用例 | 期望 |
 |---|---|---|
-| unit | `EXPORT_FORMATS` 六值与 `fc_deliver` 白名单一致 | 无漂移 |
+| unit | `fc_deliver` 只接受 step/stl，其他格式明确拒绝并指引 `fc_export` | 不扩交付面 |
 | unit | `sha256File` / `verifyManifest` 正常 / 缺文件 / 字节 / md5 / sha256 不符 / 非法 schema / 失败 manifest | 明确 pass / fail reason |
-| host | `fc_deliver` 六格式 fake RPC | 六个 export 记录，顺序与请求一致 |
+| host | `fc_deliver` step/stl fake RPC | 两个 export 记录，顺序与请求一致 |
 | host | 默认 `formats` 缺省 | 仅 step + stl，保持兼容 |
 | host | 非法 / 空 / 重复格式 | 非法值 `INVALID_ARGS` 且不调用 RPC；重复去重 |
 | host | manifest @2 | schema / requested_formats / params / sha256 / freecad_version 字段断言 |
 | host | `fc_deliver_verify` | `@1` / `@2` 正向；缺文件 / 字节 / md5 / sha256 / bad JSON / failed manifest 负向 |
 | host | `cleanup_on_failure` | 默认保留；true 清理本次文件；目标已存在则前置拒绝 |
 | host | 工具面 / 能力矩阵 | 39 = 14 读 + 25 写；`ADDON_WRITE_TOOLS` 仍 24；verify 只读 |
-| e2e（真实 GUI） | flange 模板 → 六格式交付 | `DELIVER_PASS`，六个 `code=OK` + `verify.ok=true`，manifest `@2` delivered |
+| e2e（真实 GUI） | flange 模板 → step/stl 交付 | `DELIVER_PASS`，两个 `code=OK` + `verify.ok=true`，manifest `@2` delivered |
 | e2e（真实 GUI） | 交付后 `fc_deliver_verify` | `DELIVER_VERIFY_PASS`；篡改副本 → `DELIVER_VERIFY_FAILED` |
 | 回归 | `e2e-headless` / `e2e-assembly` / `e2e-enclosure` | 不回归；无头仍不出 glb / 截图 / 选择 |
 
 ### 3.7 v2.13.0 完成定义（DoD）
 
 - [ ] 上述测试矩阵全绿；`npm test`、`npm run docs:check`、`npm run test:all` 全通过。
-- [ ] 真实 GUI e2e 的六格式交付与 verify 成功；篡改副本失败。
+- [ ] 真实 GUI e2e 的 step/stl 交付与 verify 成功；篡改副本失败。
 - [ ] manifest @2 字段文档与 `references/deliver.md` 一致；旧 `@1` 可校验。
 - [ ] 工具数 39 = 14 读 + 25 写；`ADDON_WRITE_TOOLS` 仍 24（`fc_headless` 是唯一不在 addon 写集合的写工具）。
 - [ ] `CHANGELOG.md` 有 v2.13.0 条目；本地提交，不 push / publish。
@@ -216,7 +216,7 @@
 | `drawing_scale` | number | 空 | 透传 `scale`；不给则自动 |
 | `drawing_template` | string | 空 | 透传 `template`；不给则默认 ISO A4 横版 |
 
-**流程**：在六格式 3D 导出全部成功后，对 `drawing_format` 指定的每个格式调用 `fc_techdraw_export`：
+**流程**：在 step/stl 3D 导出全部成功后，对 `drawing_format` 指定的每个格式调用 `fc_techdraw_export`：
 
 - `pdf` → 输出 `<out_dir>/<name>.drawing.pdf`；`svg` → `<name>.drawing.svg`；`both` → 两件。
 - 参数：`doc_name`、`objects`（与交付相同的对象列表）、`views`、`title`、`scale`、`template`、`path`、`timeout`（复用 `fc_deliver.timeout`，每件独立预算）。
@@ -227,7 +227,7 @@
 
 **配套改动**：`lib/tools/export.js` 的 `fc_techdraw_export` 成功回执增加结构化 `result: info`（现有 `FC_TECHDRAW_JSON` 已有 path / format / bytes / md5 / doc / page / views / objects）；`fc_deliver` 不再解析文本，直接读取 `result`。不改变现有文本格式。
 
-**验收**：host 参数校验（`drawing_format` 非法值、views 非法方向、默认 `none` 不调用 TechDraw）；drawing 失败短路并落盘 failed；真实 GUI e2e 用 flange 模板交付 PDF + SVG，manifest `drawing` 两条记录且文件落盘；`fc_deliver_verify` 校验 drawing 文件；不启用 drawing 时 v2.13 六格式交付结果不变。
+**验收**：host 参数校验（`drawing_format` 非法值、views 非法方向、默认 `none` 不调用 TechDraw）；drawing 失败短路并落盘 failed；真实 GUI e2e 用 flange 模板交付 PDF + SVG，manifest `drawing` 两条记录且文件落盘；`fc_deliver_verify` 校验 drawing 文件；不启用 drawing 时 v2.13 step/stl 交付结果不变。
 
 ### 4.2 模板库 2.0
 
@@ -298,7 +298,7 @@
 | e2e | flange → deliver drawing pdf+svg | manifest drawing 两条 + 文件存在 + verify pass |
 | e2e | plate 默认 / 自定义 | 1 solid；体积 = 解析公式 ±0.01 mm³ |
 | e2e | standoff 实心 / 通孔 | 1 solid；体积 = 解析公式 ±0.01 mm³ |
-| 回归 | 不启用 drawing 的六格式交付 | 与 v2.13 结果一致 |
+| 回归 | 不启用 drawing 的 step/stl 交付 | 与 v2.13 结果一致 |
 
 ### 4.5 v2.14.0 DoD
 
@@ -391,7 +391,7 @@ node tests/e2e-headless.mjs   # freecadcmd，无需 GUI
 | 风险 | 概率 | 影响 | 缓解 / 触发条件 |
 |---|---|---|---|
 | manifest @2 让旧消费者 / 旧产物不兼容 | 中 | 中 | 只加字段；`@1` 仍可校验；host 回归旧 fixture；文档写清迁移 |
-| 六格式中 glb / iges 校验口径不同 | 中 | 中 | 直接复用 `fc_export` 的 verify 语义；e2e 逐格式断言；不静默跳过 |
+| 把 `fc_deliver` 扩成六格式导致测试矩阵 / 交付承诺膨胀 | 中 | 中 | 保持 step/stl；3mf / glb / iges / brep 继续走 `fc_export`；只在真实打印场景出现后再评估 3MF |
 | `cleanup_on_failure` 误删用户文件 | 低 | 高 | 默认 `false`；`true` 时目标已存在直接前置拒绝；只删本次新建；host 边界测试 |
 | drawing 依赖 GUI / 模板，CI 难覆盖 | 高 | 中 | 默认关闭；GUI e2e / nightly；失败显式 `DELIVER_DRAWING_FAILED`；不伪造 verify |
 | 新模板 / 新工具让文档计数漂移 | 中 | 中 | manifest + docs-gen 单一真源；DoD 清单；docs.mjs 计数断言（READ_N / specs 长度） |
@@ -401,11 +401,11 @@ node tests/e2e-headless.mjs   # freecadcmd，无需 GUI
 
 ## 8. 立即开工（v2.13.0 第一周）
 
-- [ ] **WP1.1**：先写 host 测试（六格式接受 / 默认 / 非法 / 去重），再改 `lib/tools/deliver.js` 的 `FORMAT_EXTS` 与校验；跑 `node tests/host.mjs`。
+- [ ] **WP1.1**：先写 host 测试（只接受 step/stl / 默认 / 非法格式指引 `fc_export` / 去重），再改 `lib/tools/deliver.js` 的错误文案与校验；跑 `node tests/host.mjs`。
 - [ ] **WP1.2**：写 manifest @2 字段断言（`sha256` 64 位 hex、`requested_formats`、`params`），再实现 `node:crypto` 哈希；跑 host / unit。
 - [ ] **WP1.3**：新增 `lib/deliver-integrity.js` 与 `lib/tools/deliver-verify.js`，注册第 39 个工具；先写 `verifyManifest` 正负向单测，再写 host 工具测试。
 - [ ] **WP1.4**：实现 `cleanup_on_failure` 安全前置检查与清理；host 覆盖默认 / true / 已存在目标 / 清理失败。
-- [ ] **WP1.5**：扩展 `tests/e2e.mjs` 10d 为六格式交付 + verify；跑完整 e2e；更新 docs / 计数 / CHANGELOG；本地提交 v2.13.0。
+- [ ] **WP1.5**：扩展 `tests/e2e.mjs` 10d 为 step/stl 交付 + verify；跑完整 e2e；更新 docs / 计数 / CHANGELOG；本地提交 v2.13.0。
 
 ---
 
