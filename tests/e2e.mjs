@@ -15,7 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rpcCall, findPython } from '../lib/rpc.js';
 import { auditScript, exportScript, snapshotScript, restoreScript, activate3DViewScript, techDrawScript, techDrawDimensionScript, meshAuditScript, meshRepairScript, sketchScript, sketchConstraintSpec, spreadsheetScript, partDesignScript } from '../lib/scripts.js';
-import { createToolSpecs } from '../lib/tool-specs.js';
+import { createToolSpecs, VERSION } from '../lib/tool-specs.js';
 import { sha256File } from '../lib/deliver-integrity.js';
 
 const NL = String.fromCharCode(10);
@@ -1547,7 +1547,7 @@ try {
     v212Manifest = JSON.parse(fs.readFileSync(v212ManifestPath, 'utf8'));
 } catch { /* 断言会抓到 */ }
 expect('v212.deliver.manifest', v212Manifest !== null && v212Manifest.schema === 'dsh-freecad-plugin/deliver-manifest@2' &&
-    v212Manifest.version === '2.13.0' && v212Manifest.freecad_version === null && v212Manifest.status === 'delivered' && v212Manifest.doc === v212Doc &&
+    v212Manifest.version === VERSION && v212Manifest.freecad_version === null && v212Manifest.status === 'delivered' && v212Manifest.doc === v212Doc &&
     Array.isArray(v212Manifest.objects) && v212Manifest.objects.length === 1 && v212Manifest.objects[0] === 'V212Flange' &&
     Array.isArray(v212Manifest.requested_formats) && v212Manifest.requested_formats.join(',') === 'step,stl' &&
     v212Manifest.params && v212Manifest.params.linear_deflection === 0.1 && v212Manifest.params.angular_deflection === 0.5,
@@ -1606,6 +1606,72 @@ say('v212_template_bracket', v212Bracket.text.slice(0, 220));
 expect('v212.template.bracket.ok', v212Bracket.ok === true && v212Bracket.code === 'OK', v212Bracket.text.slice(0, 240));
 expect('v212.template.bracket.result', /valid true/.test(v212Bracket.text) && /solids 1/.test(v212Bracket.text) &&
     /volume 26300\.708/.test(v212Bracket.text) && /template bracket/.test(v212Bracket.text), v212Bracket.text.slice(0, 260));
+
+// v2.14.0：plate / standoff 模板真实体积断言（解析公式 ±0.01 mm³）。
+const volOf = (text) => { const m = /volume ([\d.]+)/.exec(String(text)); return m ? Number(m[1]) : NaN; };
+const assertTemplateVol = (name, text, expected) => {
+    const v = volOf(text);
+    expect(name, Number.isFinite(v) && Math.abs(v - expected) < 0.01, name + ': volume ' + String(v) + ' vs ' + String(expected));
+};
+const PI = Math.PI;
+// plate 默认：80×60×6，四角 Ø6 孔（inset 8），无中心孔 → V = 80·60·6 − 4·(π/4·6²·6)
+const v214Plate = await e2eTool('fc_partdesign').execute({
+    action: 'template', template: 'plate', doc_name: v212Doc, body: 'V214Plate', timeout: 120,
+}, {});
+say('v214_template_plate', v214Plate.text.slice(0, 220));
+expect('v214.template.plate.ok', v214Plate.ok === true && v214Plate.code === 'OK', v214Plate.text.slice(0, 240));
+expect('v214.template.plate.solid', /valid true/.test(v214Plate.text) && /solids 1/.test(v214Plate.text) && /template plate/.test(v214Plate.text), v214Plate.text.slice(0, 260));
+assertTemplateVol('v214.template.plate.volume', v214Plate.text, 80 * 60 * 6 - 4 * (PI / 4 * 36 * 6));
+// plate 自定义 + 中心孔 Ø12：90×50×8，四角 Ø5（inset 10），中心孔 Ø12
+const v214PlateB = await e2eTool('fc_partdesign').execute({
+    action: 'template', template: 'plate', doc_name: v212Doc, body: 'V214PlateB', length: 90, width: 50, thickness: 8, hole_dia: 5, hole_inset: 10, center_bore_dia: 12, timeout: 120,
+}, {});
+say('v214_template_plate_bore', v214PlateB.text.slice(0, 220));
+expect('v214.template.plate_bore.ok', v214PlateB.ok === true && v214PlateB.code === 'OK', v214PlateB.text.slice(0, 240));
+assertTemplateVol('v214.template.plate_bore.volume', v214PlateB.text, 90 * 50 * 8 - 4 * (PI / 4 * 25 * 8) - (PI / 4 * 144 * 8));
+// standoff 通孔（默认 od10 / id4 / h12）→ V = π/4·(10²−4²)·12
+const v214Standoff = await e2eTool('fc_partdesign').execute({
+    action: 'template', template: 'standoff', doc_name: v212Doc, body: 'V214Standoff', timeout: 120,
+}, {});
+say('v214_template_standoff', v214Standoff.text.slice(0, 220));
+expect('v214.template.standoff.ok', v214Standoff.ok === true && v214Standoff.code === 'OK', v214Standoff.text.slice(0, 240));
+assertTemplateVol('v214.template.standoff.volume', v214Standoff.text, PI / 4 * (100 - 16) * 12);
+// standoff 实心（inner_dia=0）→ V = π/4·10²·12
+const v214StandoffSolid = await e2eTool('fc_partdesign').execute({
+    action: 'template', template: 'standoff', doc_name: v212Doc, body: 'V214StandoffSolid', inner_dia: 0, timeout: 120,
+}, {});
+say('v214_template_standoff_solid', v214StandoffSolid.text.slice(0, 220));
+expect('v214.template.standoff_solid.ok', v214StandoffSolid.ok === true && v214StandoffSolid.code === 'OK', v214StandoffSolid.text.slice(0, 240));
+assertTemplateVol('v214.template.standoff_solid.volume', v214StandoffSolid.text, PI / 4 * 100 * 12);
+
+// v2.14.0：fc_deliver 可选工程图——法兰交付 PDF + SVG，manifest.drawing 两条 + 文件落盘 + verify 通过。
+const v214DrawDir = path.join(outDir, 'v214-e2e-drawing');
+fs.rmSync(v214DrawDir, { recursive: true, force: true });
+fs.mkdirSync(v214DrawDir, { recursive: true });
+const v214Drawn = await e2eTool('fc_deliver').execute({
+    doc_name: v212Doc, objects: 'V212Flange', out_dir: v214DrawDir, name: 'v214_flange_drawn', formats: 'step', drawing_format: 'both', timeout: 120,
+}, {});
+say('v214_deliver_drawing', v214Drawn.text.slice(0, 260));
+expect('v214.deliver.drawing.ok', v214Drawn.ok === true && v214Drawn.code === 'DELIVER_PASS', v214Drawn.text.slice(0, 300));
+const v214DrawnManifestPath = path.join(v214DrawDir, 'v214_flange_drawn.manifest.json');
+let v214DrawnManifest = null;
+try { v214DrawnManifest = JSON.parse(fs.readFileSync(v214DrawnManifestPath, 'utf8')); } catch { /* 断言会抓 */ }
+expect('v214.deliver.drawing.manifest', v214DrawnManifest !== null && Array.isArray(v214DrawnManifest.drawing) && v214DrawnManifest.drawing.length === 2 &&
+    v214DrawnManifest.drawing.map((d) => d.format).join(',') === 'pdf,svg',
+    v214DrawnManifest ? JSON.stringify(v214DrawnManifest.drawing.map((d) => ({ format: d.format, ok: d.ok, code: d.code }))).slice(0, 240) : 'manifest 不存在');
+const v214DrawRecs = v214DrawnManifest && Array.isArray(v214DrawnManifest.drawing) ? v214DrawnManifest.drawing : [];
+expect('v214.deliver.drawing.records', v214DrawRecs.length === 2 && v214DrawRecs.every((d) =>
+    d.ok === true && d.code === 'OK' && d.verify === null && Number(d.bytes) > 0 &&
+    /^[0-9a-f]{32}$/.test(String(d.md5)) && /^[0-9a-f]{64}$/.test(String(d.sha256)) && d.sha256 === sha256File(d.path) &&
+    fs.existsSync(d.path) && fs.statSync(d.path).size === Number(d.bytes)),
+    JSON.stringify(v214DrawRecs.map((d) => ({ format: d.format, ok: d.ok, bytes: d.bytes, verify: d.verify }))).slice(0, 320));
+for (const ext of ['pdf', 'svg'])
+    expect('v214.deliver.drawing.file.' + ext, fs.existsSync(path.join(v214DrawDir, 'v214_flange_drawn.drawing.' + ext)), '缺少 drawing ' + ext);
+const v214DrawVerify = await e2eTool('fc_deliver_verify').execute({ manifest: v214DrawnManifestPath }, {});
+say('v214_deliver_drawing_verify', v214DrawVerify.text.slice(0, 220));
+expect('v214.deliver.drawing.verify', v214DrawVerify.ok === true && v214DrawVerify.code === 'DELIVER_VERIFY_PASS' &&
+    v214DrawVerify.report && v214DrawVerify.report.ok === true && v214DrawVerify.report.checked === 3,
+    v214DrawVerify.text.slice(0, 280));
 
 await rpcCall('execute_code', ['import FreeCAD\nFreeCAD.closeDocument(' + JSON.stringify(v212Doc) + ')\nprint("V212_CLOSED")'], { timeoutMs: 15000 });
 

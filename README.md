@@ -2,7 +2,7 @@
 
 [English](README.en.md) · 中文
 
-**当前版本：v2.13.0**（39 个工具 · 14 读 + 25 写）
+**当前版本：v2.14.0**（39 个工具 · 14 读 + 25 写）
 
 **让 AI 直接操作你电脑上的 FreeCAD，把一句话需求变成可制造、可复算的机械零件工程包。**
 
@@ -143,8 +143,8 @@ fc_scene_info      # 看现在开着什么文档
 
 | 层 | 文件 | 验证什么 | 要开 FreeCAD？ |
 |---|---|---|---|
-| 纯函数 | `tests/unit.mjs` | **199 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）+ **fc_enclosure**（预设 / z 带 / 判据 / v2.6.0 接口独立开窗 / 外圆角 / 接缝倒角 / 双卡扣 / 指槽）+ v2.6.1 质量门 / 轴量测 / 事务 / 探测纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 + v2.8.0 PolarPattern / IGES·BREP 导出分支 + v2.9.0 **headless 通道**（标记解析 / base64 内嵌往返 / 候选优先级 / 缓存 / 假 spawn 三路径）+ v2.10.0 **TechDraw**（建页 / 视图 / 导出 / 切回 3D / 尺寸标注脚本）+ v2.12.0 **fc_deliver**（fake RPC 成功 / 失败短路 / manifest）/ 模板脚本 / docName 过滤 / 结构化 result + v2.13.0 **deliver-integrity**（sha256 / md5 / verifyManifest 各失败分支） | 否，秒级 |
-| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **57 + 19 条断言**：39 个工具注册契约 / 参数校验 / 超时预算 / fc_headless 回执折算 / TechDraw 回执解析 / fc_deliver 编排 / fc_deliver_verify 校验与清理范围；README / SKILL / locale / package / 矩阵与工具面一致；VERSION / market-entry.json 当前状态 | 否，秒级 |
+| 纯函数 | `tests/unit.mjs` | **203 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）+ **fc_enclosure**（预设 / z 带 / 判据 / v2.6.0 接口独立开窗 / 外圆角 / 接缝倒角 / 双卡扣 / 指槽）+ v2.6.1 质量门 / 轴量测 / 事务 / 探测纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 + v2.8.0 PolarPattern / IGES·BREP 导出分支 + v2.9.0 **headless 通道**（标记解析 / base64 内嵌往返 / 候选优先级 / 缓存 / 假 spawn 三路径）+ v2.10.0 **TechDraw**（建页 / 视图 / 导出 / 切回 3D / 尺寸标注脚本）+ v2.12.0 **fc_deliver**（fake RPC 成功 / 失败短路 / manifest）/ 模板脚本 / docName 过滤 / 结构化 result + v2.13.0 **deliver-integrity**（sha256 / md5 / verifyManifest 各失败分支）+ v2.14.0 **plate / standoff 模板脚本 + verifyManifest drawing[]** | 否，秒级 |
+| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **64 + 19 条断言**：39 个工具注册契约 / 参数校验 / 超时预算 / fc_headless 回执折算 / TechDraw 回执解析 / fc_deliver 编排 / fc_deliver_verify 校验与清理范围 / drawing 正负向 / plate·standoff 参数校验 / fc_techdraw_export result；README / SKILL / locale / package / 矩阵与工具面一致；VERSION / market-entry.json 当前状态 | 否，秒级 |
 | 端到端 | `tests/e2e.mjs` | **全流程**真连 FreeCAD 跑：建模 / 体检 / 六格式导出（含回读校验）/ 测量 / 异步 / 对象 CRUD / FEM / 快照恢复 / 注释 / 网格 / 草图 / 参数表 / 特征树 / pattern+chamfer / **TechDraw 工程图（PDF/SVG + 尺寸标注 + 复导出）** / **法兰盘整包验收（走工具层）** / **装配 e2e（`tests/e2e-assembly.mjs`：create → ground → add_joint → drive → release → explode → resume）** / **无头 e2e（`tests/e2e-headless.mjs`：freecadcmd 子进程七段，全程不需要 GUI）** | 是，2–4 分钟（无头段除外） |
 | 行为矩阵 | `tests/BEHAVIOR_MATRIX.md` | 一张表追溯「每个工具 → 底层方法 → 哪些测试覆盖」，**不允许有没覆盖的工具** | — |
 
@@ -213,7 +213,7 @@ fc_scene_info      # 看现在开着什么文档
 |---|---|
 | `fc_rt_do` | GUI 线程执行 Python（print 回传；可选 timeout / rollback） |
 | `fc_export` | glb / step / stl / 3mf / iges / brep 导出（STL 精度可调），回执含 path + bytes + md5；默认回读校验，失败 EXPORT_VERIFY_FAILED |
-| `fc_deliver` | 交付包编排：fc_audit（须 AUDIT_PASS）→ fc_audit_mesh（每个目标须 MESH_PASS）→ step/stl 导出（默认两件套，verify=true）→ 写 <name>.manifest.json（schema @2：版本 / 时间 / 文档 / 对象 / requested_formats / params / 体检回执 / 每件 path+bytes+md5+sha256+verify）；任一步失败即停，manifest 保留失败现场 |
+| `fc_deliver` | 交付包编排：fc_audit（须 AUDIT_PASS）→ fc_audit_mesh（每个目标须 MESH_PASS）→ step/stl 导出（默认两件套，verify=true）+ 可选 TechDraw 工程图（drawing_format pdf/svg/both，GUI-only）→ 写 <name>.manifest.json（schema @2：requested_formats / params / exports[] / drawing[] / 每件 path+bytes+md5+sha256+verify）；任一步失败即停，manifest 保留失败现场 |
 | `fc_rt_do_async` | 后台线程执行重 OCCT 活（立即返回 job_id；写文档走 commit(fn)） |
 | `fc_obj_create` | 结构化建对象：TypeId + 属性字典（事务回滚 + 有效性校验 + 受限模式策略） |
 | `fc_obj_edit` | 结构化改对象属性（单事务，失败整体回滚） |
@@ -230,7 +230,7 @@ fc_scene_info      # 看现在开着什么文档
 | `fc_mesh_repair` | 网格修复：去重去非法点 → removeNonManifolds → fixSelfIntersections → harmonizeNormals → fillupHoles → 新 Mesh::Feature（before / after 体检回执） |
 | `fc_sketch` | Sketcher 约束草图：create / add / set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突·冗余索引 + closed + area + bbox；dry_run 预检回滚 |
 | `fc_spreadsheet` | Spreadsheet 参数表：create / set（cells + alias + 公式）/ status / bind（对象属性 ← 表达式）/ unbind；dry_run 预检回滚 |
-| `fc_partdesign` | PartDesign 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ template（flange 法兰盘 / bracket L 形支架参数化模板）/ status；pattern 支持 linear 与 polar（PolarPattern 圆周阵列）；失败事务回滚；dry_run 预检 |
+| `fc_partdesign` | PartDesign 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ template（flange 法兰盘 / bracket L 形支架 / plate 矩形安装板 / standoff 圆柱隔柱参数化模板）/ status；pattern 支持 linear 与 polar（PolarPattern 圆周阵列）；失败事务回滚；dry_run 预检 |
 | `fc_assembly` | 原生装配 Assembly（Ondsel 求解器）：create / add_part / ground / add_joint（9 种关节，显式 JCS）/ solve / status / drive / release / suppress / delete / explode / resume；失败事务回滚；dry_run 预检 |
 | `fc_enclosure` | 外壳生成契约 op：板子尺寸 → 自动出盒 + 卡扣，一次调用自带五关验收判据（fit / holes / snap / audit / mesh）；board 预设 rpi4b / rpi5 / zero2w 或 board_w/h + ports；closure snap / press；dry_run 预检 |
 | `fc_headless` | 无头通道：spawn 独立 freecadcmd 进程跑 Python（code 内联或 script 文件；doc 可选 .FCStd 先开）。无 GUI / 无视口 / 不占 GUI 线程；失败按 kind 分码（HEADLESS_CHANNEL / TIMEOUT / NO_RESULT / SPAWN） |

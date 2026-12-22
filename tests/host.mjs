@@ -86,6 +86,25 @@ function makeDeliverRpc(log, overrides = {}) {
                 path: out, format: fmt, bytes, md5, doc: 'Doc', objects: ['Part'], verify,
             }) + '\n' } };
         }
+        // v2.14.0：fc_deliver 可选工程图 → fc_techdraw_export 的假回执（FC_TECHDRAW_JSON / FC_TECHDRAW_ERR）。
+        if (py.includes('FC_TECHDRAW_JSON')) {
+            if (overrides.drawingThrow)
+                throw new Error('techdraw exploded');
+            const fmt = JSON.parse(/^fmt = (".*")$/m.exec(py)[1]);
+            const out = JSON.parse(/^out = (".*")$/m.exec(py)[1]);
+            const content = overrides.drawingContent ?? ('fake-drawing-' + fmt + '-' + 'y'.repeat(150));
+            if (overrides.drawingDirFormat === fmt)
+                mkdirSync(out, { recursive: true });
+            else
+                writeFileSync(out, content);
+            const bytes = Buffer.byteLength(content);
+            const md5 = createHash('md5').update(content).digest('hex');
+            if (overrides.failDrawing === fmt)
+                return { ok: true, result: { success: true, message: 'FC_TECHDRAW_ERR工程图导出失败: TechDrawGui unavailable\n' } };
+            return { ok: true, result: { success: true, message: 'FC_TECHDRAW_JSON' + JSON.stringify({
+                path: out, format: fmt, bytes, md5, doc: 'Doc', page: 'Page', views: ['front'], objects: ['Part'],
+            }) + '\n' } };
+        }
         if (py.includes('FC_AUDIT_JSON')) {
             if (overrides.auditThrow)
                 throw new Error('audit exploded');
@@ -173,9 +192,9 @@ t('host: v2.11.0 工具描述瘦身——每个 description ≤ 250 字符（v2.
     assert.ok(total <= 39 * 250, 'total description chars=' + total);
     assert.ok(total < 8000, 'total description chars 应明显低于 v2.10.0 的 14,340，实际 ' + total);
 });
-t('host: VERSION 与 package.json 一致且为 2.13.0', () => {
+t('host: VERSION 与 package.json 一致且为 2.14.0', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
-    assert.equal(VERSION, '2.13.0');
+    assert.equal(VERSION, '2.14.0');
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {
@@ -1116,6 +1135,141 @@ ta('host: v2.13.0 fc_deliver_verify 对 failed manifest / @2 缺 sha256 的严�
     finally {
         rmSync(tmp, { recursive: true, force: true });
     }
+});
+ta('host: v2.14.0 fc_deliver drawing 默认 none 不调用 TechDraw，manifest.drawing 为空', async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'fc-deliver-'));
+    try {
+        const log = [];
+        const deliver = createToolSpecs(fakeCtx, { rpcImpl: makeDeliverRpc(log) }).find((s) => s.spec.name === 'fc_deliver').spec;
+        const r = await deliver.execute({ doc_name: 'Doc', out_dir: tmp, name: 'nodraw', formats: 'step,stl' });
+        assert.equal(r.code, 'DELIVER_PASS', String(r.text));
+        assert.equal(log.filter((c) => c.py.includes('FC_TECHDRAW_JSON')).length, 0, 'none 不应调用 TechDraw');
+        const m = JSON.parse(readFileSync(r.manifest, 'utf8'));
+        assert.deepEqual(m.drawing, []);
+        assert.equal(m.exports.length, 2);
+    }
+    finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
+});
+ta('host: v2.14.0 fc_deliver drawing_format / drawing_views / drawing_scale 非法 → INVALID_ARGS 且不发起 RPC', async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'fc-deliver-'));
+    try {
+        const log = [];
+        const deliver = createToolSpecs(fakeCtx, { rpcImpl: makeDeliverRpc(log) }).find((s) => s.spec.name === 'fc_deliver').spec;
+        const bad = [
+            { drawing_format: 'dxf' },
+            { drawing_format: 'pdf', drawing_views: 'front,diag' },
+            { drawing_views: 'front,up' },
+            { drawing_scale: 0 },
+            { drawing_scale: -1 },
+        ];
+        for (const extra of bad) {
+            log.length = 0;
+            const r = await deliver.execute({ doc_name: 'Doc', out_dir: tmp, name: 'bad', formats: 'step', ...extra });
+            assert.equal(r.code, 'INVALID_ARGS', JSON.stringify(extra) + ' → ' + r.code);
+            assert.equal(log.length, 0, '非法 drawing 参数不应发起 RPC');
+        }
+    }
+    finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
+});
+ta('host: v2.14.0 fc_deliver drawing both → manifest.drawing 两条 + verify 通过（checked=4）', async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'fc-deliver-'));
+    try {
+        const log = [];
+        const specs = createToolSpecs(fakeCtx, { rpcImpl: makeDeliverRpc(log) });
+        const deliver = specs.find((s) => s.spec.name === 'fc_deliver').spec;
+        const verify = specs.find((s) => s.spec.name === 'fc_deliver_verify').spec;
+        const r = await deliver.execute({ doc_name: 'Doc', out_dir: tmp, name: 'draw', formats: 'step,stl', drawing_format: 'both' });
+        assert.equal(r.code, 'DELIVER_PASS', String(r.text));
+        assert.equal(log.filter((c) => c.py.includes('FC_TECHDRAW_JSON')).length, 2, 'both 应调用 TechDraw 两次');
+        const m = JSON.parse(readFileSync(r.manifest, 'utf8'));
+        assert.equal(m.drawing.length, 2);
+        assert.deepEqual(m.drawing.map((d) => d.format), ['pdf', 'svg']);
+        for (const d of m.drawing) {
+            assert.equal(d.ok, true);
+            assert.equal(d.code, 'OK');
+            assert.equal(d.verify, null, 'TechDraw 不回读，verify 应为 null');
+            assert.match(String(d.sha256), /^[0-9a-f]{64}$/);
+            assert.ok(existsSync(d.path));
+            assert.equal(readFileSync(d.path).length, d.bytes);
+        }
+        const v = await verify.execute({ manifest: r.manifest });
+        assert.equal(v.ok, true, String(v.text));
+        assert.equal(v.report.checked, 4, 'exports 2 + drawing 2');
+        assert.deepEqual(v.report.errors, []);
+    }
+    finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
+});
+ta('host: v2.14.0 fc_deliver drawing 失败 → DELIVER_DRAWING_FAILED，manifest failed，cleanup 删本次文件', async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'fc-deliver-'));
+    try {
+        const log = [];
+        const deliver = createToolSpecs(fakeCtx, { rpcImpl: makeDeliverRpc(log, { failDrawing: 'pdf' }) }).find((s) => s.spec.name === 'fc_deliver').spec;
+        const r = await deliver.execute({ doc_name: 'Doc', out_dir: tmp, name: 'dfail', formats: 'step', drawing_format: 'pdf', cleanup_on_failure: true });
+        assert.equal(r.code, 'DELIVER_DRAWING_FAILED', String(r.text));
+        const m = JSON.parse(readFileSync(r.manifest, 'utf8'));
+        assert.equal(m.status, 'failed');
+        assert.equal(m.failure.code, 'DELIVER_DRAWING_FAILED');
+        assert.equal(m.failure.details.step, 'drawing');
+        assert.equal(m.drawing.length, 1);
+        assert.equal(m.drawing[0].ok, false);
+        assert.ok(m.cleanup && m.cleanup.requested === true);
+        assert.equal(existsSync(path.join(tmp, 'dfail.step')), false, 'cleanup 应删已导出的 step');
+        assert.equal(existsSync(r.manifest), true, 'manifest 保留');
+    }
+    finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
+});
+ta('host: v2.14.0 fc_partdesign plate / standoff 非法参数 → INVALID_ARGS 且不发起 RPC', async () => {
+    const log = [];
+    const pd = createToolSpecs(fakeCtx, { rpcImpl: async (method, args) => { log.push(args); return { ok: true, result: { success: true, message: '' } }; } }).find((s) => s.spec.name === 'fc_partdesign').spec;
+    const bad = [
+        { template: 'plate', length: 0 },
+        { template: 'plate', width: -5 },
+        { template: 'plate', hole_inset: 1, hole_dia: 6 },
+        { template: 'plate', length: 12, hole_dia: 6, hole_inset: 4 },
+        { template: 'plate', center_bore_dia: -1 },
+        { template: 'plate', length: 20, width: 20, center_bore_dia: 20 },
+        { template: 'plate', length: 20, width: 20, hole_dia: 6, hole_inset: 4, center_bore_dia: 12 },
+        { template: 'standoff', outer_dia: 0 },
+        { template: 'standoff', height: -1 },
+        { template: 'standoff', inner_dia: 10, outer_dia: 10 },
+        { template: 'standoff', inner_dia: -1 },
+    ];
+    for (const args of bad) {
+        log.length = 0;
+        const r = await pd.execute({ action: 'template', doc_name: 'Doc', ...args }, {});
+        assert.equal(r.code, 'INVALID_ARGS', JSON.stringify(args) + ' → ' + r.code + ' ' + String(r.text).slice(0, 80));
+        assert.equal(log.length, 0, '非法模板参数不应发起 RPC');
+    }
+});
+ta('host: v2.14.0 fc_partdesign plate / standoff 合法参数 → 脚本透传模板函数', async () => {
+    const log = [];
+    const pd = createToolSpecs(fakeCtx, { rpcImpl: async (method, args) => { log.push(args); return { ok: true, result: { success: true, message: 'FC_PARTDESIGN_JSON' + JSON.stringify({ valid: true, solids: 1, volume: 100, template: 'plate' }) + '\n' } }; } }).find((s) => s.spec.name === 'fc_partdesign').spec;
+    const plate = await pd.execute({ action: 'template', template: 'plate', doc_name: 'Doc', length: 80, width: 60, thickness: 6, hole_dia: 6, hole_inset: 8, center_bore_dia: 0 }, {});
+    assert.equal(plate.code, 'OK', String(plate.text));
+    assert.ok(String(log[0][0]).includes('_pd_tpl_plate'), 'plate 脚本应含 _pd_tpl_plate');
+    log.length = 0;
+    const standoff = await pd.execute({ action: 'template', template: 'standoff', doc_name: 'Doc', outer_dia: 10, inner_dia: 4, height: 12 }, {});
+    assert.equal(standoff.code, 'OK', String(standoff.text));
+    assert.ok(String(log[0][0]).includes('_pd_tpl_standoff'), 'standoff 脚本应含 _pd_tpl_standoff');
+});
+ta('host: v2.14.0 fc_techdraw_export 成功回执带结构化 result（文本格式不变）', async () => {
+    const td = createToolSpecs(fakeCtx, { rpcImpl: async () => ({ ok: true, result: { success: true, message: 'FC_TECHDRAW_JSON' + JSON.stringify({ path: 'C:/x/y.pdf', format: 'pdf', bytes: 99, md5: 'a'.repeat(32), doc: 'Doc', page: 'Page', views: ['front'], objects: ['Part'] }) + '\n' } }) }).find((s) => s.spec.name === 'fc_techdraw_export').spec;
+    const r = await td.execute({ format: 'pdf', doc_name: 'Doc' }, {});
+    assert.equal(r.ok, true);
+    assert.equal(r.code, 'OK');
+    assert.ok(r.result, '应有结构化 result');
+    assert.equal(r.result.format, 'pdf');
+    assert.equal(r.result.bytes, 99);
+    assert.equal(r.result.md5, 'a'.repeat(32));
+    assert.ok(String(r.text).includes('工程图导出完成'), '文本格式不变');
 });
 ta('host: v2.12.0 fc_export 成功 / 回读失败回执都带结构化 result + verify', async () => {
     const makeRpc = (verify) => async (method, args) => {

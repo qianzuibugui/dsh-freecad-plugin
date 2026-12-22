@@ -531,6 +531,46 @@ t('partdesign template: 默认值（flange 80/10；bracket 60/40/40/6/6/2）与�
     assert.ok(b.includes('height 必须 > thickness'));
     assert.ok(b.includes('hole_count 上限 8'));
 });
+t('partdesign template: plate 参数透传 + 四角孔 / 中心孔 / 事务（v2.14.0）', () => {
+    const s = partDesignScript({
+        action: 'template', template: 'plate',
+        templateParams: { length: 90, width: 50, thickness: 8, hole_dia: 5, hole_inset: 10, center_bore_dia: 12 },
+    });
+    assert.ok(s.includes('template = "plate"'));
+    assert.ok(s.includes('\\"length\\":90'));
+    assert.ok(s.includes('def _pd_tpl_plate(doc):'));
+    assert.ok(s.includes('PartDesign::AdditiveBox'));
+    assert.ok(s.includes('"PlateBase"'));
+    assert.ok(s.includes('"PlateHole"'));
+    assert.ok(s.includes('"PlateCenterBore"'));
+    assert.ok(s.includes('out["template"] = "plate"'));
+    assert.ok(s.includes('doc.openTransaction("fc_partdesign:template:" + template)'));
+    assert.ok(s.includes('doc.abortTransaction()'));
+});
+t('partdesign template: standoff 参数透传 + 实心 / 通孔分支（v2.14.0）', () => {
+    const s = partDesignScript({
+        action: 'template', template: 'standoff',
+        templateParams: { outer_dia: 12, inner_dia: 5, height: 15 },
+    });
+    assert.ok(s.includes('template = "standoff"'));
+    assert.ok(s.includes('\\"outer_dia\\":12'));
+    assert.ok(s.includes('def _pd_tpl_standoff(doc):'));
+    assert.ok(s.includes('PartDesign::AdditiveCylinder'));
+    assert.ok(s.includes('"StandoffBody"'));
+    assert.ok(s.includes('"StandoffBore"'));
+    assert.ok(s.includes('out["template"] = "standoff"'));
+});
+t('partdesign template: plate / standoff 默认值与校验分支（v2.14.0）', () => {
+    const p = partDesignScript({ action: 'template', template: 'plate' });
+    for (const k of ['_pd_tpl_num("length", 80.0)', '_pd_tpl_num("width", 60.0)', '_pd_tpl_num("thickness", 6.0)', '_pd_tpl_num("hole_dia", 6.0)', '_pd_tpl_num("hole_inset", 8.0)'])
+        assert.ok(p.includes(k), 'plate ' + k);
+    assert.ok(p.includes('2 × hole_inset > hole_dia'));
+    assert.ok(p.includes('center_bore_dia 须 < min(length, width)'));
+    const so = partDesignScript({ action: 'template', template: 'standoff' });
+    for (const k of ['_pd_tpl_num("outer_dia", 10.0)', '_pd_tpl_num("height", 12.0)'])
+        assert.ok(so.includes(k), 'standoff ' + k);
+    assert.ok(so.includes('0 ≤ inner_dia < outer_dia'));
+});
 t('partdesign: formatPartDesignStatus 显示 template / params（v2.12.0）', () => {
     const text = __internals.formatPartDesignStatus({
         body: 'Flange', valid: true, solids: 1, volume: 41186.28, area: 7000, bbox: [80, 80, 10],
@@ -2332,6 +2372,46 @@ t('deliver-integrity: verifyManifest @2 正向，相对路径按 baseDir 解析'
     assert.equal(r.schema, 'dsh-freecad-plugin/deliver-manifest@2');
     assert.equal(r.checked, 1);
     assert.deepEqual(r.errors, []);
+});
+t('deliver-integrity: verifyManifest 校验 drawing[]（v2.14.0：与 exports 同构，verify=null 不报错）', () => {
+    const bundleDir = path.join('C:/bundle2');
+    const files = {
+        [path.join(bundleDir, 'part.step')]: 'step-body',
+        [path.join(bundleDir, 'part.drawing.pdf')]: 'pdf-body',
+        [path.join(bundleDir, 'part.drawing.svg')]: 'svg-body',
+    };
+    const io = {
+        exists: (p) => Object.prototype.hasOwnProperty.call(files, p),
+        size: (p) => Buffer.byteLength(files[p]),
+        md5: (p) => createHash('md5').update(files[p]).digest('hex'),
+        sha256: (p) => createHash('sha256').update(files[p]).digest('hex'),
+    };
+    const mkRec = (format, rel, body) => ({
+        format, ok: true, code: 'OK', path: rel, bytes: Buffer.byteLength(body),
+        md5: createHash('md5').update(body).digest('hex'),
+        sha256: createHash('sha256').update(body).digest('hex'),
+        verify: null,
+    });
+    const manifest = {
+        schema: 'dsh-freecad-plugin/deliver-manifest@2', tool: 'fc_deliver', version: '2.14.0',
+        freecad_version: null, status: 'delivered', requested_formats: ['step'],
+        params: { linear_deflection: 0.1, angular_deflection: 0.5 },
+        exports: [mkRec('step', 'part.step', files[path.join(bundleDir, 'part.step')])],
+        drawing: [
+            mkRec('pdf', 'part.drawing.pdf', files[path.join(bundleDir, 'part.drawing.pdf')]),
+            mkRec('svg', 'part.drawing.svg', files[path.join(bundleDir, 'part.drawing.svg')]),
+        ],
+    };
+    const r = verifyManifest(manifest, { baseDir: bundleDir, io });
+    assert.equal(r.ok, true, JSON.stringify(r.errors));
+    assert.equal(r.checked, 3, 'exports 1 + drawing 2');
+    assert.deepEqual(r.errors, []);
+    files[path.join(bundleDir, 'part.drawing.svg')] = 'svg-bodY';
+    const bad = verifyManifest(manifest, { baseDir: bundleDir, io });
+    assert.equal(bad.ok, false);
+    assert.ok(bad.errors.some((e) => e.format === 'svg' && e.reason === 'sha256_mismatch'));
+    assert.ok(bad.errors.some((e) => e.format === 'svg' && e.reason === 'md5_mismatch'));
+    assert.ok(!bad.errors.some((e) => e.format === 'svg' && e.reason === 'bytes_mismatch'), '同长度篡改不应触发 bytes_mismatch');
 });
 t('deliver-integrity: verifyManifest 支持 @1（仅 md5），@2 严格模式要求新增字段', () => {
     const body = 'legacy';

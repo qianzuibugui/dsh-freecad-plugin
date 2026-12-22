@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.14.0] - 2026-12-22
+
+### Added
+- **`fc_deliver` 可选工程图（drawing）**：新增 `drawing_format`（`none` 默认 / `pdf` / `svg` / `both`）、`drawing_views`（默认 `front,top,iso`）、`drawing_title` / `drawing_scale` / `drawing_template`。3D 导出全部成功后，对每个 drawing 格式调用 `fc_techdraw_export`（GUI-only），输出 `<out_dir>/<name>.drawing.pdf` / `.svg`。manifest @2 新增 `drawing: []`，每项 `{format, ok, code, path, bytes, md5, sha256, verify, text}` 与 `exports[]` 同构；工程图不做 PDF/SVG 回读（TechDrawGui 无稳定接口），`verify` 记 `null`（不伪造 `verify.ok`），完整性由 `sha256` + `fc_deliver_verify` 负责。任一 drawing 失败 → `DELIVER_DRAWING_FAILED` 并短路，manifest 落盘 `failed`；`cleanup_on_failure` 同样适用于 drawing 文件。`drawing_format` 非法 / `drawing_views` 非法方向 / `drawing_scale` 非正 → `INVALID_ARGS` 不发起 RPC；`none` 时完全不调用 TechDraw（v2.13 行为不变）。
+- **`fc_partdesign action=template` 新增 `plate` / `standoff`**：`plate`（矩形安装板：`length` / `width` / `thickness` / `hole_dia` 四角孔 / `hole_inset` / `center_bore_dia` 可选中心孔；特征链 PlateBase + 4×PlateHole + 可选 PlateCenterBore；体积 = L·W·T − 4·(π/4·hole_dia²·T) − 中心孔）与 `standoff`（圆柱隔柱：`outer_dia` / `inner_dia` 0=实心 / `height`；特征链 StandoffBody + 可选 StandoffBore；体积 = π/4·(outer_dia² − inner_dia²)·height）。host 层先校验（非法 `INVALID_ARGS` 不发起 RPC），脚本端 `_pd_tpl_plate` / `_pd_tpl_standoff` 再校验并包事务，失败回滚；`_pd_main` 模板白名单与 dispatch 加入两者。
+- **`fc_techdraw_export` 结构化 `result`**：成功回执附 `result: info`（path / format / bytes / md5 / doc / page / views / objects），供 `fc_deliver` 直接读取、不再解析文本；现有文本格式不变、向后兼容。
+
+### Changed
+- `lib/deliver-integrity.js` 的 `verifyManifest` 抽出逐条校验并扩展校验 `manifest.drawing[]`（与 `exports[]` 同构；`verify=null` 不报错，只在校验对象明确 `ok=false` 时报 `verify_not_ok`）；`checked` 计数含 drawing。
+- `lib/envelope.js` 新增失败码 `DELIVER_DRAWING_FAILED`。`lib/manifest.js` 更新 `fc_deliver` / `fc_partdesign` summary / e2e / notes。
+- 版本 2.13.0 → 2.14.0；工具数保持 **39**（不新增工具，14 读 + 25 写）；`ADDON_WRITE_TOOLS` 仍 24。
+
+### Tests
+- `tests/unit.mjs` 199 → **203**：plate / standoff 脚本生成（模板函数 / 事务 / 参数 / 默认值 / 校验分支）+ `verifyManifest` drawing[]（与 exports 同构、verify=null 不报错、篡改 sha256/md5 mismatch 但不 bytes mismatch）。
+- `tests/host.mjs` 57 → **64**：drawing 默认 none 不调用 TechDraw / drawing_format·views·scale 非法 `INVALID_ARGS` / drawing both → manifest.drawing 两条 + verify checked=4 / drawing 失败 `DELIVER_DRAWING_FAILED` + cleanup / plate·standoff 非法参数 `INVALID_ARGS` 不发起 RPC / 合法参数脚本透传 / `fc_techdraw_export` 结构化 result。
+- `tests/e2e.mjs` 10d 扩展：plate 默认 / 带中心孔、standoff 通孔 / 实心真实体积 = 解析公式 ±0.01 mm³；法兰 `fc_deliver` drawing pdf+svg → manifest drawing 两条 + 文件落盘 + `fc_deliver_verify` pass（checked=3）。`tests/docs.mjs` 19（READ_N / 工具数 / 计数同步）。
+
 ## [2.13.0] - 2026-12-22
 
 ### Added
