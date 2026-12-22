@@ -1,0 +1,86 @@
+name: Release
+
+# v3.0.0：发布与部署——**仅 workflow_dispatch 手动触发**，绝不因 push / tag 自动发布。
+# 两段式：
+#   gates   —— 版本三处一致 + docs:check + unit/host/docs + npm pack 内容门（无 secret）；
+#   publish —— 仅当手动勾选 publish，且经过受保护 environment `npm-release` 的人工审批；
+#              仓库管理员需先在 Settings → Environments 建 `npm-release` 并开 required reviewer，
+#              以及配置 secret `NPM_TOKEN`（npm 自动化令牌）。未配置时 publish 会停在审批/缺 secret，
+#              不会误发。发布说明从 CHANGELOG.md 对应版本段提取（scripts/changelog-notes.mjs）。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "要发布的版本号（可选；给了就必须与 package.json / CHANGELOG / market-entry 一致）"
+        required: false
+        type: string
+      publish:
+        description: "真实发布：npm publish + 创建 GitHub Release（需 npm-release 环境审批）"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  gates:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Release gates (version consistency + docs:check + unit/host/docs)
+        shell: pwsh
+        run: |
+          if ("${{ inputs.version }}" -ne "") {
+            node scripts/release-check.mjs --expect "${{ inputs.version }}"
+          } else {
+            node scripts/release-check.mjs
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: npm pack content gate
+        shell: pwsh
+        run: |
+          node scripts/pack-check.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Pack artifact
+        run: npm pack --pack-destination dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-freecad-plugin-tarball
+          path: dist/*.tgz
+
+  publish:
+    if: ${{ inputs.publish }}
+    needs: gates
+    runs-on: ubuntu-latest
+    environment: npm-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Extract release notes from CHANGELOG
+        run: node scripts/changelog-notes.mjs
+
+      - name: npm publish
+        run: npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          gh release create "v$VERSION" --title "v$VERSION" --notes-file release-notes.md

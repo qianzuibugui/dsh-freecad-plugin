@@ -44,6 +44,24 @@
 - addon XML-RPC（默认 `127.0.0.1:9875`）无认证；`rpcHost` 配成非 loopback 时插件会 `console.warn`，请只在可信网络使用。
 - 写操作有事务 / 安全快照保护：`fc_restore` / `fc_reload_document` 在安全快照失败时默认中止（`force=true` 可显式跳过）。
 
+## 7. GUI nightly 与发布运行手册（v3.0.0）
+
+**nightly GUI e2e**（`.github/workflows/nightly-gui.yml`）：
+
+- 触发：schedule（02:17 Asia/Shanghai，UTC 18:17 cron）+ 手动 `workflow_dispatch`。
+- Runner：self-hosted Windows，标签 `[self-hosted, windows, freecad-gui]`。
+- 前置：FreeCAD 26.x GUI 已装且 runner 处于可交互桌面会话；FreeCADMCP addon 已启用并配 `auto_start_rpc`（RPC `127.0.0.1:9875`）；Python 3.12；Node 24。
+- 内容：顺序跑 `e2e.mjs` / `e2e-assembly.mjs` / `e2e-enclosure.mjs`（都要 GUI，任一段失败即 job 失败）。
+- 失败处理：先 `fc_health` 或 `npm run setup:check` 定位是 addon / RPC / 桌面会话哪层断了；偶发超时按失败处理、不视为通过；修好手动重跑。
+
+**发布**（`.github/workflows/release.yml`，步骤细节见 [`MIGRATION.md`](MIGRATION.md) §五）：
+
+- 仅手动触发（Actions → Release → Run workflow）；`publish` 默认 false——只跑门禁（release:check + pack-check）并上传 tarball 工件。
+- publish job 挂受保护 `npm-release` environment：人工审批（仓库 Settings → Environments 配 required reviewer）+ `NPM_TOKEN` secret；审批通过才 `npm publish` + 从 CHANGELOG 段生成 GitHub Release。
+- 绝不因 push / tag 自动发布；workflow 不打印 token、不写机器绝对路径。
+
+**本机门禁**：`npm run release:check`（版本三处一致 → `docs:check` → unit / host / docs）+ `node scripts/pack-check.mjs`（pack 内容门）。
+
 ## 版本
 
-本契约自 **v0.10.0** 起成立（返回通道门 + 看护 + 注册隔离 + 测试接缝）；v0.10.1 增补视口自愈；**v2.0.0** 移除 TechDraw/DXF 工具并增补工具面注册测试与数据安全约束；**v2.1.1** 看护跳过在途请求，修长任务误杀；**v2.9.0** 增加无头通道（freecadcmd 独立进程，不经 addon、不受 access_policy 限制）；**v2.10.0** 恢复 TechDraw 工程图（`fc_techdraw_export` / `fc_techdraw_dimension`，走 GUI 通道）。逐版变更见 [`CHANGELOG.md`](../CHANGELOG.md)。
+本契约自 **v0.10.0** 起成立（返回通道门 + 看护 + 注册隔离 + 测试接缝）；v0.10.1 增补视口自愈；**v2.0.0** 移除 TechDraw/DXF 工具并增补工具面注册测试与数据安全约束；**v2.1.1** 看护跳过在途请求，修长任务误杀；**v2.9.0** 增加无头通道（freecadcmd 独立进程，不经 addon、不受 access_policy 限制）；**v2.10.0** 恢复 TechDraw 工程图（`fc_techdraw_export` / `fc_techdraw_dimension`，走 GUI 通道）；**v3.0.0** 增加安装诊断与发布门禁（`setup:check` / `release:check` / 手动 `release.yml`，运行时契约不变）。逐版变更见 [`CHANGELOG.md`](../CHANGELOG.md)。

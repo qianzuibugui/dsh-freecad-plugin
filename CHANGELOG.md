@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - 2026-12-22
+
+### Added
+
+- **安装诊断 `npm run setup:check`**：`lib/setup-doctor.js`（`diagnoseSetup(facts)` 纯逻辑，10 项检查，unit 合成 facts 全覆盖）+ `scripts/setup-doctor.mjs`（CLI 探测适配：复用 launch / headless / rpc 探测层；`--json`；`DSH_*` 环境变量覆盖；退出码 0 / 1 / 2）。只读——不下载、不安装、不改 profile、不访问外网（RPC 只连配置的本地地址）。检查项：Node（基线 = `engines.node` 单一真源）/ bundle 识别 / 版本一致性 / FreeCAD.exe / freecadcmd / Python / addon 目录（legacy 副本提醒）/ RPC（端口 + addon 应答）/ exportsDir / git 状态；每个 FAIL / WARN 带可执行 `fix`。与 `fc_health` 分工：前者运行时能力矩阵，后者安装前 / 终端诊断。
+- **发布门禁 `npm run release:check`**：`scripts/release-check.mjs`——版本三处一致（package.json = CHANGELOG 顶部 [x.y.z] = market-entry `versions[0]`；`--expect <version>` 可选加严）→ `docs:check` 无漂移 → unit / host / docs 全绿；`scripts/pack-check.mjs`——`npm pack --dry-run --json` 内容门（入口 / lib / runtime / skills references / docs / locale 关键条目齐全，防 files 白名单改漏发残包）；`scripts/changelog-notes.mjs`——发布说明从 CHANGELOG 当前版本段提取（缺段 exit 1）。
+- **发布 workflow**：`.github/workflows/release.yml`——**仅 `workflow_dispatch`**（inputs：`version` 可选、`publish` 默认 false），绝不因 push / tag 自动发布。gates job：release:check + pack-check + `npm pack` 工件上传（无 secret）；publish job：`if: inputs.publish` + 挂受保护 `npm-release` environment（人工审批，仓库侧配置 required reviewer + `NPM_TOKEN` secret）→ `npm publish --access public` + 从 CHANGELOG 段生成 GitHub Release。
+- **文档**：`docs/MIGRATION.md`（semver 规则 / 升级步骤与「何时重载插件」/ manifest @1→@2 兼容 / v2.13 cleanup 语义 / v2.14 drawing 与新模板 / v2.15 CAM / 发布流程 / setup:check 用法）；`docs/INTEGRATION.md` 新增「GUI nightly 与发布运行手册」；`docs/PLAN-v3.0.md` 执行计划与验收存档。
+
+### Changed
+
+- 版本 2.15.0 → 3.0.0；单测 206 → **211**（diagnoseSetup 合成 facts 五例：健康 / 三项 fail 带 fix / warn 不挡 ok / 版本不一致与 Node 基线 / 端口开但 addon 不应答）；host 68 / docs 19 不变；**工具面保持 40（14 读 + 26 写），无运行时契约变更、无新增依赖**。P3 里程碑按 [`docs/PLAN-v3.0.md`](docs/PLAN-v3.0.md) 执行。
+
 ## [2.15.0] - 2026-12-22
 
 ### Added

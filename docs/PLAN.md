@@ -3,7 +3,7 @@
 依据 [`ROADMAP.md`](ROADMAP.md) 的「长远目标（North Star）」与 §三 路线图。
 把「接下来做什么」变成可执行的分阶段计划：每阶段有目标、交付物、**机器可验的验收判据**、规模、依赖。
 
-> **下一阶段计划（v2.13 → v3.0.0）见 [`PLAN-v2.13.md`](PLAN-v2.13.md)**；本文件保留 v0.11 → v1.0 的历史计划与逐版更新记录。
+> **最新计划（v3.0.0 发布与部署，已交付）见 [`PLAN-v3.0.md`](PLAN-v3.0.md)**；本文件保留 v0.11 → v1.0 的历史计划与逐版更新记录。
 
 > **v2.0.0 更新（2026-12-19）**：TechDraw 工程图导出 / 尺寸标注 / DXF 导出已彻底移除（P1、P2 下线），
 > 工具面 33 → 30，并新增 fc_launch 启动诊断 / 拉起（→ 31）。本文件保留 v0.11 → v1.0 的历史计划；当前状态见 README / ROADMAP。
@@ -46,6 +46,8 @@
 >
 > **v2.14.0 更新（2026-12-22）**：工程图并入交付 + 模板库 2.0——`fc_deliver` 新增可选 `drawing_format`（none / pdf / svg / both，GUI-only TechDraw）+ `drawing_views` / `drawing_title` / `drawing_scale` / `drawing_template`，manifest `drawing[]`（与 exports 同构，verify=null），失败 `DELIVER_DRAWING_FAILED`；`fc_partdesign action=template` 新增 `plate`（矩形安装板，四角孔 + 可选中心孔）与 `standoff`（圆柱隔柱，实心 / 通孔），host + 脚本双层校验；`fc_techdraw_export` 成功回执带结构化 `result`；`verifyManifest` 扩展校验 `drawing[]`；单测 199 → 203 / host 57 → 64 / docs 19；工具数仍 39（不新增工具）。
 >
+> **v3.0.0 更新（2026-12-22）**：发布与部署（P3）——`npm run setup:check` 安装诊断（10 项只读检查 + fix）、`npm run release:check` 发布门禁、仅手动触发的 `release.yml`（npm-release 环境审批）、`docs/MIGRATION.md`；工具面保持 40，单测 206 → 211。
+
 > **v2.15.0 更新（2026-12-22）**：CAM 平面立铣（P2）——新增 `fc_cam`（第 40 个工具，写）：2.5D 平底立铣刀 face / pocket / profile + 质量门（compute / bounds / post）+ 可选 G-code 后处理落盘；新码 `CAM_PASS` / `CAM_FAILED`；「只关注平面立铣」，不做 3D 曲面 / 钻孔 / 螺纹 / 多轴；原「v3.0.0 发布与部署」顺延 P3。执行计划见 [`PLAN-v2.15.md`](PLAN-v2.15.md)；单测 203 → 206 / host 64 → 68 / docs 19；工具数 39 → 40（14 读 + 26 写）。
 
 ---
@@ -242,4 +244,4 @@
 
 ---
 
-*最后更新：2026-12-22 · v2.15.0（CAM 平面立铣 fc_cam）· 历史计划依据 ROADMAP e74e0fd*
+*最后更新：2026-12-22 · v3.0.0（发布与部署）· 历史计划依据 ROADMAP e74e0fd*

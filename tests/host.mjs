@@ -193,9 +193,9 @@ t('host: v2.11.0 工具描述瘦身——每个 description ≤ 250 字符（v2.
     assert.ok(total <= 40 * 250, 'total description chars=' + total);
     assert.ok(total < 8000, 'total description chars 应明显低于 v2.10.0 的 14,340，实际 ' + total);
 });
-t('host: VERSION 与 package.json 一致且为 2.15.0', () => {
+t('host: VERSION 与 package.json 一致且为 3.0.0', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
-    assert.equal(VERSION, '2.15.0');
+    assert.equal(VERSION, '3.0.0');
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {

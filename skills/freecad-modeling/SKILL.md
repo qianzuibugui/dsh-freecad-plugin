@@ -5,7 +5,7 @@ description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，40 �
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-> 当前版本：v2.15.0 · 40 个 `fc_*` 工具
+> 当前版本：v3.0.0 · 40 个 `fc_*` 工具
 
 用 40 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
 
@@ -273,3 +273,9 @@ fc_cam: op="pocket", doc_name="part", model="Part", depth=5, tool_dia=6, stepove
 - **TechDraw 工程图**——出 2D 工程图（PDF/SVG）+ 尺寸标注 → `references/techdraw.md`：fc_techdraw_export 建页 / 投影视图 / 标题栏回填 / page 复导出、fc_techdraw_dimension 的 7 种 type + 0 基 refs、自动定位、实测坑（doubleClicked + updateGui / 切回 3D / EditableTexts 只写不读）。
 - **外壳生成**——板子尺寸 → 自动出盒 + 卡扣（rpi4b / rpi5 / zero2w 或自定义）→ `references/enclosure.md`：board 预设 / ports / closure snap·press / 五关判据（fit / holes / snap / audit / mesh）/ z 带避让 / 造型参数 / dry_run / 实测坑。
 - **交付包**——体检通过后一次落盘制造文件与回执，再用只读校验确认 → `references/deliver.md`：`fc_deliver` 的 audit → 逐对象 mesh → step/stl 导出 → `<name>.manifest.json`（@2 / sha256）、失败短路码与保留现场、`cleanup_on_failure` 清理范围、`fc_deliver_verify` 的 strict 校验与失败分支、实测坑。
+
+## 发布与部署（v3.0.0）
+
+- **安装诊断**：`npm run setup:check`——10 项只读检查（Node / bundle / 版本一致性 / FreeCAD.exe / freecadcmd / Python / addon / RPC / exportsDir / git），每个 FAIL / WARN 带 `fix`；`--json` 机器可读；`DSH_*` 环境变量覆盖。不下载、不安装、不访问外网。
+- **发布门禁**：`npm run release:check`（版本三处一致 → `docs:check` → unit / host / docs）；`scripts/pack-check.mjs` 是 npm pack 内容门。
+- **发布**：GitHub Actions → Release → Run workflow（仅手动触发；`publish` 需 `npm-release` 环境人工审批）。升级 / 迁移 / 发布步骤见 `docs/MIGRATION.md`。
