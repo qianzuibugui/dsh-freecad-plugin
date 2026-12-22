@@ -193,9 +193,9 @@ t('host: v2.11.0 工具描述瘦身——每个 description ≤ 250 字符（v2.
     assert.ok(total <= 40 * 250, 'total description chars=' + total);
     assert.ok(total < 8000, 'total description chars 应明显低于 v2.10.0 的 14,340，实际 ' + total);
 });
-t('host: VERSION 与 package.json 一致且为 3.0.0', () => {
+t('host: VERSION 与 package.json 一致且为 3.1.0', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
-    assert.equal(VERSION, '3.0.0');
+    assert.equal(VERSION, '3.1.0');
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {
@@ -257,6 +257,18 @@ t('host: fc_measure 参数契约（四种 action + a/b/objects/tolerance/timeout
 ta('host: fc_measure 非法 timeout 被拦截（不发起 RPC）', async () => {
     const r = await byName('fc_measure').spec.execute({ action: 'distance', a: 'A', b: 'B', timeout: 0 });
     assert.ok(String(r.text).includes('timeout'), String(r.text));
+});
+ta('host: fc_obj_get 成功路径（回归：MAX_EXEC_TEXT 漏导入曾使每次成功调用静默折成 TOOL_INTERNAL_ERROR）', async () => {
+    const fakeRpc = async (method) => {
+        if (method === 'get_object')
+            return { ok: true, result: { Name: 'Box', Label: 'Box', TypeId: 'Part::Box', Properties: { Length: { Value: 10 } }, Placement: null, Shape: null } };
+        return { ok: true, result: { success: true, output: '' } };
+    };
+    const fake = createToolSpecs(fakeCtx, { rpcImpl: fakeRpc });
+    const r = await fake.find((s) => s.spec.name === 'fc_obj_get').spec.execute({ doc_name: 'Doc', obj_name: 'Box' }, {});
+    assert.equal(r.ok, true, '成功路径应 ok=true，实际 code=' + r.code + ' text=' + String(r.text));
+    assert.equal(r.code, 'OK');
+    assert.ok(String(r.text).includes('Box'), '回执应含对象名');
 });
 t('host: 写工具的 dry_run / 导出的 verify 参数契约', () => {
     for (const name of ['fc_sketch', 'fc_spreadsheet', 'fc_partdesign', 'fc_assembly', 'fc_enclosure'])

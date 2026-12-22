@@ -21,18 +21,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { headlessRun, probeFreecadCmd, HEADLESS_MARKER } from '../lib/headless.js';
+import { expect, say, failures, summarize } from './_harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const outDir = path.join(here, 'out');
-
-const failures = [];
-const expect = (k, cond, detail) => {
-    if (!cond)
-        failures.push(k + (detail ? ': ' + String(detail).slice(0, 300) : ''));
-    else
-        console.error('✓ ' + k);
-};
-const say = (k, v) => console.error('· ' + k + ': ' + (typeof v === 'string' ? v : JSON.stringify(v)).slice(0, 200));
 
 // 前置：freecadcmd 探测（探测不到 = 环境没装 FreeCAD → SKIP）
 const probe = probeFreecadCmd({});
@@ -291,12 +283,7 @@ const near = (a, b, tol = 1e-3) => Math.abs(Number(a) - Number(b)) <= tol;
 
 // ─────────────────────────── 汇总 ───────────────────────────
 rmSync(tmpOut, { recursive: true, force: true });
-console.log('');
-if (failures.length) {
-    console.log('E2E_HEADLESS_FAIL: ' + String(failures.length) + ' 处断言失败');
-    for (const f of failures)
-        console.log('  ✗ ' + f);
-    process.exit(1);
-}
-console.log('E2E_HEADLESS_PASS: 全部断言通过（freecadcmd = ' + probe.path + '）');
-process.exit(0);
+summarize({
+    failLine: () => 'E2E_HEADLESS_FAIL: ' + String(failures.length) + ' 处断言失败',
+    passLine: 'E2E_HEADLESS_PASS: 全部断言通过（freecadcmd = ' + probe.path + '）',
+});

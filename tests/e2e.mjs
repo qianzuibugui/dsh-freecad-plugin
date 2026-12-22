@@ -75,11 +75,16 @@ try {
 }
 catch { /* 已存在或无权限——导出断言会抓到 */ }
 
-// 1) ping
+// 1) ping（兼在线探测）：FreeCAD 不在线 → 打 E2E_SKIP 行 + exit 0（参照 e2e-headless 的 SKIP 写法）；
+//    DSH_E2E_REQUIRE_ONLINE=1 → 保持原 FAIL 行为（显式要求在线）。
 const ping = await rpcCall('ping', [], { timeoutMs: 8000 });
 say('ping', ping);
-if (!ping.ok)
-    die('ping 失败: ' + String(ping.error));
+if (!ping.ok) {
+    if (String(process.env.DSH_E2E_REQUIRE_ONLINE || '') === '1')
+        die('ping 失败: ' + String(ping.error));
+    console.log('E2E_SKIP: FreeCAD RPC 不在线（' + String(ping.error) + '）——跳过 e2e；需要在线执行请置 DSH_E2E_REQUIRE_ONLINE=1');
+    process.exit(0);
+}
 
 // 1b) v2.1.0：fc_health 能力矩阵（结构化 capabilities + 文本矩阵 + 工具数 = manifest）
 const toolCount = e2eToolSpecs.length;

@@ -43,10 +43,15 @@ const call = async (args) => {
     return r;
 };
 
+// 在线探测：FreeCAD 不在线 → 打 E2E_SKIP 行 + exit 0；DSH_E2E_REQUIRE_ONLINE=1 → 保持原 FAIL 行为。
 const ping = await rpcCall('ping', [], { timeoutMs: 8000 });
 if (!ping.ok) {
-    console.log('E2E_ASSEMBLY_FAIL: ping 失败 — ' + String(ping.error));
-    process.exit(1);
+    if (String(process.env.DSH_E2E_REQUIRE_ONLINE || '') === '1') {
+        console.log('E2E_ASSEMBLY_FAIL: ping 失败 — ' + String(ping.error));
+        process.exit(1);
+    }
+    console.log('E2E_SKIP: e2e-assembly — FreeCAD RPC 不在线（' + String(ping.error) + '）——跳过；需要在线执行请置 DSH_E2E_REQUIRE_ONLINE=1');
+    process.exit(0);
 }
 
 const cleanupPy =

@@ -1,7 +1,7 @@
 /**
- * dsh-freecad-plugin —— host 侧入口（v2.12.0）。
+ * dsh-freecad-plugin —— host 侧入口。
  *
- * 38 个 fc_* 工具。工具规格（名称 / 参数 / execute / 回执格式化）在 lib/tool-specs.js；
+ * 全部 fc_* 工具（名单以 lib/tool-specs.js 的 TOOL_ORDER 为准）。工具规格（名称 / 参数 / execute / 回执格式化）在 lib/tool-specs.js；
  * 本文件只负责：配置 schema 导出 + 随包 skill 注册 + defineTool / ctx.tools.register
  * （逐个隔离）+ daemon 看护定时器。这样 tests/host.mjs 可以无宿主依赖地验证工具面。
  */

@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.0] - 2026-12-22
+
+### Fixed
+
+- **`fc_obj_get` 每次成功调用静默失败**：`lib/tools/objects.js` 使用 `MAX_EXEC_TEXT` 但 import 列表漏了它——成功路径必抛 ReferenceError，被 `guardToolExecute` 折成 `TOOL_INTERNAL_ERROR`。泛测传 `{}`（必填校验提前返回）与 e2e 只 say 不 assert，故被全绿掩盖。修复 import + host 回归断言（fake RPC 成功路径）。
+- **RPC 失败路径全坏（`downHint`）**：`env.downHint` 是返回字符串的 getter，而 30+ 处调用点是 `downHint()` 函数形式——每次 RPC 失败（用户最需要修法提示时）抛 TypeError 折成 `TOOL_INTERNAL_ERROR`。改为返回函数的 getter（调用点不变；host / port 调用时现读，设置页改端口后提示同步）+ unit 回归。
+- **多版本共存选错 addon 目录**：`lib/launch.js` `addonDirCandidates` 用 `sort().reverse()` 字典序，v9 排在 v26 前（'9' > '2'）。改数字版本降序 + 回归用例。
+- **`fc_audit_mesh` / `fc_mesh_repair` 脚本错与质量 FAIL 混淆**：ERR 标记（脚本抛异常）曾折成 `MESH_FAIL`；归 `SCRIPT_FAILED`（质量结论仍用 `MESH_FAIL`）。
+- **`fc_rt_job` / `fc_task_status` 业务失败误标**：RPC 已成功（addon 应答）却标 `RPC_FAILED`；归 `EXEC_FAILED`（传输失败 vs 业务失败语义收敛）。
+- **cam 数值无守卫**：`lib/scripts/cam.js` `Number(opts.x)` 缺 isFinite，NaN 经 `JSON.stringify` 静默变 Python None → 深处 TypeError；`scripts/_shared.js` 新增 `num()` 守卫（cam-args 已在 host 侧拦截，此为纵深防御）。
+- **cam `STEPDOWN` / `STEPOVER` 零值被当 None**：生成 Python 的 `if STEPDOWN else` 把合法 0 判 falsy；改 `is not None`。
+- **enclosure 散热槽负长度**：小板 `board_h - 10` / `- 6` 可为负 → OCC 报错；clamp ≥ 4.0。
+- **`fc_cam` 缓存 exportsDir 配置**：解构缓存了 volatile getter（设置页改导出目录后相对 gcode_path 不生效）；改 `env.exportsDirCfg` 现读 + 删死分支。
+
+### Changed
+
+- **回执 marker 提取收敛**：`lib/tools/_shared.js` 新增 `parseExecMarker`（json / parse_failed / err / none 判别式提取，`errJson` 选项），替代 audit / assembly / cam / enclosure / export / objects / partdesign / sketch / spreadsheet 的 16 处 indexOf→split→JSON.parse 复制块；`fc_export` 补 `stillRunningResult`（此前是唯一不查的 execute_code 工具，超时会落 NO_RECEIPT 而非 TIMEOUT_STILL_RUNNING + task_id）。
+- **超时解析统一**：`fc_export` / `fc_rt_do` / `fc_fem_run` 的手搓超时解析收进 `resolveExecTimeout`（非法 timeout → INVALID_ARGS；fc_export 默认预算保持 `EXPORT_RPC_TIMEOUT` 180s；fc_fem_run 默认 600s 与 addon 一致）。
+- **ERR 载荷单行化 + JSON 化 & Python 公共前导**：`lib/scripts/_shared.js` 新增 `fcPrelude()`（`_fc_resolve_doc` 文档解析 / `_fc_err_out` 单行 JSON 错误上报 / `_fc_dry_run` 克隆回滚）；assembly / enclosure / measure / partdesign / spreadsheet 五家族以一行 wrapper 接入，收敛 ~300 行逐字重复样板；`parseExecMarker` 解析 JSON 载荷（stage 加前缀），旧文本载荷原样保留（未迁移家族向后兼容）。py_compile 语法门补 cam×3 / techdraw×2 / reloadSafety / audit 带 docName。
+- **`lib/partdesign-args.js` 抽出**：模板参数校验（94 行内联）迁出 `tools/partdesign.js`，对齐 cam-args / enclosure-args 模式；消息逐字不变（host / e2e 断言依赖）。
+- **`fc_deliver` execute 拆分**：318 行巨型 execute → 20 行编排骨架 + 8 个命名 stage 函数（parse / setup / 工具检查 / audit / mesh / export / drawing / finalize；行为逐字节不变，host 15 条交付编排断言全绿）。
+- **交付哈希流式化**：`md5File` / `sha256File` 改 4MB 分块 `readSync`（数百 MB STEP/STL 的内存尖峰 / OOM 风险）。
+- **头注腐烂清理 + 防复发**：index.js / tool-specs.js / envelope.js / capabilities.js 的过时计数（38 / 39 / 34 工具、WRITE_TOOLS 25 项）清除；unit 新增不变量断言（头注「N 个 fc_* 工具」「WRITE_TOOLS N 项」== TOOL_ORDER / manifest 真源）。
+- **CI 加固**：ci / nightly-gui / release 的 action 按 commit SHA pin（GitHub API 解析的真实值）；`permissions: contents: read`（release publish 保留 contents: write + environment 审批）；`timeout-minutes` + `concurrency`；e2e-headless 的 choco FreeCAD 安装加缓存（key 世代号 `freecad-e2e-v1`，可复现）；release.yml 的 version 改经 `env:` 传参（消除 `${{ inputs.* }}` 内插脚本注入面）。
+- 版本 3.0.0 → 3.1.0；单测 211 → **217**（parseExecMarker 四态 / fcPrelude 契约 / downHint 回归 / num 守卫 / ERR JSON 载荷 / cam NaN 守卫并入既有契约断言 / addon 版本排序用例）；host 68 → **69**（fc_obj_get 成功路径回归）；docs 19 不变。**工具面保持 40（14 读 + 26 写），无新增依赖；ERR 载荷与回执码向后兼容（旧文本载荷 / 旧码仍识别）。**
+
 ## [3.0.0] - 2026-12-22
 
 ### Added

@@ -46,7 +46,7 @@
 >
 > **v2.14.0 更新（2026-12-22）**：工程图并入交付 + 模板库 2.0——`fc_deliver` 新增可选 `drawing_format`（none / pdf / svg / both，GUI-only TechDraw）+ `drawing_views` / `drawing_title` / `drawing_scale` / `drawing_template`，manifest `drawing[]`（与 exports 同构，verify=null），失败 `DELIVER_DRAWING_FAILED`；`fc_partdesign action=template` 新增 `plate`（矩形安装板，四角孔 + 可选中心孔）与 `standoff`（圆柱隔柱，实心 / 通孔），host + 脚本双层校验；`fc_techdraw_export` 成功回执带结构化 `result`；`verifyManifest` 扩展校验 `drawing[]`；单测 199 → 203 / host 57 → 64 / docs 19；工具数仍 39（不新增工具）。
 >
-> **v3.0.0 更新（2026-12-22）**：发布与部署（P3）——`npm run setup:check` 安装诊断（10 项只读检查 + fix）、`npm run release:check` 发布门禁、仅手动触发的 `release.yml`（npm-release 环境审批）、`docs/MIGRATION.md`；工具面保持 40，单测 206 → 211。
+> **v3.1.0 更新（2026-12-22）**：审查收口——修复 fc_obj_get 静默失败 / downHint RPC 失败路径 / addon 目录版本排序 / 码表语义错位；marker 提取与超时解析收敛；fcPrelude 公共前导（5 家族接入）；partdesign-args 与 deliver stage 拆分；CI SHA pin + FreeCAD 缓存 + 超时/并发。详见 CHANGELOG [3.1.0]。——`npm run setup:check` 安装诊断（10 项只读检查 + fix）、`npm run release:check` 发布门禁、仅手动触发的 `release.yml`（npm-release 环境审批）、`docs/MIGRATION.md`；工具面保持 40，单测 206 → 211。
 
 > **v2.15.0 更新（2026-12-22）**：CAM 平面立铣（P2）——新增 `fc_cam`（第 40 个工具，写）：2.5D 平底立铣刀 face / pocket / profile + 质量门（compute / bounds / post）+ 可选 G-code 后处理落盘；新码 `CAM_PASS` / `CAM_FAILED`；「只关注平面立铣」，不做 3D 曲面 / 钻孔 / 螺纹 / 多轴；原「v3.0.0 发布与部署」顺延 P3。执行计划见 [`PLAN-v2.15.md`](PLAN-v2.15.md)；单测 203 → 206 / host 64 → 68 / docs 19；工具数 39 → 40（14 读 + 26 写）。
 
@@ -244,4 +244,4 @@
 
 ---
 
-*最后更新：2026-12-22 · v3.0.0（发布与部署）· 历史计划依据 ROADMAP e74e0fd*
+*最后更新：2026-12-22 · v3.1.0（审查收口）· 历史计划依据 ROADMAP e74e0fd*

@@ -2,23 +2,32 @@ name: Nightly GUI e2e
 
 # v2.11.0：GUI e2e 走 self-hosted / nightly（需要可见桌面会话 + FreeCAD GUI + FreeCADMCP addon）。
 # 默认 CI（ci.yml）只跑无需 GUI 的 unit / host / docs 与 e2e-headless。
+# v3.0.1：最小权限 + 超时兜底 + action 按 commit SHA pin。
 on:
   workflow_dispatch:
   schedule:
     # 02:17 Asia/Shanghai（UTC 18:17）—— nightly
     - cron: '17 18 * * *'
 
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-gui
+  cancel-in-progress: false
+
 jobs:
   gui-e2e:
     # 自托管 Windows runner：已装 FreeCAD 1.x + FreeCADMCP addon（auto_start_rpc=true），
     # 以可交互桌面会话运行（GUI 线程 + 视口截图）。runner 标签示例：[self-hosted, windows, freecad-gui]
     runs-on: [self-hosted, windows, freecad-gui]
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
       - name: GUI e2e (needs visible FreeCAD desktop session + addon RPC)

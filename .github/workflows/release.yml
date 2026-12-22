@@ -20,23 +20,36 @@ on:
         type: boolean
         default: false
 
+# 默认最小权限；publish job 单独提权（contents: write）。
+permissions:
+  contents: read
+
+# 同一分支新触发取消旧的在跑实例，避免两次发布交错。
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   gates:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
       - name: Release gates (version consistency + docs:check + unit/host/docs)
         shell: pwsh
+        # version 经 env 传入而非 ${{ inputs.* }} 内插进脚本——杜绝脚本注入面。
+        env:
+          REL_VERSION: ${{ inputs.version }}
         run: |
-          if ("${{ inputs.version }}" -ne "") {
-            node scripts/release-check.mjs --expect "${{ inputs.version }}"
+          if ("$env:REL_VERSION" -ne "") {
+            node scripts/release-check.mjs --expect "$env:REL_VERSION"
           } else {
             node scripts/release-check.mjs
           }
@@ -51,7 +64,7 @@ jobs:
       - name: Pack artifact
         run: npm pack --pack-destination dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dsh-freecad-plugin-tarball
           path: dist/*.tgz
@@ -61,11 +74,12 @@ jobs:
     needs: gates
     runs-on: ubuntu-latest
     environment: npm-release
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org

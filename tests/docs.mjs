@@ -14,6 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { createToolSpecs, VERSION } from '../lib/tool-specs.js';
 import { TOOL_MANIFEST, READ_TOOLS, WRITE_TOOLS } from '../lib/manifest.js';
 import { checkDocs } from '../lib/docs-gen.js';
+import { t, summarize } from './_harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
@@ -28,20 +29,6 @@ const market = JSON.parse(read('docs/market-entry.json'));
 // 读写分类：fc_headless（v2.9.0）、fc_techdraw_*（v2.10.0）、fc_deliver（v2.12.0）是写工具；v2.13.0 新增只读 fc_deliver_verify → 14 读；v2.15.0 新增写工具 fc_cam → 14 读 + 26 写 = 40。
 const READ_N = 14;
 const WRITE_N = names.length - READ_N;
-
-let passed = 0;
-const failures = [];
-const t = (name, fn) => {
-    try {
-        fn();
-        passed++;
-        console.error('✓ ' + name);
-    }
-    catch (e) {
-        failures.push(name + ': ' + (e && e.message ? e.message : String(e)));
-        console.error('✗ ' + name);
-    }
-};
 
 t('docs: package.json 版本 / 描述 / files 与工具面一致', () => {
     const pkg = JSON.parse(read('package.json'));
@@ -237,12 +224,4 @@ t('docs: 文档里的测试计数与实际一致（unit / host 实测）', () =>
     assert.ok(read('README.en.md').includes(hostN + ' + '), 'README.en.md 工具面/文档行应写 host ' + hostN);
 });
 
-console.log('');
-console.log('DOCS: ' + String(passed) + ' passed, ' + String(failures.length) + ' failed');
-if (failures.length) {
-    for (const f of failures)
-        console.log('  ✗ ' + f);
-    process.exit(1);
-}
-console.log('DOCS_DONE');
-process.exit(0);
+summarize({ label: 'DOCS', doneMarker: 'DOCS_DONE' });
