@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`fc_audit_mesh` / `fc_mesh_repair` 脚本错与质量 FAIL 混淆**：ERR 标记（脚本抛异常）曾折成 `MESH_FAIL`；归 `SCRIPT_FAILED`（质量结论仍用 `MESH_FAIL`）。
 - **`fc_rt_job` / `fc_task_status` 业务失败误标**：RPC 已成功（addon 应答）却标 `RPC_FAILED`；归 `EXEC_FAILED`（传输失败 vs 业务失败语义收敛）。
 - **cam 数值无守卫**：`lib/scripts/cam.js` `Number(opts.x)` 缺 isFinite，NaN 经 `JSON.stringify` 静默变 Python None → 深处 TypeError；`scripts/_shared.js` 新增 `num()` 守卫（cam-args 已在 host 侧拦截，此为纵深防御）。
-- **cam `STEPDOWN` / `STEPOVER` 零值被当 None**：生成 Python 的 `if STEPDOWN else` 把合法 0 判 falsy；改 `is not None`。
+- **cam `STEPDOWN` / `STEPOVER` 零值被当 None**：生成 Python 的 `if STEPDOWN else` 把合法 0 判 falsy；改 `is not None`。face / pocket 两处初修时漏了 **profile 分支的第三处**——由 `tests/v310-demo.mjs`（成果演示测试）抓出并补齐，unit cam 契约断言同步覆盖三个分支。
 - **enclosure 散热槽负长度**：小板 `board_h - 10` / `- 6` 可为负 → OCC 报错；clamp ≥ 4.0。
 - **`fc_cam` 缓存 exportsDir 配置**：解构缓存了 volatile getter（设置页改导出目录后相对 gcode_path 不生效）；改 `env.exportsDirCfg` 现读 + 删死分支。
 

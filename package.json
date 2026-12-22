@@ -44,6 +44,7 @@
     "test:e2e:assembly": "node tests/e2e-assembly.mjs",
     "test:e2e:enclosure": "node tests/e2e-enclosure.mjs",
     "test:e2e:headless": "node tests/e2e-headless.mjs",
+    "test:demo": "node tests/v310-demo.mjs",
     "test:all": "node tests/unit.mjs && node tests/host.mjs && node tests/docs.mjs && node tests/e2e.mjs && node tests/e2e-assembly.mjs && node tests/e2e-enclosure.mjs && node tests/e2e-headless.mjs"
   },
   "dsh": {

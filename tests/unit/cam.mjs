@@ -85,6 +85,9 @@ t('unit: camScript 字符串契约（op 分支 / 深度映射 / 质量门标记 
     assert.ok(nanPy.includes('TOOLDIA = 0') && nanPy.includes('DEPTH = 0') && nanPy.includes('FEEDXY = 900'), nanPy.slice(0, 300));
     const face = camScript({ op: 'face', model: 'P', toolDia: 6, depth: 2 });
     assert.ok(face.includes('_setp(opobj, "PassExtension", 0)'), 'face 应清零 PassExtension（刀路包络门依赖）');
+    // v3.1.0：profile 分支的 StepDown 同样用 is not None（审查时漏过第三处，demo 测试抓出）
+    const profPy = camScript({ op: 'profile', model: 'P', toolDia: 4, depth: 10 });
+    assert.ok(profPy.includes('STEPDOWN if STEPDOWN is not None else DEPTH'), 'profile 分支 StepDown 也应用 is not None');
     assert.ok(face.includes('GCODE = None'));
     assert.ok(face.includes('"FinalDepth", stock_top - DEPTH'));
     const prof = camScript({ op: 'profile', model: 'P', toolDia: 6, depth: 10 });
