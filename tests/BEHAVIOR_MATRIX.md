@@ -41,7 +41,7 @@ $base = '<本目录绝对路径>'
 | `fc_rt_see` | get_active_screenshot（空回执时 execute_code 切回 3D 视图重试） | ✓ screenshot | 帧去重在工具层（注册 + 审查）；空回执 → `NO_VIEW` |
 | `fc_audit` | execute_code（auditScript） | ✓ audit | v2.12.0：auditScript 支持可选 docName 过滤（fc_deliver 限定文档时复用）；无参仍遍历全部文档 |
 | `fc_export` | execute_code（exportScript） | ✓ stl / glb / step / 3mf / iges / brep（默认回读校验） | 精度参数由 unit 覆盖；回读校验覆盖 exists/bytes/valid/solids/volume/bbox；iges 曲面制豁免实体体积、brep 严格体积（e2e 六格式） |
-| `fc_deliver` | 编排 fc_audit + fc_audit_mesh + fc_export（原始 execute）+ Node fs 写 manifest | ✓ host 注入 fake RPC：audit + 逐对象 mesh + step/stl + manifest 字段；audit / mesh / export 失败与异常均短路落盘 failed | host 侧编排，不是 addon 直写方法；已纳入 ADDON_WRITE_TOOLS（受限模式同样拦截）；formats 只支持 step/stl；out_dir 默认 config.exportsDir 再退当前目录；timeout 为每件导出预算 20–750s；失败 manifest 保留 failure{code,text,details} |
+| `fc_deliver` | 编排 fc_audit + fc_audit_mesh + fc_export（原始 execute）+ Node fs 写 manifest | ✓ host 注入 fake RPC：audit + 逐对象 mesh + step/stl + manifest 字段；audit / mesh / export 失败与异常均短路落盘 failed；✓ 真实 GUI e2e（tests/e2e.mjs）：法兰模板 → fc_deliver → DELIVER_PASS + STEP/STL 落盘 + manifest delivered | host 侧编排，不是 addon 直写方法；已纳入 ADDON_WRITE_TOOLS（受限模式同样拦截）；formats 只支持 step/stl；out_dir 默认 config.exportsDir 再退当前目录；timeout 为每件导出预算 20–750s；失败 manifest 保留 failure{code,text,details} |
 | `fc_rt_do_async` | execute_code_async | ✓ async_launch |  |
 | `fc_rt_job` | get_async_status | ✓ async_job |  |
 | `fc_obj_create` | create_object | ✓ obj_create |  |

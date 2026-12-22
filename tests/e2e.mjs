@@ -1504,6 +1504,76 @@ const rgCheck = await rpcCall('execute_code', ['import FreeCAD\nprint("RG_STILL_
 expect('restore.guard_not_closed', /RG_STILL_OPEN True/.test(execTextOf(rgCheck)), execTextOf(rgCheck).slice(0, 160));
 await rpcCall('execute_code', ['import FreeCAD\nFreeCAD.closeDocument("fc_restore_guard_probe")\nprint("RG_CLOSED")'], { timeoutMs: 15000 });
 
+// 10d) v2.12.0：真实 GUI e2e —— 参数化模板 → fc_deliver（audit → mesh → step/stl → manifest）
+//      独立文档，避免主测试文档里的坏网格 / 临时对象影响交付审计。
+const v212Doc = 'fc_plugin_test_v212';
+const v212Dir = path.join(outDir, 'v212-e2e');
+fs.rmSync(v212Dir, { recursive: true, force: true });
+fs.mkdirSync(v212Dir, { recursive: true });
+const v212Setup = await rpcCall('execute_code', [[
+    'import FreeCAD',
+    'try:',
+    '    FreeCAD.closeDocument(' + JSON.stringify(v212Doc) + ')',
+    'except Exception:',
+    '    pass',
+    'd = FreeCAD.newDocument(' + JSON.stringify(v212Doc) + ')',
+    'd.recompute()',
+    'print("V212_READY", d.Name)',
+].join(NL), null, false], { timeoutMs: 15000 });
+const v212SetupTxt = execTextOf(v212Setup);
+say('v212_setup', v212SetupTxt.slice(0, 120));
+expect('v212.setup', v212SetupTxt.includes('V212_READY ' + v212Doc), v212SetupTxt.slice(0, 200));
+
+// 法兰模板：OD80 / ID30 / t10 / 4×Ø8 @ PCD60 → 1 solid / 4 特征 / 体积 41186.2797 mm³
+const v212Flange = await e2eTool('fc_partdesign').execute({
+    action: 'template', template: 'flange', doc_name: v212Doc, body: 'V212Flange',
+    outer_dia: 80, inner_dia: 30, thickness: 10, bolt_count: 4, bolt_circle_dia: 60, bolt_dia: 8, timeout: 120,
+}, {});
+say('v212_template_flange', v212Flange.text.slice(0, 220));
+expect('v212.template.flange.ok', v212Flange.ok === true && v212Flange.code === 'OK', v212Flange.text.slice(0, 240));
+expect('v212.template.flange.result', /valid true/.test(v212Flange.text) && /solids 1/.test(v212Flange.text) &&
+    /volume 41186\.2797/.test(v212Flange.text) && /template flange/.test(v212Flange.text), v212Flange.text.slice(0, 260));
+
+// 交付包：audit → mesh → step + stl → manifest
+const v212Deliver = await e2eTool('fc_deliver').execute({
+    doc_name: v212Doc, objects: 'V212Flange', out_dir: v212Dir, name: 'v212_flange', formats: 'step,stl', timeout: 120,
+}, {});
+say('v212_deliver', v212Deliver.text.slice(0, 260));
+expect('v212.deliver.ok', v212Deliver.ok === true && v212Deliver.code === 'DELIVER_PASS', v212Deliver.text.slice(0, 300));
+const v212ManifestPath = path.join(v212Dir, 'v212_flange.manifest.json');
+let v212Manifest = null;
+try {
+    v212Manifest = JSON.parse(fs.readFileSync(v212ManifestPath, 'utf8'));
+} catch { /* 断言会抓到 */ }
+expect('v212.deliver.manifest', v212Manifest !== null && v212Manifest.schema === 'dsh-freecad-plugin/deliver-manifest@1' &&
+    v212Manifest.version === '2.12.0' && v212Manifest.status === 'delivered' && v212Manifest.doc === v212Doc &&
+    Array.isArray(v212Manifest.objects) && v212Manifest.objects.length === 1 && v212Manifest.objects[0] === 'V212Flange',
+    v212Manifest ? JSON.stringify({ schema: v212Manifest.schema, status: v212Manifest.status, objects: v212Manifest.objects }).slice(0, 240) : 'manifest 不存在');
+expect('v212.deliver.audit', v212Manifest !== null && v212Manifest.audit && v212Manifest.audit.code === 'AUDIT_PASS',
+    v212Manifest && v212Manifest.audit ? String(v212Manifest.audit.code) : 'null');
+expect('v212.deliver.mesh', v212Manifest !== null && Array.isArray(v212Manifest.mesh) && v212Manifest.mesh.length === 1 &&
+    v212Manifest.mesh[0].object === 'V212Flange' && v212Manifest.mesh[0].code === 'MESH_PASS',
+    v212Manifest && v212Manifest.mesh ? JSON.stringify(v212Manifest.mesh.map((m) => ({ object: m.object, code: m.code }))).slice(0, 240) : 'null');
+const v212Exports = v212Manifest && Array.isArray(v212Manifest.exports) ? v212Manifest.exports : [];
+expect('v212.deliver.exports', v212Exports.length === 2 &&
+    v212Exports.every((ex) => ['step', 'stl'].includes(ex.format) && ex.ok === true && ex.code === 'OK' &&
+        Number(ex.bytes) > 0 && /^[0-9a-f]{32}$/.test(String(ex.md5)) && ex.verify && ex.verify.ok === true &&
+        typeof ex.path === 'string' && fs.existsSync(ex.path) && fs.statSync(ex.path).size === Number(ex.bytes)),
+    JSON.stringify(v212Exports.map((ex) => ({ format: ex.format, code: ex.code, bytes: ex.bytes, verify: ex.verify && ex.verify.ok }))).slice(0, 320));
+for (const fmt of ['step', 'stl'])
+    expect('v212.deliver.file.' + fmt, fs.existsSync(path.join(v212Dir, 'v212_flange.' + fmt)), '缺少 ' + fmt + ' 产物');
+
+// 支架模板默认参数：60×40×40 / t6 / 2×Ø6 → 1 solid / 体积 26300.708 mm³
+const v212Bracket = await e2eTool('fc_partdesign').execute({
+    action: 'template', template: 'bracket', doc_name: v212Doc, body: 'V212Bracket', timeout: 120,
+}, {});
+say('v212_template_bracket', v212Bracket.text.slice(0, 220));
+expect('v212.template.bracket.ok', v212Bracket.ok === true && v212Bracket.code === 'OK', v212Bracket.text.slice(0, 240));
+expect('v212.template.bracket.result', /valid true/.test(v212Bracket.text) && /solids 1/.test(v212Bracket.text) &&
+    /volume 26300\.708/.test(v212Bracket.text) && /template bracket/.test(v212Bracket.text), v212Bracket.text.slice(0, 260));
+
+await rpcCall('execute_code', ['import FreeCAD\nFreeCAD.closeDocument(' + JSON.stringify(v212Doc) + ')\nprint("V212_CLOSED")'], { timeoutMs: 15000 });
+
 // 11) 收尾：再清一次测试文档（软失败；恢复后的文档名是快照文件名干，同样以 fc_plugin_test 开头）
 const cleanup3 = await rpcCall('execute_code', [cleanupPy, null, false], { timeoutMs: 30000 });
 say('cleanup_final', cleanup3.ok ? 'ok' : String(cleanup3.error));

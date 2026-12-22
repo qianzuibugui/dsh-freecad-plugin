@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/unit.mjs` 189 → **194**：新增 fc_audit docName 过滤、flange / bracket 模板脚本、模板参数校验分支、`formatPartDesignStatus` template 行等断言。
 - `tests/host.mjs` 40 → **50**：fc_partdesign template 非法参数（不发起 RPC）/ 合法脚本透传；fc_deliver 成功编排（audit + 逐对象 mesh + step/stl + manifest 字段）/ `formats=stl` + 精度·timeout 透传 / audit 失败 / mesh 失败 / 导出回读失败 / 依赖抛异常 / 非法参数；fc_export 成功与回读失败的结构化 result + verify。
 - `tests/docs.mjs` 19（references 11 → 12、`Thirty-seven tools` → `Thirty-eight tools`，新增 deliver.md 断言）；README / SKILL / DETAIL / ROADMAP / PLAN / LIMITATIONS / INTEGRATION / market-entry / locale 同步到 v2.12.0。
+- `tests/e2e.mjs` 新增 10d 真实 GUI 端到端段：独立 `fc_plugin_test_v212` 文档 → `flange` 模板（1 solid / 41186.2797 mm³）→ `fc_deliver`（`DELIVER_PASS`，manifest `delivered`，STEP/STL 落盘且 `verify.ok`）→ `bracket` 默认模板（1 solid / 26300.708 mm³）；`lib/manifest.js` 的 fc_deliver e2e 记录同步，BEHAVIOR_MATRIX 重新生成。
 
 ## [2.11.0] - 2026-12-22
 
