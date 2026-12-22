@@ -1,13 +1,13 @@
 ---
 name: freecad-modeling
-description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，37 个 fc_* 工具）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/3mf/IGES/BREP、出 TechDraw 工程图（PDF/SVG + 尺寸标注）、做 FEM 仿真、给模型加空间注释、批量导出 / 批量体检（无头通道 fc_headless）时用。
+description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，38 个 fc_* 工具，含 fc_deliver 交付包与 fc_partdesign 模板）。做 3D 打印件或机械零件、做尺寸核对与几何体检、导出 STEP/GLB/STL/3mf/IGES/BREP、出 TechDraw 工程图（PDF/SVG + 尺寸标注）、做 FEM 仿真、给模型加空间注释、批量导出 / 批量体检（无头通道 fc_headless）时用。
 ---
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-> 当前版本：v2.11.0 · 37 个 `fc_*` 工具
+> 当前版本：v2.12.0 · 38 个 `fc_*` 工具
 
-用 37 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
+用 38 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
 
 1. **先 `fc_health`**：RPC 不通就什么都别做，按回执里的修法提示走。
 2. **FreeCAD 内部单位永远是 mm**：API（`Part.makeBox` 等）一律毫米，文档的单位显示设置不影响 API；用户说 cm 就 ×10。
@@ -23,9 +23,10 @@ description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，37 �
   `TIMEOUT_STILL_RUNNING`（带 task_id，**别重发**，用 `fc_task_status` 取结果）/
   `RESTRICTED_MODE` / `TRANSACTION_BLOCKED`（先 `fc_reload_document`）/
   `EXPORT_FAILED` / `EXPORT_VERIFY_FAILED`（回读失败，别交付）/ `FEM_FAILED` / `AUDIT_FAIL` / `MESH_FAIL` /
+  `DELIVER_AUDIT_FAILED` / `DELIVER_MESH_FAILED` / `DELIVER_EXPORT_FAILED` / `DELIVER_OUTPUT_FAILED` / `DELIVER_MANIFEST_FAILED`（交付包各阶段，见 `references/deliver.md`）/
   `MEASURE_FAILED` / `INTERFERENCE_FOUND`（干涉命中）/ `SHAPE_INVALID` / `SKETCH_*` / `LAUNCH_*` /
   `COMMENT_FAILED` / `OBJECT_FAILED` / `TOOL_INTERNAL_ERROR` / `TOOL_FAILED`。
-- **`ok=true` 的子状态码**：`AUDIT_PASS` / `AUDIT_WARN` / `MESH_PASS` / `SKETCH_UNDERCONSTRAINED` /
+- **`ok=true` 的子状态码**：`AUDIT_PASS` / `AUDIT_WARN` / `MESH_PASS` / `DELIVER_PASS` / `SKETCH_UNDERCONSTRAINED` /
   `LAUNCH_READY` / `LAUNCHED_READY` / `NO_DOCUMENTS` / `NO_SHAPES` / `NO_MESH` / `NO_PARTS` / `NO_JOBS` / `NO_TASKS`。
 - **质量门**：`AUDIT_PASS` + `MESH_PASS` 才放行导出；`AUDIT_WARN` / `AUDIT_FAIL` / `MESH_FAIL` 不放行。
 - `error.details` 可机读：`task_id` / `job_id` / `solve` / `dof` / `mutation_outcome`。
@@ -59,7 +60,7 @@ fc_rt_do: FreeCAD.newDocument("part_name")   # 返回体里是"实际"文档名�
 - **PartDesign（特征树）**：需要草图驱动、后续手工编辑特征时用。约束草图用 `fc_sketch`（画几何 + 加约束 + solve/DoF 全约束校验，见 `references/sketch.md`）；特征树结构化封装用 `fc_partdesign`（见 `references/partdesign.md`）。
 - **原生装配（Assembly）**：多零件用关节约束 + 求解 + 驱动 → `fc_assembly`（`create` → `add_part` → `ground` → `add_joint` → `solve` / `drive` / `release`）。显式 JCS（零件局部 point + Z 轴）+ Detach，不走 UI 拾取；细节与实测坑见 `references/assembly.md`。
 
-常用模板——带孔法兰：
+常用模板——带孔法兰（v2.12.0 起可直接 `fc_partdesign action=template template="flange"`，见 `references/partdesign.md`；下面是等价的 Part 脚本）：
 
 ```python
 import FreeCAD, Part
@@ -212,6 +213,7 @@ fc_techdraw_export: doc_name=flange, page=Page_…, format="pdf"   # 复导出�
 | `fc_audit` | 几何体检（verdict 三态） | 读 |
 | `fc_measure` | 测量 / 干涉检查（distance / angle / diameter / interference） | 读 |
 | `fc_export` | glb/step/stl/3mf/iges/brep 导出 + md5 回执 + **默认回读校验**（STL 精度可调；iges 曲面制豁免实体体积） | 写 |
+| `fc_deliver` | 交付包编排：`fc_audit`（须 AUDIT_PASS）→ `fc_audit_mesh`（逐对象 MESH_PASS）→ `step` / `stl` 导出（verify=true 回读）→ `<name>.manifest.json`；任一步失败短路，manifest 仍落盘 `status=failed` + `failure`；`formats` 只支持 step/stl | 写 |
 | `fc_rt_do_async` | 后台线程执行重活（写文档走 commit） | 写 |
 | `fc_rt_job` | 异步任务状态轮询 | 读 |
 | `fc_obj_create` | 结构化建对象（事务回滚 + 有效性校验） | 写 |
@@ -235,7 +237,7 @@ fc_techdraw_export: doc_name=flange, page=Page_…, format="pdf"   # 复导出�
 | `fc_mesh_repair` | 网格修复（补洞 / 去重 / 法线 → 新 Mesh::Feature） | 写 |
 | `fc_sketch` | Sketcher 约束草图（create / add 几何·约束 / set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突索引 + 面积；`dry_run=true` 预检回滚） | 写 |
 | `fc_spreadsheet` | Spreadsheet 参数表（create / set cells+alias+公式 / status / bind 对象属性←表达式 / unbind → 每格值 + state + errors + 引用清单；`dry_run=true` 预检回滚） | 写 |
-| `fc_partdesign` | PartDesign 特征树（create_body / add_feature pad·pocket·fillet·chamfer·pattern / status → valid·solids·volume·area·bbox·tip·group；pattern 支持 `pattern_kind=linear`（间距）与 `polar`（PolarPattern 圆周阵列：angle 默认 360 + occurrences）；失败事务回滚无残留；`dry_run=true` 预检回滚） | 写 |
+| `fc_partdesign` | PartDesign 特征树（create_body / add_feature pad·pocket·fillet·chamfer·pattern / template flange·bracket / status → valid·solids·volume·area·bbox·tip·group；pattern 支持 `pattern_kind=linear`（间距）与 `polar`（PolarPattern 圆周阵列：angle 默认 360 + occurrences）；失败事务回滚无残留；`dry_run=true` 预检回滚） | 写 |
 | `fc_assembly` | 原生装配 Assembly（create / add_part / ground / add_joint 显式 JCS / solve / status / drive / release / suppress / delete / explode / resume → solve 返回码 + components + joints；drive 按关节局部轴量转角（components 带 quaternion / axis_angle）；写操作事务化（失败回滚 + rolled_back）；自动 heal 重开后的关节 Proxy；`dry_run=true` 预检回滚） | 写 |
 | `fc_enclosure` | 外壳生成契约 op：板子尺寸 → 自动出盒 + 卡扣，一次调用自带五关验收判据（fit / holes 实测孔距 / snap 抬盖测试 / audit / mesh）；board 预设名（rpi4b / rpi5 / zero2w，预设带 cav_z）或 board_w/h + mount_pitch + ports（含 usb_stack / mini_hdmi / micro_usb）；closure: snap（悬臂卡扣，45° lead-in 斜坡 + undercut 卡肩）/ press（压合唇）；内建 z 带避让（实际开孔包络，腔高不够报错）；v2.6.0 造型：接口按真实高度独立开窗（port_clearance / port_fillet / port_chamfer）、外竖边 corner_radius + 接缝 seam_chamfer + 底/顶倒角、默认双卡扣（snap_sides=auto）+ 无卡扣边指槽（finger_notch）；v2.7.0 host 参数校验（数值有限为正 / ports 形状·边界·重叠 / snap 带冲突 → INVALID_ARGS）+ timeout 可选（默认 300s / 上限 1800s）；`dry_run=true` 预检回滚 | 写 |
 | `fc_headless` | 无头通道：spawn 独立 freecadcmd 进程跑脚本（code 内联或 script 文件，二选一；doc 可选 .FCStd 先开文档）。无 GUI / 无视口 / 不占 GUI 线程——批处理 / CI / 无桌面会话；`fc_hl_emit({...})` 回结构化结果，异常折成 ok:false 带 traceback（exit code 不可信，只认 FC_HL_JSON 标记）；截图 / 选择 / ShapeColor / glb 无头不可用；不经 addon 不受 access_policy 限制；timeout 默认 300s / 上限 1800s | 写 |
@@ -253,7 +255,8 @@ fc_techdraw_export: doc_name=flange, page=Page_…, format="pdf"   # 复导出�
 - **网格体检 + 修复**——3D 打印前（导出 STL 前）跑网格质量门 → `references/mesh-audit.md`：`fc_audit_mesh`（solid / 非流形 / 自交 → PASS/FAIL）+ `fc_mesh_repair`（补洞 / 去重 / 法线）。
 - **Sketcher 约束草图**——画几何 + 加约束 + 全约束校验 → `references/sketch.md`：矩形 4 线 + 11 约束的完整配方、几何 / 约束写法、solve 码 / DoF / 冲突索引、set_datum 改值 + 面积断言、实测坑。
 - **Spreadsheet 参数表**——改一张表驱动整个模型 → `references/spreadsheet.md`：create/set/bind 配方、alias + 公式、表达式绑定对象属性、改单元格重算、errors / Invalid 排错、实测坑。
-- **PartDesign 特征树**——草图驱动的实体建模（Pad / Pocket / Fillet / Chamfer / Pattern 线性 + 圆周）→ `references/partdesign.md`：Body + 草图 + 特征配方、Pocket 方向坑、Fillet/Chamfer 边引用、Pattern（linear / polar）、事务回滚、实测坑。
+- **PartDesign 特征树**——草图驱动的实体建模（Pad / Pocket / Fillet / Chamfer / Pattern 线性 + 圆周 / template 法兰盘·L 形支架）→ `references/partdesign.md`：Body + 草图 + 特征配方、模板参数与体积公式、Pocket 方向坑、Fillet/Chamfer 边引用、Pattern（linear / polar）、事务回滚、实测坑。
 - **原生装配**——多零件关节约束 + 求解 + 驱动（曲柄滑块 / 四连杆 / 机构）→ `references/assembly.md`：create / add_part / ground / add_joint（显式 JCS）/ solve / drive / release / explode、solve 返回码、驱动符号约定、重开后 ViewObject.Proxy 损坏的 heal、实测坑。
 - **TechDraw 工程图**——出 2D 工程图（PDF/SVG）+ 尺寸标注 → `references/techdraw.md`：fc_techdraw_export 建页 / 投影视图 / 标题栏回填 / page 复导出、fc_techdraw_dimension 的 7 种 type + 0 基 refs、自动定位、实测坑（doubleClicked + updateGui / 切回 3D / EditableTexts 只写不读）。
 - **外壳生成**——板子尺寸 → 自动出盒 + 卡扣（rpi4b / rpi5 / zero2w 或自定义）→ `references/enclosure.md`：board 预设 / ports / closure snap·press / 五关判据（fit / holes / snap / audit / mesh）/ z 带避让 / 造型参数 / dry_run / 实测坑。
+- **交付包**——体检通过后一次落盘制造文件与回执 → `references/deliver.md`：`fc_deliver` 的 audit → 逐对象 mesh → step/stl 导出 → `<name>.manifest.json`、manifest schema / 字段、失败短路码与保留现场、实测坑。

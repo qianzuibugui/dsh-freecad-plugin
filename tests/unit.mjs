@@ -60,6 +60,12 @@ t('audit: 忽略草图/基准/Origin 辅助对象 + isNull 容错', () => {
     assert.ok(s.includes('Sketcher::SketchObject'));
     assert.ok(s.includes('except Exception:'));
 });
+t('audit: docName 限定文档（v2.12.0）', () => {
+    const s = auditScript({ docName: 'FlangeDoc' });
+    assert.ok(s.includes('docname = "FlangeDoc"'));
+    assert.ok(s.includes('if docname and doc.Name != docname:'));
+    assert.ok(auditScript().includes('docname = None'));
+});
 
 // ── scripts.js: exportScript ──
 t('export: step 分支走 Part.export + .stp', () => {
@@ -480,6 +486,58 @@ t('partdesign: pattern_kind=polar 透传 + PolarPattern / Axis / Angle / Extent�
     // angle 范围校验在 Python 端（host 层也拦一份）
     assert.ok(s.includes('0.0 < ang <= 360.0'));
 });
+t('partdesign template: flange 参数透传 + 模板函数 / 事务（v2.12.0）', () => {
+    const s = partDesignScript({
+        action: 'template', template: 'flange',
+        templateParams: { outer_dia: 100, inner_dia: 20, thickness: 12, bolt_count: 6, bolt_circle_dia: 75, bolt_dia: 6 },
+    });
+    assert.ok(s.includes('action = "template"'));
+    assert.ok(s.includes('template = "flange"'));
+    assert.ok(s.includes('\\"outer_dia\\":100'));
+    assert.ok(s.includes('def _pd_tpl_flange(doc):'));
+    assert.ok(s.includes('PartDesign::AdditiveCylinder'));
+    assert.ok(s.includes('PartDesign::SubtractiveCylinder'));
+    assert.ok(s.includes('PartDesign::PolarPattern'));
+    assert.ok(s.includes('out["template"] = "flange"'));
+    assert.ok(s.includes('out["params"]'));
+    assert.ok(s.includes('doc.openTransaction("fc_partdesign:template:" + template)'));
+    assert.ok(s.includes('doc.abortTransaction()'));
+});
+t('partdesign template: bracket 参数透传 + 底板 / 立壁 / 安装孔（v2.12.0）', () => {
+    const s = partDesignScript({
+        action: 'template', template: 'bracket',
+        templateParams: { length: 70, width: 45, height: 50, thickness: 5, hole_count: 3, hole_dia: 7 },
+    });
+    assert.ok(s.includes('template = "bracket"'));
+    assert.ok(s.includes('\\"length\\":70'));
+    assert.ok(s.includes('def _pd_tpl_bracket(doc):'));
+    assert.ok(s.includes('PartDesign::AdditiveBox'));
+    assert.ok(s.includes('"BracketBase"'));
+    assert.ok(s.includes('"BracketWall"'));
+    assert.ok(s.includes('"BracketHole"'));
+    assert.ok(s.includes('out["template"] = "bracket"'));
+});
+t('partdesign template: 默认值（flange 80/10；bracket 60/40/40/6/6/2）与校验分支', () => {
+    const f = partDesignScript({ action: 'template', template: 'flange' });
+    for (const k of ['_pd_tpl_num("outer_dia", 80.0)', '_pd_tpl_num("thickness", 10.0)', '_pd_tpl_int("bolt_count", 0)'])
+        assert.ok(f.includes(k), 'flange ' + k);
+    const b = partDesignScript({ action: 'template', template: 'bracket' });
+    for (const k of ['_pd_tpl_num("length", 60.0)', '_pd_tpl_num("width", 40.0)', '_pd_tpl_num("height", 40.0)', '_pd_tpl_num("thickness", 6.0)', '_pd_tpl_int("hole_count", 2)'])
+        assert.ok(b.includes(k), 'bracket ' + k);
+    assert.ok(f.includes('bolt_count 上限 64'));
+    assert.ok(f.includes('bolt_circle_dia + bolt_dia < outer_dia'));
+    assert.ok(b.includes('height 必须 > thickness'));
+    assert.ok(b.includes('hole_count 上限 8'));
+});
+t('partdesign: formatPartDesignStatus 显示 template / params（v2.12.0）', () => {
+    const text = __internals.formatPartDesignStatus({
+        body: 'Flange', valid: true, solids: 1, volume: 41186.28, area: 7000, bbox: [80, 80, 10],
+        faces: 20, tip: 'FlangeBoltPattern', group: ['FlangeDisk'], template: 'flange',
+        params: { outer_dia: 80, thickness: 10, bolt_count: 4 }, created: true,
+    });
+    assert.ok(text.includes('template flange'));
+    assert.ok(text.includes('"outer_dia":80'));
+});
 t('export: iges / brep 走 Part.export + Part.read 回读（v2.8.0）', () => {
     for (const fmt of ['iges', 'brep']) {
         const s = exportScript({ fmt });
@@ -860,10 +918,10 @@ t('envelope: lib/tools 与 tool-specs 里所有字面量结果码都在 CODES �
     for (const c of ['SCRIPT_FAILED', 'AUDIT_PASS', 'EXPORT_VERIFY_FAILED', 'TIMEOUT_STILL_RUNNING', 'NO_SELECTION'])
         assert.ok(found.has(c), '应抓到显式码 ' + c);
 });
-t('envelope v2.11.0: 13 个工具族模块不再用裸 { text } 返回（全部经 ok()/fail() 显式声明 ok/code）', () => {
+t('envelope v2.11.0: 14 个工具族模块不再用裸 { text } 返回（全部经 ok()/fail() 显式声明 ok/code）', () => {
     const toolsDir = path.join(here, '..', 'lib', 'tools');
     const family = readdirSync(toolsDir).filter((f) => f.endsWith('.js') && !f.startsWith('_'));
-    assert.equal(family.length, 13, '工具族模块数=' + family.length);
+    assert.equal(family.length, 14, '工具族模块数=' + family.length);
     for (const f of family) {
         const src = readFileSync(path.join(toolsDir, f), 'utf8');
         assert.equal(/return\s*\{\s*text\s*:/.test(src), false, f + ' 仍有裸 { text } 返回');

@@ -1,15 +1,15 @@
 # dsh-freecad-plugin 行为矩阵（测试覆盖追溯）
 
-> 当前版本：v2.11.0 · 37 个工具
+> 当前版本：v2.12.0 · 38 个工具
 
 本插件的测试分**四层**，各自验证不同的东西：
 
 | 层 | 文件 | 验证什么 | 需要 FreeCAD？ |
 |---|---|---|---|
 | 纯函数层 | `tests/unit.mjs` | 脚本生成的字符串正确性（pyLit / 格式分支 / 精度注入 / 标记行）+ skill frontmatter 解析 + 统一回执信封分类 + 生成脚本 `py_compile` 语法门 | 否 |
-| 工具面 / 文档一致性 | `tests/host.mjs` + `tests/docs.mjs` | `createToolSpecs` 的 37 个工具契约（名称 / 参数 / execute / 回执 / 超时预算）+ README / SKILL / locale / package / 矩阵与工具面一致 | 否 |
+| 工具面 / 文档一致性 | `tests/host.mjs` + `tests/docs.mjs` | `createToolSpecs` 的 38 个工具契约（名称 / 参数 / execute / 回执 / 超时预算）+ README / SKILL / locale / package / 矩阵与工具面一致 | 否 |
 | 通道 + 脚本层 | `tests/e2e.mjs` | RPC 通道 + 脚本在真实 FreeCAD 里的端到端行为（建模 / 体检 / 导出 / FEM / 快照…） | 是 |
-| 工具注册层 | `tests/host.mjs` + `install_bundle` → `applied` | 全部 37 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活；工具名 / 参数 / 回执契约由 host 测试断言 | 否 |
+| 工具注册层 | `tests/host.mjs` + `install_bundle` → `applied` | 全部 38 个 `defineTool` 通过宿主 JSON Schema 校验 + fiber 激活；工具名 / 参数 / 回执契约由 host 测试断言 | 否 |
 
 ## 跑法
 
@@ -39,8 +39,9 @@ $base = '<本目录绝对路径>'
 | `fc_scene_info` | list_documents + get_objects | 间接 | get_objects 在对象步骤用到 |
 | `fc_rt_do` | execute_code | ✓ build | GUI 线程同步 |
 | `fc_rt_see` | get_active_screenshot（空回执时 execute_code 切回 3D 视图重试） | ✓ screenshot | 帧去重在工具层（注册 + 审查）；空回执 → `NO_VIEW` |
-| `fc_audit` | execute_code（auditScript） | ✓ audit |  |
+| `fc_audit` | execute_code（auditScript） | ✓ audit | v2.12.0：auditScript 支持可选 docName 过滤（fc_deliver 限定文档时复用）；无参仍遍历全部文档 |
 | `fc_export` | execute_code（exportScript） | ✓ stl / glb / step / 3mf / iges / brep（默认回读校验） | 精度参数由 unit 覆盖；回读校验覆盖 exists/bytes/valid/solids/volume/bbox；iges 曲面制豁免实体体积、brep 严格体积（e2e 六格式） |
+| `fc_deliver` | 编排 fc_audit + fc_audit_mesh + fc_export（原始 execute）+ Node fs 写 manifest | ✓ host 注入 fake RPC：audit + 逐对象 mesh + step/stl + manifest 字段；audit / mesh / export 失败与异常均短路落盘 failed | host 侧编排，不是 addon 直写方法；已纳入 ADDON_WRITE_TOOLS（受限模式同样拦截）；formats 只支持 step/stl；out_dir 默认 config.exportsDir 再退当前目录；timeout 为每件导出预算 20–750s；失败 manifest 保留 failure{code,text,details} |
 | `fc_rt_do_async` | execute_code_async | ✓ async_launch |  |
 | `fc_rt_job` | get_async_status | ✓ async_job |  |
 | `fc_obj_create` | create_object | ✓ obj_create |  |
@@ -65,7 +66,7 @@ $base = '<本目录绝对路径>'
 | `fc_measure` | execute_code（measureScript） | ✓ measure_setup / measure_distance / measure_angle / measure_diameter / measure_interference_hit / measure_interference_nohit | 距离 / 角度 / 直径 / 干涉；干涉命中 `INTERFERENCE_FOUND`；`timeout` 默认 300s / 上限 1800s，非法值拦截 |
 | `fc_sketch` | execute_code（sketchScript） | ✓ sketch_create / sketch_geometry / sketch_constrained / sketch_set_datum / sketch_under / sketch_over / sketch_recover | rect 4 线 → 11 约束 → solve 0 / DoF 0 → set_datum → 面积 600↔1200；欠约束 DoF 1；冲突 solve -4（0 基 conflicting [9,11]）→ 删约束恢复 |
 | `fc_spreadsheet` | execute_code（spreadsheetScript） | ✓ sheet_create / sheet_set / sheet_bind / sheet_status / sheet_change / sheet_unbind | create Params → set 3 cells+alias → bind ParamBox（alias 回退 + 显式表达式）→ status 3 条引用 → 改 width 20→50 → recompute → 体积 60000 → unbind |
-| `fc_partdesign` | execute_code（partDesignScript） | ✓ pd_create_body / pd_pad / pd_pocket / pd_fillet / pd_bad_pad / pd_rollback / pd_pattern_* / pd_polar_* / pd_chamfer_* + 法兰段①-7（工具层 polar） | create_body → rect 草图 → pad 6000 → pocket ThroughAll ≈5214.6 → fillet UseAllEdges（变小仍 valid）→ open-wire pad 失败 → 事务回滚无残留；pattern spacing=20/occurrences=3 体积 5748.67 且 Spacings=[20,20]；v2.8.0 polar：圆盘 Ø80×10 + 孔 Ø8 → angle=360/occurrences=4 体积 48254.863 且 Angle/Occurrences/Mode=Extent 回读；chamfer size=1 valid 且体积变小 |
+| `fc_partdesign` | execute_code（partDesignScript） | ✓ pd_create_body / pd_pad / pd_pocket / pd_fillet / pd_bad_pad / pd_rollback / pd_pattern_* / pd_polar_* / pd_chamfer_* + 法兰段①-7（工具层 polar）+ host template 参数校验 / 脚本透传 | create_body → rect 草图 → pad 6000 → pocket ThroughAll ≈5214.6 → fillet UseAllEdges（变小仍 valid）→ open-wire pad 失败 → 事务回滚无残留；pattern spacing=20/occurrences=3 体积 5748.67 且 Spacings=[20,20]；v2.8.0 polar：圆盘 Ø80×10 + 孔 Ø8 → angle=360/occurrences=4 体积 48254.863 且 Angle/Occurrences/Mode=Extent 回读；chamfer size=1 valid 且体积变小；v2.12.0 template：flange 默认 4 特征 / 1 solid / 体积 41186.28，bracket 默认 5 特征 / 1 solid / 体积 26300.708；参数非法 → INVALID_ARGS，不发起 RPC |
 | `fc_assembly` | execute_code（assemblyScript） | ✓ `tests/e2e-assembly.mjs`：A.create / add_part / add_link / ground / add_joint / drive90 / drive0 / release / suppress / explode / resume / dry_run / delete / status；A-txn；B 曲柄滑块 drive60 解析式；C 三轴；D 9 种关节 smoke | v2.2.0 显式 JCS + Detach + 9 种关节；drive = Fixed + 目标位形 + 小扰动重解 + achieved 校验；重开后 ViewObject.Proxy 损坏自动 heal；新码 ASSEMBLY_FAILED / ASSEMBLY_SOLVE_FAILED / ASSEMBLY_DRIVE_FAILED；v2.6.1 Revolute 转角按 JCS 局部 Z 量；每个 mutating action 包事务 |
 | `fc_enclosure` | execute_code（enclosureScript） | ✓ `tests/e2e-enclosure.mjs`：A.snap（rpi4b → ENCLOSURE_PASS）/ A-neg（自交 / 缺孔 / 单边卡扣）/ A.repeat / A-tall / B.dry_run / C.press / D.rpi5 / E.zero2w / F.host_invalid | v2.3.0 契约 op；z 带避让 + 悬臂卡扣（45° lead-in + undercut 卡肩）+ 抬盖测试；新码 ENCLOSURE_PASS / ENCLOSURE_FAILED / ENCLOSURE_FIT_FAILED / SNAP_NOT_ENGAGED / ENCLOSURE_AUDIT_FAILED / ENCLOSURE_MESH_FAILED；v2.6.0 造型；v2.6.1 五关判据改真实几何；v2.7.0 host 参数校验 + timeout |
 | `fc_headless` | headlessRun（lib/headless.js，freecadcmd 子进程，不经 addon RPC） | ✓ `tests/e2e-headless.mjs`（全程不需要 GUI）：A.basic / B.exception / C.export / D.partdesign / E.assembly / F.doc 生命周期 / G.viewobject | v2.9.0 无头通道：code/script 互斥 + doc .FCStd 校验（INVALID_ARGS 不 spawn）；FC_HL_JSON 标记协议（取最后一个）；harness gbk→utf-8 reconfigure + base64 内嵌 + 异常兜底；候选探测 config → FC_FREECAD_CMD → freecadExe 同目录 → 扫描（只缓存命中）；传输失败 kind 分支 HEADLESS_CHANNEL / TIMEOUT / NO_RESULT / SPAWN；脚本失败 SCRIPT_FAILED；不经 addon 不受 access_policy 限制 |
@@ -75,7 +76,7 @@ $base = '<本目录绝对路径>'
 
 > **端到端组合验收（法兰盘）**：`fc_spreadsheet` + `fc_sketch` + `fc_partdesign` + `fc_rt_do` + `fc_audit` + `fc_audit_mesh` + `fc_export` → ✓ `flange_build` / `flange_change` / `flange_audit` / `flange_mesh_audit` / `flange_step` / `flange_stl`；参数化建模 + 改参数重算体积断言 + solid-ok + 网格 PASS + STEP/STL 两件套 md5；v2.0.0 起走工具包装层。
 
-## unit.mjs 覆盖（189 断言）
+## unit.mjs 覆盖（194 断言）
 
 - **auditScript**：FC_AUDIT_JSON 标记 / 遍历文档对象 / 无实体体积 None / 忽略草图·基准·Origin 辅助对象 / isNull 容错
 - **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / **iges·brep→Part.export+Part.read 回读（v2.8.0：structure_ok 豁免 iges solids、brep 严格体积）** / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记 / **默认回读校验 + verify=false 跳过**
@@ -121,6 +122,9 @@ $base = '<本目录绝对路径>'
 - **health / capabilities（v2.11.0）**：FEM 探测 TTL 缓存（命中 / 过期重探 / 失败不缓存 / 无标记 / GUI 忙跳过）；restricted 下 matrix.export / matrix.fem / matrix.parts 与 fc_export / fc_fem_run / fc_part_insert 工具行同为 degraded，fc_parts_list 仍 ok，trusted 同环境恢复 ok。
 - **docs.mjs（v2.11.0）**：manifest 与 createToolSpecs 工具面一致（名字集合 / key / 13 读 + 24 写）；4 份文档工具表 == lib/manifest.js 重新生成结果（npm run docs:gen 无漂移）；references 11 份含 enclosure.md。
 - **P2 收口（v2.11.0）**：`ADDON_WRITE_TOOLS` = manifest `WRITE_TOOLS` − `fc_headless`（24 = 23 + 1）；headlessRun 同一 `.FCStd` 并发 → 第二个 `meta.warning`（路径大小写归一），跑完计数归零不再 warning；`scripts/clean-out.mjs` 的 planCleanOut / cleanOut——按文件名时间戳 `YYYYMMDD-HHMMSS` 分组保留最近 N 次（含 snapshots 子目录），删旧文件、固定名产物不动、dry-run 不删、keep=0 清空全部带时间戳产物；e2e 新增 A3 模板（`page_w=420 / page_h=297`）断言。
+- **fc_partdesign template（v2.12.0）**：flange 默认参数 / 自定义 od=80 idd=30 th=10 n=4 bc=60 bd=8 生成 FlangeDisk + FlangeBore + FlangeBoltHole + FlangeBoltPattern（脚本含 `action = "template"` / `template = "flange"` / `PartDesign::PolarPattern`）；bracket 默认生成 BracketBase + BracketWall + 2×BracketHole；非法模板名 / 非正尺寸 / 内孔越界 / 孔超出外圆 / 孔侵入内孔 / 孔数越界 / 支架高≤厚·厚≥宽 / 孔间距不足 → INVALID_ARGS 且 RPC 0 次；host 合法参数透传（`\"outer_dia\":80` 等）与 `formatPartDesignStatus` 的 `template <name> · params <JSON>` 行。
+- **fc_deliver（v2.12.0）**：host 注入 fake RPC 成功编排——audit（`docname = "Doc"`）→ 逐对象 mesh（`obj_name = "Part"` / `"Part2"`）→ step/stl 导出（`fmt = "step"` / `"stl"`、out path、ld/ad、args[1]=300）→ manifest（schema / version / status delivered / doc / objects / audit / mesh[] 逐对象 MESH_PASS / exports[] step+stl OK·verify.ok·bytes>0·md5 32hex / completed_at / 无 failure），调用数 5，`DELIVER_PASS`；`formats=STL` + `linear_deflection=0.05` + `angular_deflection=0.3` + `timeout=600` → 只导 stl、调用数 3、args[1]=600；audit 失败 → `DELIVER_AUDIT_FAILED`、调用数 1、manifest status failed、failure.details.step=audit、audit.code=AUDIT_FAIL、无导出文件；mesh 失败 → `DELIVER_MESH_FAILED`、调用数 2、failure.details.step=mesh、mesh[0] MESH_FAIL；导出 verify 失败 → `DELIVER_EXPORT_FAILED`、调用数 3、failure.details.step=export、exports[0] EXPORT_VERIFY_FAILED·verify.ok=false；audit 抛异常 → `DELIVER_AUDIT_FAILED`、failure.details.code=TOOL_INTERNAL_ERROR、text 含原异常、exports 空；非法 formats（glb / step,stp）/ name（../evil、a/b）/ timeout（10、751）/ 精度（0、-1）→ INVALID_ARGS 且 RPC 0 次。
+- **fc_audit / fc_export（v2.12.0）**：fc_audit 生成脚本含 `docname = "Doc"`（doc_name 过滤）；fc_export 成功与 verify 失败都返回结构化 `result.format/path/bytes/md5` 与 `verify.ok`（成功 true、回读失败 false）。
 
 ## 已知边界（诚实标注）
 

@@ -25,7 +25,7 @@ const REMOVED_RE = /fc_export_dxf/;
 const DXF_RE = /dxf/i;
 const pkg = JSON.parse(read('package.json'));
 const market = JSON.parse(read('docs/market-entry.json'));
-// 读写分类：fc_headless（v2.9.0）与 fc_techdraw_*（v2.10.0）是写工具 → 13 读 + 24 写 = 37。
+// 读写分类：fc_headless（v2.9.0）、fc_techdraw_*（v2.10.0）、fc_deliver（v2.12.0）是写工具 → 13 读 + 25 写 = 38。
 const READ_N = 13;
 const WRITE_N = names.length - READ_N;
 
@@ -71,29 +71,31 @@ t('docs: README.en.md 同步', () => {
     assert.equal(DXF_RE.test(s), false, 'README.en 仍提到已移除的 DXF');
 });
 
-t('docs: SKILL.md 同步，references 11 份且含 techdraw.md / enclosure.md', () => {
+t('docs: SKILL.md 同步，references 12 份且含 techdraw.md / enclosure.md / deliver.md', () => {
     const s = read('skills/freecad-modeling/SKILL.md');
     assert.ok(s.includes(names.length + ' 个'), 'SKILL 应写 ' + names.length + ' 个');
     assert.equal(REMOVED_RE.test(s), false, 'SKILL 仍提到已移除工具');
     assert.equal(DXF_RE.test(s), false, 'SKILL 仍提到已移除的 DXF');
     const refs = readdirSync(path.join(root, 'skills/freecad-modeling/references')).filter((f) => f.endsWith('.md'));
-    assert.equal(refs.length, 11, 'references 应为 11 份: ' + refs.join(','));
+    assert.equal(refs.length, 12, 'references 应为 12 份: ' + refs.join(','));
     assert.ok(refs.includes('assembly.md'), 'references 缺 assembly.md');
     assert.ok(refs.includes('headless.md'), 'references 缺 headless.md');
     assert.ok(refs.includes('techdraw.md'), 'references 缺 techdraw.md');
     assert.ok(refs.includes('enclosure.md'), 'references 缺 enclosure.md');
+    assert.ok(refs.includes('deliver.md'), 'references 缺 deliver.md');
     assert.ok(s.includes('fc_assembly'), 'SKILL 应提到 fc_assembly');
     assert.ok(s.includes('fc_headless'), 'SKILL 应提到 fc_headless');
     assert.ok(s.includes('fc_techdraw_export'), 'SKILL 应提到 fc_techdraw_export');
     assert.ok(s.includes('fc_techdraw_dimension'), 'SKILL 应提到 fc_techdraw_dimension');
     assert.ok(existsSync(path.join(root, 'skills/freecad-modeling/references/techdraw.md')), 'techdraw.md 不存在');
+    assert.ok(existsSync(path.join(root, 'skills/freecad-modeling/references/deliver.md')), 'deliver.md 不存在');
 });
 
 t('docs: locale zh/en 同步', () => {
     const zh = JSON.parse(read('locale/zh.json'));
     const en = JSON.parse(read('locale/en.json'));
     assert.ok(zh.meta.description.includes(names.length + ' 个工具'), 'zh 描述应写 ' + names.length + ' 个工具');
-    assert.ok(en.meta.description.includes('Thirty-seven tools'), 'en 描述应以 Thirty-seven tools 开头');
+    assert.ok(en.meta.description.includes('Thirty-eight tools'), 'en 描述应以 Thirty-eight tools 开头');
     for (const [label, s] of [['zh', zh.meta.description], ['en', en.meta.description]]) {
         assert.equal(REMOVED_RE.test(s), false, label + ' 仍提到已移除工具');
         assert.equal(DXF_RE.test(s), false, label + ' 仍提到已移除的 DXF');

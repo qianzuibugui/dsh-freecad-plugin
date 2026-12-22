@@ -108,6 +108,15 @@
 - 接口开孔尺寸查 `PORT_SIZES` 表（常见接口，含 `usb_stack` 15.0×16.5 单个 USB-A 叠层、`mini_hdmi` 12.0×4.0、`micro_usb` 8.8×3.2）；未知接口类型报错并列出支持项。`port_fillet`（默认 0.8）/ `port_chamfer`（默认 0.4）可设 0 关闭；外口倒角失败会报错并提示设 0。`corner_radius` 自动限制 ≤ wall，`seam_chamfer` 自动限制 ≤ 0.6×wall/floor，避免把角部/顶边壁厚切穿。
 - 抬盖测试（判据 ③）是运动学验证（重叠体积随抬升量变化），不模拟材料弹性变形 / 真实插入力。
 
+## 交付包（fc_deliver）的边界
+
+- 只编排 `step` / `stl` 两件套（`formats` 只支持这两个值），不做 GLB / 3MF / IGES / BREP 的交付包；需要时直接用 `fc_export`。
+- 只做「体检 → 导出 → 落盘 manifest」的顺序编排：不做签名、版本库、BOM、图纸或包装；manifest 是 JSON 文件，不是发布系统。
+- `fc_deliver` 走宿主 Node 侧编排（audit / mesh / export 仍走各自工具与 RPC）；它已纳入 `ADDON_WRITE_TOOLS`，restricted 模式同样阻断。
+- 任一步失败即短路并写 `status=failed` 的 manifest；**之前阶段已写出的文件不会删除**（例如 STEP 已成功、STL 失败时 STEP 仍在 `out_dir`），每件的 ok / code / path / bytes / md5 / verify 都记录在 `exports` 里。
+- `out_dir` 不可写时回 `DELIVER_OUTPUT_FAILED`，此时 manifest 也无法落盘；`name` 只能是文件名基名（不能含路径分隔符或 `..`）。
+- 不是沙箱：导出仍以当前用户权限写文件，`out_dir` 由调用方决定。
+
 ## 数据安全
 
 - 快照是**文件级** FCStd 副本（默认 `~/Documents/freecad-snapshots`）；
@@ -129,7 +138,7 @@
 
 对照 `docs/ROADMAP.md` 与 2026-12-19 竞品调研：
 
-1. 无设置页卡片（目前只能改 `cordis.patch.yml`；含 `freecadCmdExe` 在内的配置项都走 config 段）。
+1. 设置页卡片已提供（v2.12.0：freecadExe / freecadCmdExe / python / exportsDir / rpcHost / rpcPort 六项，保存后 volatile 即时生效）；更复杂的 profile 级配置仍走 `cordis.patch.yml`。
 2. 无头通道已有（v2.9.0 `fc_headless`），但仍无一键装 FreeCAD 引导；无头通道不支持 glb / 截图 / 选择（GUI-only 能力，见上文与 references/headless.md）。
 3. 2D 工程图已恢复（v2.10.0 `fc_techdraw_export` / `fc_techdraw_dimension`，PDF/SVG，需 GUI 在线）；DXF 仍不在工具面内。传统机加工交付仍需 FreeCAD GUI。
 4. `fc_measure` 只做基础几何测量（距离 / 角度 / 直径 / 干涉），不做公差链、形位公差或装配 BOM。

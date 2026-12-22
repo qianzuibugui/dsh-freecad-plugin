@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.12.0] - 2026-12-22
+
+### Added
+- **`fc_deliver` 交付包（第 38 个工具，写）**：`lib/tools/deliver.js` 一条命令串起交付流水线——`fc_audit`（须 `AUDIT_PASS`）→ `fc_audit_mesh`（每个目标须 `MESH_PASS`）→ `fc_export` `step` / `stl`（默认两件套，`verify=true` 回读）→ Node 侧写 `<out_dir>/<name>.manifest.json`。任一步失败即短路，manifest 仍落盘 `status:"failed"` + `failure{code,text,details}`；依赖工具抛异常折算为 `TOOL_INTERNAL_ERROR` 并继续走失败 manifest 路径。参数：`doc_name` / `objects`（逗号分隔，默认全部带 Shape 对象）/ `out_dir`（默认 `config.exportsDir`，再退当前目录）/ `name`（默认 `deliver`，拒绝路径分隔符与 `..`）/ `formats`（只支持 `step` / `stl`，默认 `step,stl`）/ `linear_deflection`（默认 0.1）/ `angular_deflection`（默认 0.5）/ `timeout`（每件导出，20–750s，默认 300）。manifest schema `dsh-freecad-plugin/deliver-manifest@1`：schema / tool / version / generated_at / completed_at / doc / objects / out_dir / manifest / status / audit / mesh[] / exports[]（format·ok·code·path·bytes·md5·verify·text）/ failure。失败码：`DELIVER_AUDIT_FAILED` / `DELIVER_MESH_FAILED` / `DELIVER_EXPORT_FAILED` / `DELIVER_OUTPUT_FAILED` / `DELIVER_MANIFEST_FAILED`；成功 `DELIVER_PASS`。`ADDON_WRITE_TOOLS` 加入 `fc_deliver`（restricted 模式同样阻断）。
+- **`fc_partdesign action=template` 参数化模板**：`lib/scripts/partdesign.js` 内置 `flange`（法兰盘：`outer_dia` / `inner_dia` / `thickness` / `bolt_count` / `bolt_circle_dia` / `bolt_dia`，特征 FlangeDisk / FlangeBore / FlangeBoltHole / FlangeBoltPattern）与 `bracket`（L 形支架：`length` / `width` / `height` / `thickness` / `hole_count` / `hole_dia`，特征 BracketBase / BracketWall / BracketHole ×N）。host 层先校验（`INVALID_ARGS` 不发起 RPC），脚本端再校验并包 `openTransaction` / `commitTransaction`，失败或结果无效 `abortTransaction` 回滚；回执带 `template` / `params` / `created`，`formatPartDesignStatus` 多显示 `template <name> · params <JSON>`。实测：flange（od=80, idd=30, th=10, n=4, bc=60, bd=8）→ 4 特征 / 1 solid / 41186.28 mm³；bracket 默认 → 1 solid / 26300.708 mm³。
+- **DSH 设置页配置卡片**：新增 `lib/config.js`（schemastery schema，6 字段：`freecadExe` / `freecadCmdExe` / `python` / `exportsDir` / `rpcHost` / `rpcPort` 1–65535；导出 `Config`）与 `client.js`（ModuleLoader 注册、zh/en 字典、staged 草稿、dirty/invalid/saving/failed、恢复默认 / 放弃 / 保存、只读提示）；`index.js` 导出 `Config`，`package.json` 加 `exports["./client"]` / `files: client.js` / `dsh.client` 与 optional peers。设置保存后 volatile 即时生效，无需重启；`cordis.patch.yml` 仍可用。
+- **`skills/freecad-modeling/references/deliver.md`**（第 12 份 reference）：`fc_deliver` 流程 / 参数 / manifest schema / 失败码 / 实测坑 / 最小示例；`partdesign.md` 新增模板章节（参数默认值、约束、特征链、体积公式、示例）。
+
+### Changed
+- `fc_audit` 新增 `doc_name` 过滤（只体检指定文档）；`fc_export` 成功与 `EXPORT_VERIFY_FAILED` 回执都带结构化 `result`（format / path / bytes / md5 / verify 等）与顶层 `verify`。
+- 版本 2.11.0 → 2.12.0；工具面 37 → 38（13 读 + 25 写）；manifest / docs:gen 生成的 README×2 / DETAIL / BEHAVIOR_MATRIX 工具表同步（新增 `fc_deliver`，`fc_partdesign` 摘要加 template）。
+- `fc_launch` 修复缺 import（`downHint` 等使用处裸引用 → 函数调用），相关健康检查 / 启动诊断不再因 ReferenceError 失败。
+- `fc_audit` 修复失败路径变量遮蔽：`let fail = 0` 遮蔽了 `lib/receipt.js` 的 `fail()`，导致无效对象体检时抛 TypeError 被折成 `TOOL_INTERNAL_ERROR`；改名 `failed` 后正确返回 `AUDIT_FAIL`。
+
+### Tests
+- `tests/unit.mjs` 189 → **194**：新增 fc_audit docName 过滤、flange / bracket 模板脚本、模板参数校验分支、`formatPartDesignStatus` template 行等断言。
+- `tests/host.mjs` 40 → **50**：fc_partdesign template 非法参数（不发起 RPC）/ 合法脚本透传；fc_deliver 成功编排（audit + 逐对象 mesh + step/stl + manifest 字段）/ `formats=stl` + 精度·timeout 透传 / audit 失败 / mesh 失败 / 导出回读失败 / 依赖抛异常 / 非法参数；fc_export 成功与回读失败的结构化 result + verify。
+- `tests/docs.mjs` 19（references 11 → 12、`Thirty-seven tools` → `Thirty-eight tools`，新增 deliver.md 断言）；README / SKILL / DETAIL / ROADMAP / PLAN / LIMITATIONS / INTEGRATION / market-entry / locale 同步到 v2.12.0。
+
 ## [2.11.0] - 2026-12-22
 
 ### Fixed

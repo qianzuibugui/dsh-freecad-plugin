@@ -1,18 +1,20 @@
 /**
- * dsh-freecad-plugin —— host 侧入口（v2.10.0）。
+ * dsh-freecad-plugin —— host 侧入口（v2.12.0）。
  *
- * 37 个 fc_* 工具。工具规格（名称 / 参数 / execute / 回执格式化）在 lib/tool-specs.js；
- * 本文件只负责：随包 skill 注册 + defineTool / ctx.tools.register（逐个隔离）+
- * daemon 看护定时器。这样 tests/host.mjs 可以无宿主依赖地验证工具面。
+ * 38 个 fc_* 工具。工具规格（名称 / 参数 / execute / 回执格式化）在 lib/tool-specs.js；
+ * 本文件只负责：配置 schema 导出 + 随包 skill 注册 + defineTool / ctx.tools.register
+ * （逐个隔离）+ daemon 看护定时器。这样 tests/host.mjs 可以无宿主依赖地验证工具面。
  */
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { registerBundledSkill } from './lib/skill.js';
 import { createToolSpecs, VERSION, T } from './lib/tool-specs.js';
+import { Config } from './lib/config.js';
 import { pingDaemons, disposeDaemons } from './lib/rpc.js';
 
 export const name = 'dsh-freecad-plugin';
 export const inject = ['tools'];
-export { VERSION };
+// Config 从 lib/config.js 再导出；schemastery 在 peerDependencies 里声明为可选依赖。
+export { VERSION, Config };
 
 export function apply(ctx, config) {
     // 随包 skill 自动注册（可选能力；失败不影响工具面）。

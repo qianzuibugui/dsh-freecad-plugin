@@ -8,7 +8,8 @@
  * 跑法：node tests/host.mjs
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createToolSpecs, VERSION, T, BOARD_PRESETS } from '../lib/tool-specs.js';
@@ -17,7 +18,7 @@ import { CODES, isKnownCode } from '../lib/envelope.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const EXPECTED = [
-    'fc_health', 'fc_scene_info', 'fc_rt_do', 'fc_rt_see', 'fc_audit', 'fc_export',
+    'fc_health', 'fc_scene_info', 'fc_rt_do', 'fc_rt_see', 'fc_audit', 'fc_export', 'fc_deliver',
     'fc_rt_do_async', 'fc_rt_job', 'fc_obj_create', 'fc_obj_edit', 'fc_obj_delete', 'fc_obj_get',
     'fc_selection', 'fc_task_status', 'fc_snapshot', 'fc_restore', 'fc_fem_run', 'fc_parts_list',
     'fc_part_insert', 'fc_reload_document', 'fc_comment_create', 'fc_comment_list',
@@ -48,8 +49,43 @@ const specs = createToolSpecs(fakeCtx, {});
 const names = specs.map((s) => s.spec.name);
 const byName = (name) => specs.find((s) => s.spec.name === name);
 
-t('host: 工具面 37 个，名字与 manifest 完全一致', () => {
-    assert.equal(specs.length, 37);
+// v2.12.0：fc_deliver 编排测试用的假 RPC——按脚本里的标记回 FC_AUDIT_JSON / FC_MESHAUDIT_JSON / FC_EXPORT_JSON。
+const meshPassRow = {
+    doc: 'Doc', name: 'Part', verdict: 'PASS', facets: 12, points: 8, edges: 18, volume_mm3: 1000,
+    area_mm2: 600, avg_wall_mm: 1, solid: true, non_manifold: 0, self_intersections: 0, invalid_points: 0,
+    corrupted_facets: 0, invalid_neighbourhood: 0, non_uniform_oriented: 0, components: 1,
+};
+function makeDeliverRpc(log, overrides = {}) {
+    return async (method, args, timeoutMs) => {
+        const py = String(args?.[0] ?? '');
+        log.push({ method, args, timeoutMs, py });
+        if (py.includes('FC_MESHAUDIT_JSON')) {
+            const rows = overrides.mesh ?? [meshPassRow];
+            return { ok: true, result: { success: true, message: 'FC_MESHAUDIT_JSON' + JSON.stringify(rows) + '\n' } };
+        }
+        if (py.includes('FC_EXPORT_JSON')) {
+            if (overrides.exportThrow)
+                throw new Error('export exploded');
+            const fmt = JSON.parse(/^fmt = (".*")$/m.exec(py)[1]);
+            const out = JSON.parse(/^out = (".*")$/m.exec(py)[1]);
+            const verify = overrides.verify ?? { ok: true, reopened: true, bytes: fmt === 'step' ? 321 : 654, solids: 1, volume_mm3: 1000, bbox_mm: [10, 10, 10] };
+            return { ok: true, result: { success: true, message: 'FC_EXPORT_JSON' + JSON.stringify({
+                path: out, format: fmt, bytes: fmt === 'step' ? 321 : 654,
+                md5: fmt === 'step' ? 'a'.repeat(32) : 'b'.repeat(32), doc: 'Doc', objects: ['Part'], verify,
+            }) + '\n' } };
+        }
+        if (py.includes('FC_AUDIT_JSON')) {
+            if (overrides.auditThrow)
+                throw new Error('audit exploded');
+            const rows = overrides.audit ?? [{ doc: 'Doc', name: 'Part', valid: true, solids: 1, volume_mm3: 1000, faces: 6, bbox_mm: [10, 10, 10] }];
+            return { ok: true, result: { success: true, message: 'FC_AUDIT_JSON' + JSON.stringify(rows) + '\n' } };
+        }
+        throw new Error('unexpected script');
+    };
+}
+
+t('host: 工具面 38 个，名字与 manifest 完全一致', () => {
+    assert.equal(specs.length, 38);
     assert.deepEqual([...names].sort(), [...EXPECTED].sort());
 });
 t('host: 工具名唯一、key 唯一', () => {
@@ -70,7 +106,7 @@ t('host: 每个工具都有完整契约字段', () => {
         assert.equal(typeof spec.isConcurrencySafe(), 'boolean', key + ' isConcurrencySafe()');
     }
 });
-ta('host: v2.11.0 37 个工具在注入假 RPC 下都返回显式 ok/code（code 在 CODES 码表里，ok 与码表一致）', async () => {
+ta('host: v2.12.0 38 个工具在注入假 RPC 下都返回显式 ok/code（code 在 CODES 码表里，ok 与码表一致）', async () => {
     const fakeRpc = async (method) => {
         if (method === 'ping') return { ok: true, result: 'pong' };
         if (method === 'get_rpc_status')
@@ -94,14 +130,21 @@ ta('host: v2.11.0 37 个工具在注入假 RPC 下都返回显式 ok/code（code
         rpcImpl: fakeRpc,
         headlessImpl: async () => ({ ok: true, result: { ok: true, result: {} }, meta: { ms: 1 } }),
     });
-    assert.equal(fake.length, 37);
-    for (const { key, spec } of fake) {
-        const r = await spec.execute({}, {});
-        assert.ok(r !== null && typeof r === 'object', key + ' 应返回回执对象');
-        assert.equal(typeof r.ok, 'boolean', key + ' 应有显式 ok');
-        assert.equal(typeof r.code, 'string', key + ' 应有显式 code');
-        assert.ok(isKnownCode(r.code), key + ' code 不在 CODES: ' + r.code);
-        assert.equal(CODES[r.code].ok, r.ok, key + ' code 与 ok 语义不一致: ' + r.code);
+    assert.equal(fake.length, 38);
+    // fc_deliver 的默认 out_dir 是当前目录：泛测必须给临时目录，否则失败 manifest 会落进仓库。
+    const genericTmp = mkdtempSync(path.join(os.tmpdir(), 'dsh-freecad-host-generic-'));
+    try {
+        for (const { key, spec } of fake) {
+            const args = spec.name === 'fc_deliver' ? { out_dir: genericTmp, name: 'generic' } : {};
+            const r = await spec.execute(args, {});
+            assert.ok(r !== null && typeof r === 'object', key + ' 应返回回执对象');
+            assert.equal(typeof r.ok, 'boolean', key + ' 应有显式 ok');
+            assert.equal(typeof r.code, 'string', key + ' 应有显式 code');
+            assert.ok(isKnownCode(r.code), key + ' code 不在 CODES: ' + r.code);
+            assert.equal(CODES[r.code].ok, r.ok, key + ' code 与 ok 语义不一致: ' + r.code);
+        }
+    } finally {
+        rmSync(genericTmp, { recursive: true, force: true });
     }
 });
 t('host: 已移除的 DXF 工具不在工具面（v2.10.0 恢复 TechDraw 尺寸标注 / 页面导出）', () => {
@@ -115,12 +158,12 @@ t('host: v2.11.0 工具描述瘦身——每个 description ≤ 250 字符（v2.
         total += spec.description.length;
         assert.ok(spec.description.length <= 250, spec.name + ' description=' + spec.description.length + ' > 250');
     }
-    assert.ok(total <= 37 * 250, 'total description chars=' + total);
+    assert.ok(total <= 38 * 250, 'total description chars=' + total);
     assert.ok(total < 8000, 'total description chars 应明显低于 v2.10.0 的 14,340，实际 ' + total);
 });
-t('host: VERSION 与 package.json 一致且为 2.11.0', () => {
+t('host: VERSION 与 package.json 一致且为 2.12.0', () => {
     const pkg = JSON.parse(readFileSync(path.join(here, '..', 'package.json'), 'utf8'));
-    assert.equal(VERSION, '2.11.0');
+    assert.equal(VERSION, '2.12.0');
     assert.equal(pkg.version, VERSION);
 });
 t('host: 超时预算覆盖内部最坏值', () => {
@@ -607,6 +650,282 @@ ta('host: v2.10.0 TechDraw 成功回执解析（FC_TECHDRAW_JSON / FC_DIM_JSON�
     assert.ok(String(dm.text).includes('尺寸标注已添加 [DistanceX] E2EDimX'), String(dm.text));
     assert.ok(String(dm.text).includes('value: 20 mm · text: 20.00 mm'));
     assert.ok(String(dm.text).includes('fc_techdraw_export(page="Page_1")'));
+});
+
+ta('host: v2.12.0 fc_partdesign template 参数校验 → INVALID_ARGS（不发起 RPC）', async () => {
+    let calls = 0;
+    const fakeSpecs = createToolSpecs(fakeCtx, { rpcImpl: async () => { calls += 1; throw new Error('不应发起 RPC'); } });
+    const pd = fakeSpecs.find((s) => s.spec.name === 'fc_partdesign').spec;
+    const cases = [
+        [{ action: 'template' }, 'template'],
+        [{ action: 'template', template: 'gearbox' }, 'template'],
+        [{ action: 'template', template: 'flange', outer_dia: 80, inner_dia: 80 }, 'inner_dia'],
+        [{ action: 'template', template: 'flange', bolt_count: 4 }, 'bolt_circle_dia'],
+        [{ action: 'template', template: 'flange', bolt_count: 4, bolt_circle_dia: 78, bolt_dia: 6 }, '超出外圆'],
+        [{ action: 'template', template: 'flange', bolt_count: 65 }, 'bolt_count'],
+        [{ action: 'template', template: 'bracket', height: 6, thickness: 6 }, 'height'],
+        [{ action: 'template', template: 'bracket', hole_dia: 40 }, 'hole_dia'],
+        [{ action: 'template', template: 'bracket', hole_count: 9 }, 'hole_count'],
+        [{ action: 'template', template: 'flange', thickness: 'abc' }, '数字'],
+    ];
+    for (const [args, needle] of cases) {
+        const r = await pd.execute(args);
+        assert.equal(r.ok, false, JSON.stringify(args));
+        assert.equal(r.code, 'INVALID_ARGS', JSON.stringify(args) + ' → ' + String(r.code));
+        assert.ok(String(r.text).includes(needle), JSON.stringify(args) + ' text=' + String(r.text));
+    }
+    assert.equal(calls, 0, '非法参数不应发起 RPC');
+});
+ta('host: v2.12.0 fc_partdesign template 合法 → 脚本含模板 / 参数，回执 OK', async () => {
+    const calls = [];
+    const fakeRpc = async (method, args) => {
+        calls.push({ method, args });
+        const info = {
+            body: 'Flange', valid: true, solids: 1, volume: 41186.28, area: 7000, bbox: [80, 80, 10],
+            faces: 20, tip: 'FlangeBoltPattern', group: ['FlangeDisk', 'FlangeBore', 'FlangeBoltHole', 'FlangeBoltPattern'],
+            template: 'flange', params: { outer_dia: 80, inner_dia: 20, thickness: 10, bolt_count: 4, bolt_circle_dia: 60, bolt_dia: 6 },
+            created: true,
+        };
+        return { ok: true, result: { success: true, message: 'FC_PARTDESIGN_JSON' + JSON.stringify(info) + '\n' } };
+    };
+    const fakeSpecs = createToolSpecs(fakeCtx, { rpcImpl: fakeRpc });
+    const pd = fakeSpecs.find((s) => s.spec.name === 'fc_partdesign').spec;
+    const r = await pd.execute({ action: 'template', template: 'flange', inner_dia: 20, bolt_count: 4, bolt_circle_dia: 60, bolt_dia: 6 });
+    assert.equal(r.ok, true, String(r.text));
+    assert.equal(r.code, 'OK');
+    assert.ok(String(r.text).includes('template flange'), String(r.text));
+    assert.ok(String(r.text).includes('"outer_dia":80'), String(r.text));
+    assert.equal(calls.length, 1);
+    const py = String(calls[0].args[0]);
+    assert.equal(calls[0].method, 'execute_code');
+    assert.ok(py.includes('action = "template"'));
+    assert.ok(py.includes('template = "flange"'));
+    assert.ok(py.includes('def _pd_tpl_flange(doc):'));
+    assert.ok(py.includes('\\"bolt_count\\":4'));
+    assert.ok(py.includes('PartDesign::PolarPattern'));
+});
+
+ta('host: v2.12.0 fc_deliver 成功编排 → audit + 逐对象 mesh + step/stl + manifest（注入 rpc）', async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'fc-deliver-'));
+    try {
+        const log = [];
+        const fakeSpecs = createToolSpecs(fakeCtx, { rpcImpl: makeDeliverRpc(log) });
+        const deliver = fakeSpecs.find((s) => s.spec.name === 'fc_deliver').spec;
+        const r = await deliver.execute({ doc_name: 'Doc', objects: 'Part, Part2', out_dir: tmp, name: 'bundle' });
+        assert.equal(r.ok, true, String(r.text));
+        assert.equal(r.code, 'DELIVER_PASS');
+        assert.equal(r.manifest, path.join(tmp, 'bundle.manifest.json'));
+        assert.ok(existsSync(r.manifest));
+        const m = JSON.parse(readFileSync(r.manifest, 'utf8'));
+        assert.equal(m.schema, 'dsh-freecad-plugin/deliver-manifest@1');
+        assert.equal(m.tool, 'fc_deliver');
+        assert.equal(m.version, VERSION);
+        assert.equal(m.status, 'delivered');
+        assert.equal(m.doc, 'Doc');
+        assert.deepEqual(m.objects, ['Part', 'Part2']);
+        assert.equal(m.audit.code, 'AUDIT_PASS');
+        assert.equal(m.audit.ok, true);
+        assert.equal(m.mesh.length, 2);
+        assert.deepEqual(m.mesh.map((x) => x.object), ['Part', 'Part2']);
+        assert.ok(m.mesh.every((x) => x.ok === true && x.code === 'MESH_PASS'));
+        assert.deepEqual(m.exports.map((x) => x.format), ['step', 'stl']);
+        for (const ex of m.exports) {
+            assert.equal(ex.ok, true);
+            assert.equal(ex.code, 'OK');
+            assert.ok(ex.verify && ex.verify.ok === true);
+            assert.ok(ex.bytes > 0);
+            assert.match(ex.md5, /^[a-f0-9]{32}$/);
+            assert.ok(ex.path.endsWith(ex.format === 'step' ? '.step' : '.stl'), ex.path);
+        }
+        assert.ok(m.completed_at);
+        assert.equal(m.failure, undefined);
+        assert.equal(log.length, 5, '1 audit + 2 mesh + 2 export');
+        const auditCall = log.find((c) => c.py.includes('FC_AUDIT_JSON'));
+        assert.ok(auditCall.py.includes('docname = "Doc"'));
+        const meshCalls = log.filter((c) => c.py.includes('FC_MESHAUDIT_JSON'));
+        assert.ok(meshCalls.some((c) => c.py.includes('obj_name = "Part"')));
+        assert.ok(meshCalls.some((c) => c.py.includes('obj_name = "Part2"')));
+        const exportCalls = log.filter((c) => c.py.includes('FC_EXPORT_JSON'));
+        assert.ok(exportCalls.every((c) => c.args[1] === 300));
+        assert.ok(exportCalls.some((c) => c.py.includes('fmt = "step"') && c.py.includes('bundle.step')));
+        assert.ok(exportCalls.some((c) => c.py.includes('fmt = "stl"') && c.py.includes('bundle.stl')));
+        assert.ok(String(r.text).includes('交付包完成'), String(r.text));
+    }
+    finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
+});
+ta('host: v2.12.0 fc_deliver formats=stl + 精度 / timeout 透传', async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'fc-deliver-'));
+    try {
+        const log = [];
+        const fakeSpecs = createToolSpecs(fakeCtx, { rpcImpl: makeDeliverRpc(log) });
+        const deliver = fakeSpecs.find((s) => s.spec.name === 'fc_deliver').spec;
+        const r = await deliver.execute({
+            doc_name: 'Doc', out_dir: tmp, name: 'stlonly', formats: 'STL',
+            linear_deflection: 0.05, angular_deflection: 0.3, timeout: 600,
+        });
+        assert.equal(r.ok, true, String(r.text));
+        assert.equal(r.code, 'DELIVER_PASS');
+        const m = JSON.parse(readFileSync(r.manifest, 'utf8'));
+        assert.deepEqual(m.exports.map((x) => x.format), ['stl']);
+        assert.equal(log.length, 3, '1 audit + 1 全文档 mesh + 1 export');
+        const exportCall = log.find((c) => c.py.includes('FC_EXPORT_JSON'));
+        assert.equal(exportCall.args[1], 600);
+        assert.ok(exportCall.py.includes('fmt = "stl"'));
+        assert.ok(exportCall.py.includes('ld = 0.05'));
+        assert.ok(exportCall.py.includes('ad = 0.3'));
+    }
+    finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
+});
+ta('host: v2.12.0 fc_deliver audit 失败 → 短路，不 mesh / 不导出，manifest failed', async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'fc-deliver-'));
+    try {
+        const log = [];
+        const badAudit = [{ doc: 'Doc', name: 'Part', valid: false, solids: 0, faces: 0, bbox_mm: [0, 0, 0] }];
+        const fakeSpecs = createToolSpecs(fakeCtx, { rpcImpl: makeDeliverRpc(log, { audit: badAudit }) });
+        const deliver = fakeSpecs.find((s) => s.spec.name === 'fc_deliver').spec;
+        const r = await deliver.execute({ doc_name: 'Doc', out_dir: tmp, name: 'auditfail' });
+        assert.equal(r.ok, false);
+        assert.equal(r.code, 'DELIVER_AUDIT_FAILED');
+        assert.equal(log.length, 1, '只应跑 audit');
+        assert.ok(existsSync(r.manifest));
+        const m = JSON.parse(readFileSync(r.manifest, 'utf8'));
+        assert.equal(m.status, 'failed');
+        assert.equal(m.failure.code, 'DELIVER_AUDIT_FAILED');
+        assert.equal(m.failure.details.step, 'audit');
+        assert.equal(m.audit.code, 'AUDIT_FAIL');
+        assert.equal(m.mesh.length, 0);
+        assert.equal(m.exports.length, 0);
+        assert.equal(existsSync(path.join(tmp, 'auditfail.step')), false);
+        assert.equal(existsSync(path.join(tmp, 'auditfail.stl')), false);
+    }
+    finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
+});
+ta('host: v2.12.0 fc_deliver mesh 失败 → 短路，不导出，manifest failed', async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'fc-deliver-'));
+    try {
+        const log = [];
+        const badMesh = [{ ...meshPassRow, verdict: 'FAIL', solid: false, non_manifold: 2 }];
+        const fakeSpecs = createToolSpecs(fakeCtx, { rpcImpl: makeDeliverRpc(log, { mesh: badMesh }) });
+        const deliver = fakeSpecs.find((s) => s.spec.name === 'fc_deliver').spec;
+        const r = await deliver.execute({ doc_name: 'Doc', out_dir: tmp, name: 'meshfail' });
+        assert.equal(r.ok, false);
+        assert.equal(r.code, 'DELIVER_MESH_FAILED');
+        assert.equal(log.length, 2, 'audit + mesh');
+        const m = JSON.parse(readFileSync(r.manifest, 'utf8'));
+        assert.equal(m.status, 'failed');
+        assert.equal(m.failure.code, 'DELIVER_MESH_FAILED');
+        assert.equal(m.failure.details.step, 'mesh');
+        assert.equal(m.audit.code, 'AUDIT_PASS');
+        assert.equal(m.mesh.length, 1);
+        assert.equal(m.mesh[0].ok, false);
+        assert.equal(m.mesh[0].code, 'MESH_FAIL');
+        assert.equal(m.exports.length, 0);
+    }
+    finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
+});
+ta('host: v2.12.0 fc_deliver 导出回读校验失败 → 短路，manifest 记录失败导出', async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'fc-deliver-'));
+    try {
+        const log = [];
+        const fakeSpecs = createToolSpecs(fakeCtx, {
+            rpcImpl: makeDeliverRpc(log, { verify: { ok: false, reopened: true, bytes: 10, solids: 0, error: '回读不完整' } }),
+        });
+        const deliver = fakeSpecs.find((s) => s.spec.name === 'fc_deliver').spec;
+        const r = await deliver.execute({ doc_name: 'Doc', out_dir: tmp, name: 'exportfail', formats: 'step' });
+        assert.equal(r.ok, false);
+        assert.equal(r.code, 'DELIVER_EXPORT_FAILED');
+        assert.equal(log.length, 3, 'audit + mesh + step 导出');
+        const m = JSON.parse(readFileSync(r.manifest, 'utf8'));
+        assert.equal(m.status, 'failed');
+        assert.equal(m.failure.code, 'DELIVER_EXPORT_FAILED');
+        assert.equal(m.failure.details.step, 'export');
+        assert.equal(m.exports.length, 1);
+        assert.equal(m.exports[0].format, 'step');
+        assert.equal(m.exports[0].ok, false);
+        assert.equal(m.exports[0].code, 'EXPORT_VERIFY_FAILED');
+        assert.equal(m.exports[0].verify.ok, false);
+    }
+    finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
+});
+ta('host: v2.12.0 fc_deliver 依赖工具抛异常 → manifest 仍落盘并标 failed', async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'fc-deliver-'));
+    try {
+        const log = [];
+        const fakeSpecs = createToolSpecs(fakeCtx, { rpcImpl: makeDeliverRpc(log, { auditThrow: true }) });
+        const deliver = fakeSpecs.find((s) => s.spec.name === 'fc_deliver').spec;
+        const r = await deliver.execute({ doc_name: 'Doc', out_dir: tmp, name: 'throwfail' });
+        assert.equal(r.ok, false);
+        assert.equal(r.code, 'DELIVER_AUDIT_FAILED');
+        assert.ok(existsSync(r.manifest));
+        const m = JSON.parse(readFileSync(r.manifest, 'utf8'));
+        assert.equal(m.status, 'failed');
+        assert.equal(m.failure.details.code, 'TOOL_INTERNAL_ERROR');
+        assert.ok(m.failure.text.includes('audit exploded'));
+        assert.equal(m.exports.length, 0);
+    }
+    finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
+});
+ta('host: v2.12.0 fc_deliver 非法参数 → INVALID_ARGS（不发起 RPC）', async () => {
+    let calls = 0;
+    const fakeSpecs = createToolSpecs(fakeCtx, { rpcImpl: async () => { calls += 1; throw new Error('不应发起 RPC'); } });
+    const deliver = fakeSpecs.find((s) => s.spec.name === 'fc_deliver').spec;
+    const cases = [
+        [{ formats: 'glb' }, 'formats'],
+        [{ formats: 'step,stp' }, 'formats'],
+        [{ name: '../evil' }, 'name'],
+        [{ name: 'a/b' }, 'name'],
+        [{ timeout: 10 }, 'timeout'],
+        [{ timeout: 751 }, 'timeout'],
+        [{ linear_deflection: 0 }, 'linear_deflection'],
+        [{ angular_deflection: -1 }, 'angular_deflection'],
+    ];
+    for (const [args, needle] of cases) {
+        const r = await deliver.execute(args);
+        assert.equal(r.ok, false, JSON.stringify(args));
+        assert.equal(r.code, 'INVALID_ARGS', JSON.stringify(args) + ' → ' + String(r.code));
+        assert.ok(String(r.text).includes(needle), JSON.stringify(args) + ' text=' + String(r.text));
+    }
+    assert.equal(calls, 0, '非法参数不应发起 RPC');
+});
+ta('host: v2.12.0 fc_export 成功 / 回读失败回执都带结构化 result + verify', async () => {
+    const makeRpc = (verify) => async (method, args) => {
+        const py = String(args[0]);
+        const fmt = JSON.parse(/^fmt = (".*")$/m.exec(py)[1]);
+        return { ok: true, result: { success: true, message: 'FC_EXPORT_JSON' + JSON.stringify({
+            path: 'C:/tmp/x.' + (fmt === 'step' ? 'step' : fmt), format: fmt, bytes: 42, md5: 'c'.repeat(32),
+            doc: 'Doc', objects: ['Part'], verify,
+        }) + '\n' } };
+    };
+    const good = createToolSpecs(fakeCtx, { rpcImpl: makeRpc({ ok: true, reopened: true, bytes: 42, solids: 1, volume_mm3: 1000, bbox_mm: [1, 1, 1] }) })
+        .find((s) => s.spec.name === 'fc_export').spec;
+    const a = await good.execute({ format: 'step', doc_name: 'Doc' });
+    assert.equal(a.ok, true);
+    assert.equal(a.code, 'OK');
+    assert.equal(a.result.format, 'step');
+    assert.equal(a.result.path, 'C:/tmp/x.step');
+    assert.equal(a.result.bytes, 42);
+    assert.equal(a.result.md5, 'c'.repeat(32));
+    assert.equal(a.verify.ok, true);
+    const bad = createToolSpecs(fakeCtx, { rpcImpl: makeRpc({ ok: false, reopened: true, bytes: 42, solids: 0, error: 'bad' }) })
+        .find((s) => s.spec.name === 'fc_export').spec;
+    const b = await bad.execute({ format: 'stl', doc_name: 'Doc' });
+    assert.equal(b.ok, false);
+    assert.equal(b.code, 'EXPORT_VERIFY_FAILED');
+    assert.equal(b.result.format, 'stl');
+    assert.equal(b.result.path, 'C:/tmp/x.stl');
+    assert.equal(b.verify.ok, false);
 });
 
 for (const [name, fn] of asyncQueue) {

@@ -2,7 +2,7 @@
 
 [English](README.en.md) · 中文
 
-**当前版本：v2.11.0**（37 个工具 · 13 读 + 24 写）
+**当前版本：v2.12.0**（38 个工具 · 13 读 + 25 写）
 
 **让 AI 直接操作你电脑上的 FreeCAD，把一句话需求变成可制造、可复算的机械零件工程包。**
 
@@ -106,24 +106,24 @@ fc_health          # 先自检：RPC 通不通、addon 在不在、Python 找没
 fc_scene_info      # 看现在开着什么文档
 ```
 
-之后直接说需求就行。AI 会靠随包的 `freecad-modeling` skill 知道这 37 个工具怎么用、
+之后直接说需求就行。AI 会靠随包的 `freecad-modeling` skill 知道这 38 个工具怎么用、
 按什么顺序用、哪里有哪些坑（见下节）。
 
 ---
 
-## AI 是怎么学会用这 37 个工具的
+## AI 是怎么学会用这 38 个工具的
 
 插件随包一个 skill：**`freecad-modeling`**。它不是把 37 个工具的说明书全塞给 AI
 （那样上下文会爆），而是**渐进披露**：
 
 - **SKILL.md**（常驻）：四条铁律 + 完整流水线 SOP（健康检查 → 任务卡 → mm 单位 →
   建模 → 视口核对 → 体检 → FEM → 导出）+ 工具速查表。
-- **references/**（11 份，走到对应分支才读）：
+- **references/**（12 份，走到对应分支才读）：
 `sketch.md`（约束草图配方）· `spreadsheet.md`（参数表）· `partdesign.md`（特征树）· `assembly.md`（原生装配）·
 `fem-simulation.md`（FEM 完整配方）·
   `mesh-audit.md`（网格体检修复）· `spatial-comments.md`（注释生命周期）·
   `async-execution.md`（后台执行契约）· `headless.md`（无头通道契约与探针结论）·
-  `techdraw.md`（TechDraw 工程图 + 尺寸标注配方）· `enclosure.md`（外壳生成契约 op + 五关判据配方）。
+  `techdraw.md`（TechDraw 工程图 + 尺寸标注配方）· `enclosure.md`（外壳生成契约 op + 五关判据配方）· `deliver.md`（交付包 fc_deliver 编排 / manifest / 失败短路）。
 
 每份 reference 都带**实测坑**——都是真踩出来的，比如：
 
@@ -143,8 +143,8 @@ fc_scene_info      # 看现在开着什么文档
 
 | 层 | 文件 | 验证什么 | 要开 FreeCAD？ |
 |---|---|---|---|
-| 纯函数 | `tests/unit.mjs` | **189 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）+ **fc_enclosure**（预设 / z 带 / 判据 / v2.6.0 接口独立开窗 / 外圆角 / 接缝倒角 / 双卡扣 / 指槽）+ v2.6.1 质量门 / 轴量测 / 事务 / 探测纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 + v2.8.0 PolarPattern / IGES·BREP 导出分支 + v2.9.0 **headless 通道**（标记解析 / base64 内嵌往返 / 候选优先级 / 缓存 / 假 spawn 三路径）+ v2.10.0 **TechDraw**（建页 / 视图 / 导出 / 切回 3D / 尺寸标注脚本） | 否，秒级 |
-| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **40 + 19 条断言**：37 个工具注册契约 / 参数校验 / 超时预算 / fc_headless 回执折算 / TechDraw 回执解析；README / SKILL / locale / package / 矩阵与工具面一致；VERSION / market-entry.json 当前状态 | 否，秒级 |
+| 纯函数 | `tests/unit.mjs` | **194 条断言**：脚本生成字符串的正确性（pyLit / 分支 / 精度 / 标记行）+ skill 解析 + 出口消毒门 + 统一回执信封分类 + 生成脚本 py_compile 语法门 + fc_launch 支撑层（探端口 / exe 探测 / 回执格式化）+ 导出回读 / dry_run / 测量 / 能力矩阵 + daemon 看护（busy 跳过 / 不误杀）+ fc_measure timeout 预算 + **fc_assembly**（JCS / 驱动 / heal / 回执 / 新码）+ **fc_enclosure**（预设 / z 带 / 判据 / v2.6.0 接口独立开窗 / 外圆角 / 接缝倒角 / 双卡扣 / 指槽）+ v2.6.1 质量门 / 轴量测 / 事务 / 探测纠偏 + v2.7.0 host 参数校验 / timeout 预算 / still_running / UTF-8 增量解码 + v2.8.0 PolarPattern / IGES·BREP 导出分支 + v2.9.0 **headless 通道**（标记解析 / base64 内嵌往返 / 候选优先级 / 缓存 / 假 spawn 三路径）+ v2.10.0 **TechDraw**（建页 / 视图 / 导出 / 切回 3D / 尺寸标注脚本）+ v2.12.0 **fc_deliver**（fake RPC 成功 / 失败短路 / manifest）/ 模板脚本 / docName 过滤 / 结构化 result | 否，秒级 |
+| 工具面 / 文档 | `tests/host.mjs` + `tests/docs.mjs` | **50 + 19 条断言**：38 个工具注册契约 / 参数校验 / 超时预算 / fc_headless 回执折算 / TechDraw 回执解析 / fc_deliver 编排；README / SKILL / locale / package / 矩阵与工具面一致；VERSION / market-entry.json 当前状态 | 否，秒级 |
 | 端到端 | `tests/e2e.mjs` | **全流程**真连 FreeCAD 跑：建模 / 体检 / 六格式导出（含回读校验）/ 测量 / 异步 / 对象 CRUD / FEM / 快照恢复 / 注释 / 网格 / 草图 / 参数表 / 特征树 / pattern+chamfer / **TechDraw 工程图（PDF/SVG + 尺寸标注 + 复导出）** / **法兰盘整包验收（走工具层）** / **装配 e2e（`tests/e2e-assembly.mjs`：create → ground → add_joint → drive → release → explode → resume）** / **无头 e2e（`tests/e2e-headless.mjs`：freecadcmd 子进程七段，全程不需要 GUI）** | 是，2–4 分钟（无头段除外） |
 | 行为矩阵 | `tests/BEHAVIOR_MATRIX.md` | 一张表追溯「每个工具 → 底层方法 → 哪些测试覆盖」，**不允许有没覆盖的工具** | — |
 
@@ -157,7 +157,7 @@ fc_scene_info      # 看现在开着什么文档
   **提示词按 code 分支，不用匹配中文文本**。码表在 `lib/envelope.js` 的 `CODES`（成功子状态码如
   `AUDIT_PASS` / `AUDIT_WARN` / `MESH_PASS` / `SKETCH_UNDERCONSTRAINED` / `LAUNCH_READY`）。
   查询类工具报告「被查的东西失败了」时 `ok` 仍为 true（查询成功），结论看 `code` / `text`。
-  v2.11.0 起 37 个工具的每条返回路径都用 `lib/receipt.js` 的 `ok(code, text, extra)` / `fail(code, text, extra)` 显式声明；`classifyReceipt()` 只在旧工具 / 第三方扩展没声明时兜底。工具清单在 `lib/manifest.js`，`npm run docs:gen` 生成 README / README.en / DETAIL / BEHAVIOR_MATRIX 的工具表（`docs:check` + `tests/docs.mjs` 断言无漂移）。
+  v2.11.0 起所有工具的每条返回路径都用 `lib/receipt.js` 的 `ok(code, text, extra)` / `fail(code, text, extra)` 显式声明；`classifyReceipt()` 只在旧工具 / 第三方扩展没声明时兜底。工具清单在 `lib/manifest.js`，`npm run docs:gen` 生成 README / README.en / DETAIL / BEHAVIOR_MATRIX 的工具表（`docs:check` + `tests/docs.mjs` 断言无漂移）。
 - **出口消毒门**：AI 拿到的回执如果含 `NaN` / `Infinity` / `undefined`，整条通信链路会崩。
   插件在出口统一折成安全值并标注「已消毒」——一个字段写错，不该让整条通道不可用。
 - **超时 ≠ 失败**：FreeCAD 运算在 GUI 线程跑、会卡界面（正常）。超时回执明确告诉你
@@ -179,12 +179,13 @@ fc_scene_info      # 看现在开着什么文档
   `diameter`（圆边 / 圆弧 / 圆柱面）、`interference`（a+b 或 objects 两两重叠体积）；干涉命中返回 `INTERFERENCE_FOUND`。
   `timeout` 参数（秒）默认 300、上限 1800——45 对齿轮干涉实测 121s，默认 90s 的 addon 超时会截断回执。
 - **v2.11.0 P2 收口**：TechDraw 页面尺寸从模板推导（A3 横版 420×297 已 e2e，回执带 `page_w / page_h`）；`T.launch → T.asyncLaunch`、`WRITE_TOOLS → ADDON_WRITE_TOOLS`（manifest 24 写 = addon 23 写 + fc_headless）；fc_headless 同文档并发在回执里给 ⚠；`npm run clean:out [-- --keep N] [-- --dry-run]` 按时间戳保留最近 N 次测试产物。
+- **v2.12.0 交付与模板**：`fc_deliver` 一条命令跑完 `fc_audit`（须 AUDIT_PASS）→ `fc_audit_mesh`（逐对象 MESH_PASS）→ `step` / `stl` 导出（回读校验）→ `<name>.manifest.json`（版本 / 时间 / 文档 / 对象 / 体检回执 / 每件 path·bytes·md5·verify）；任一步失败短路，manifest 仍落盘 `status=failed` + `failure`。`fc_partdesign action=template` 内置法兰盘（外径 / 内孔 / 厚度 / 均布螺栓孔）与 L 形支架（底板 / 立壁 / 安装孔）参数化模板，非法参数在 host 层 `INVALID_ARGS`，脚本端再校验，失败事务回滚。`fc_audit` 支持 `doc_name` 限定文档；`fc_export` 成功与 `EXPORT_VERIFY_FAILED` 都带结构化 `result` + `verify`；修复 `fc_audit` 失败路径变量遮蔽与 `fc_launch` 缺 import。DSH 设置页配置卡片可编辑 6 项（volatile 即时生效）。
 - **CI**：`.github/workflows/ci.yml` 跑 `npm test` + `e2e-headless`（windows-latest 装 FreeCAD，真实 freecadcmd 子进程）；GUI e2e（e2e / assembly / enclosure）走 `.github/workflows/nightly-gui.yml`（self-hosted runner + 可见桌面会话）。
 
 ---
 
 <!-- docs:gen:readme-tools:start -->
-## 工具一览（37 个 = 13 读 + 24 写）
+## 工具一览（38 个 = 13 读 + 25 写）
 
 ### 诊断 / 只读（13）
 
@@ -194,7 +195,7 @@ fc_scene_info      # 看现在开着什么文档
 | `fc_launch` | FreeCAD 启动诊断 / 拉起：探 host:port + ping addon；launch=false 只诊断（FreeCAD.exe + addon 探测），launch=true detached 拉起并等就绪（就绪 / 端口开但 addon 不应答 / 端口没开 三态回执） |
 | `fc_scene_info` | 打开的文档 + 每文档对象数量 / 类型分布 / 前 15 个名字 |
 | `fc_rt_see` | 活动视口截图（标准视角 / 对焦对象）→ 图像附件；帧去重 |
-| `fc_audit` | 带 Shape 对象体检：valid / 实体 / 体积 / 面积 / 包围盒 / 面数 → solid-ok / shell / invalid，总体 PASS / WARN / FAIL |
+| `fc_audit` | 带 Shape 对象体检：valid / 实体 / 体积 / 面积 / 包围盒 / 面数 → solid-ok / shell / invalid，总体 PASS / WARN / FAIL；doc_name 给定时只查该文档（不给 = 所有打开文档） |
 | `fc_rt_job` | 异步任务状态轮询（running / done / failed + traceback；不给 job_id = 列全部） |
 | `fc_obj_get` | 对象完整序列化（全属性 / Placement / Shape / ViewObject；超长自动摘要） |
 | `fc_selection` | 读用户 GUI 选择锚点（object_name + subelement + position） |
@@ -204,12 +205,13 @@ fc_scene_info      # 看现在开着什么文档
 | `fc_audit_mesh` | 网格体检（3D 打印前质量门）：solid / 非流形 / 自交 / 非法点 / 邻接 / 朝向 / 分量 / facets / volume / area → PASS / FAIL |
 | `fc_measure` | 测量 / 干涉检查：distance（对象或 Face/Edge/Vertex 最短距离）· angle（边/面夹角 + 锐角）· diameter（圆边/圆弧/圆柱面）· interference（a+b 或 objects 两两查重叠体积）；timeout 秒（默认 300，上限 1800） |
 
-### 执行 / 写入（24）
+### 执行 / 写入（25）
 
 | 工具 | 说明 |
 |---|---|
 | `fc_rt_do` | GUI 线程执行 Python（print 回传；可选 timeout / rollback） |
 | `fc_export` | glb / step / stl / 3mf / iges / brep 导出（STL 精度可调），回执含 path + bytes + md5；默认回读校验，失败 EXPORT_VERIFY_FAILED |
+| `fc_deliver` | 交付包编排：fc_audit（须 AUDIT_PASS）→ fc_audit_mesh（每个目标须 MESH_PASS）→ step/stl 导出（默认两件套，verify=true）→ 写 <name>.manifest.json（版本 / 时间 / 文档 / 对象 / 体检回执 / 每件 path+bytes+md5+verify）；任一步失败即停，manifest 保留失败现场 |
 | `fc_rt_do_async` | 后台线程执行重 OCCT 活（立即返回 job_id；写文档走 commit(fn)） |
 | `fc_obj_create` | 结构化建对象：TypeId + 属性字典（事务回滚 + 有效性校验 + 受限模式策略） |
 | `fc_obj_edit` | 结构化改对象属性（单事务，失败整体回滚） |
@@ -226,7 +228,7 @@ fc_scene_info      # 看现在开着什么文档
 | `fc_mesh_repair` | 网格修复：去重去非法点 → removeNonManifolds → fixSelfIntersections → harmonizeNormals → fillupHoles → 新 Mesh::Feature（before / after 体检回执） |
 | `fc_sketch` | Sketcher 约束草图：create / add / set_datum / delete_constraint / status → solve 码 + DoF + FullyConstrained + 冲突·冗余索引 + closed + area + bbox；dry_run 预检回滚 |
 | `fc_spreadsheet` | Spreadsheet 参数表：create / set（cells + alias + 公式）/ status / bind（对象属性 ← 表达式）/ unbind；dry_run 预检回滚 |
-| `fc_partdesign` | PartDesign 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ status；pattern 支持 linear 与 polar（PolarPattern 圆周阵列）；失败事务回滚；dry_run 预检 |
+| `fc_partdesign` | PartDesign 特征树：create_body / add_feature（pad / pocket / fillet / chamfer / pattern）/ template（flange 法兰盘 / bracket L 形支架参数化模板）/ status；pattern 支持 linear 与 polar（PolarPattern 圆周阵列）；失败事务回滚；dry_run 预检 |
 | `fc_assembly` | 原生装配 Assembly（Ondsel 求解器）：create / add_part / ground / add_joint（9 种关节，显式 JCS）/ solve / status / drive / release / suppress / delete / explode / resume；失败事务回滚；dry_run 预检 |
 | `fc_enclosure` | 外壳生成契约 op：板子尺寸 → 自动出盒 + 卡扣，一次调用自带五关验收判据（fit / holes / snap / audit / mesh）；board 预设 rpi4b / rpi5 / zero2w 或 board_w/h + ports；closure snap / press；dry_run 预检 |
 | `fc_headless` | 无头通道：spawn 独立 freecadcmd 进程跑 Python（code 内联或 script 文件；doc 可选 .FCStd 先开）。无 GUI / 无视口 / 不占 GUI 线程；失败按 kind 分码（HEADLESS_CHANNEL / TIMEOUT / NO_RESULT / SPAWN） |
@@ -247,6 +249,8 @@ fc_scene_info      # 看现在开着什么文档
 | `freecadExe` | 自动扫描 | `fc_launch` 拉起用的 FreeCAD.exe 绝对路径（缺省扫 Program Files / Program Files (x86) / `%LOCALAPPDATA%\Programs` 下 `FreeCAD*\bin\FreeCAD.exe`） |
 | `freecadCmdExe` | 自动推导 | `fc_headless` 无头通道用的 freecadcmd.exe 绝对路径（缺省：config → `FC_FREECAD_CMD` → freecadExe 同目录 → 安装目录扫描；探测不到时 fc_headless 回 `HEADLESS_CHANNEL` + 修法） |
 
+> 以上 6 项也可在 **DSH 设置 → 插件管理 → dsh-freecad-plugin** 的配置卡片里编辑（保存后 volatile 立即生效，无需重启）；`cordis.patch.yml` 仍可用。
+
 ---
 
 ## 文档
@@ -259,7 +263,7 @@ fc_scene_info      # 看现在开着什么文档
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | 宿主集成契约（出口消毒门 / daemon 看护 / 注册隔离） |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | 给 AI 看的安装指引 |
 | [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) | **已知限制与「它不是什么」**——报 bug / 评估场景前先读 |
-| [`CHANGELOG.md`](CHANGELOG.md) | 逐版变更（v0.1.0 → v2.11.0） |
+| [`CHANGELOG.md`](CHANGELOG.md) | 逐版变更（v0.1.0 → v2.12.0） |
 | `skills/freecad-modeling/SKILL.md` | 建模 / FEM / 交付 SOP（AI 的操作手册） |
 | `tests/BEHAVIOR_MATRIX.md` | 测试覆盖追溯 |
 
