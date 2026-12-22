@@ -41,7 +41,7 @@
   },
   "versions": [
     {
-      "version": "2.10.0",
+      "version": "2.11.0",
       "source": {
         "type": "npm",
         "registry": "https://registry.npmjs.org/"

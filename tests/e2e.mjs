@@ -533,6 +533,20 @@ if (tdSvgInfo) {
     try { svgTxt = fs.readFileSync(String(tdSvgInfo.path), 'utf8'); } catch { /* 断言会抓到 */ }
     expect('techdraw.svg.title', svgTxt.includes('E2EPart'), 'SVG 里没有回填的图名 E2EPart');
 }
+// 9h-1b) v2.11.0 P2：页面尺寸从模板推导——A3 横版模板 → page_w/page_h = 420×297（不再硬编码 297×210）
+const tdA3Py = techDrawScript({ docName, objNames: ['Box203040'], views: ['front'], scale: null, fmt: 'svg', outPath: path.join(outDir, 'fc_td_a3_e2e.svg'), baseDir: '', templateName: 'ISO/A3_Landscape_TD.svg' });
+const tdA3 = await rpcCall('execute_code', [tdA3Py, null, false], { timeoutMs: 90000 });
+const tdA3Txt = execTextOf(tdA3);
+const tdA3Info = tdParse(tdA3Txt);
+say('techdraw_a3', tdA3Info ? { page_w: tdA3Info.page_w, page_h: tdA3Info.page_h, views: tdA3Info.views } : tdA3Txt.slice(0, 200));
+expect('techdraw.a3.receipt', tdA3Info !== null, '没有 FC_TECHDRAW_JSON: ' + tdA3Txt.slice(0, 200));
+if (tdA3Info) {
+    expect('techdraw.a3.size', Math.abs(Number(tdA3Info.page_w) - 420) < 0.01 && Math.abs(Number(tdA3Info.page_h) - 297) < 0.01,
+        'page_w/page_h=' + String(tdA3Info.page_w) + '×' + String(tdA3Info.page_h));
+    let a3OnDisk = false;
+    try { a3OnDisk = fs.statSync(String(tdA3Info.path)).size > 0; } catch { /* 断言会抓到 */ }
+    expect('techdraw.a3.file', a3OnDisk, 'A3 SVG 不在盘上或为空: ' + String(tdA3Info.path));
+}
 
 // 9h-2) v0.10.1：TechDraw 导出后活动子窗口应自动切回 3D 视图 → 截图恢复（不再 RPC 返回空）
 const shotAfterTd = await rpcCall('get_active_screenshot', ['Isometric', 480, 270, null, docName], { timeoutMs: 60000 });

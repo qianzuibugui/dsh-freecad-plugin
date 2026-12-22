@@ -2,7 +2,7 @@
 
 [中文](README.md) · English
 
-**Current version: v2.10.0** (37 tools · 13 read + 24 write)
+**Current version: v2.11.0** (37 tools · 13 read + 24 write)
 
 **Let the AI operate FreeCAD on your own computer directly, turning a one-sentence request into a manufacturable, recomputable mechanical-part engineering package.**
 
@@ -151,7 +151,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 
 | Layer | File | Verifies | Needs FreeCAD? |
 |---|---|---|---|
-| Pure functions | `tests/unit.mjs` | **186 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) + **fc_enclosure** (presets / z-band / criteria / v2.6.0 per-port openings / outer fillets / seam chamfer / two-sided snaps / finger notch) + v2.6.1 quality-gate / axis measurement / transaction / detection fixes + v2.7.0 host argument validation / timeout budgets / still_running / incremental UTF-8 decoding + v2.8.0 PolarPattern / IGES·BREP export branches + v2.9.0 **headless channel** (marker parsing / base64 embedding round-trip / candidate priority / cache / fake-spawn three paths) + v2.10.0 **TechDraw** (page / views / export / back-to-3D / dimension script) | No, seconds |
+| Pure functions | `tests/unit.mjs` | **189 assertions**: correctness of generated script strings (pyLit / branches / precision / marker lines) + skill parsing + the egress sanitization gate + receipt-envelope classification + a py_compile syntax gate for every generated script + the fc_launch support layer (port probe / exe detection / receipt formatting) + export readback / dry_run / measurement / capability matrix + daemon watchdog (skip while busy) + fc_measure timeout budget + **fc_assembly** (JCS / drive / heal / receipt / new codes) + **fc_enclosure** (presets / z-band / criteria / v2.6.0 per-port openings / outer fillets / seam chamfer / two-sided snaps / finger notch) + v2.6.1 quality-gate / axis measurement / transaction / detection fixes + v2.7.0 host argument validation / timeout budgets / still_running / incremental UTF-8 decoding + v2.8.0 PolarPattern / IGES·BREP export branches + v2.9.0 **headless channel** (marker parsing / base64 embedding round-trip / candidate priority / cache / fake-spawn three paths) + v2.10.0 **TechDraw** (page / views / export / back-to-3D / dimension script) | No, seconds |
 | Tool surface / docs | `tests/host.mjs` + `tests/docs.mjs` | **40 + 19 assertions**: 37-tool registration contract / argument validation / timeout budgets / fc_headless receipt folding / TechDraw receipt parsing; README / SKILL / locale / package / matrix consistent with the tool surface; VERSION / market-entry.json current state | No, seconds |
 | End-to-end | `tests/e2e.mjs` | **Full flow** against a real FreeCAD: modeling / audit / six-format export (with readback verification) / measurement / async / object CRUD / FEM / snapshot restore / comments / mesh / sketch / parameter table / feature tree / pattern+chamfer / **TechDraw drawings (PDF/SVG + dimensions + re-export)** / **full flange-package acceptance (through the tool layer)** / **assembly e2e (`tests/e2e-assembly.mjs`: create → ground → add_joint → drive → release → explode → resume)** / **headless e2e (`tests/e2e-headless.mjs`: seven sections against a freecadcmd subprocess; no GUI needed at all)** | Yes, 2–4 minutes (except the headless section) |
 | Behavior matrix | `tests/BEHAVIOR_MATRIX.md` | One table tracing "every tool → underlying method → which tests cover it"; **no uncovered tool allowed** | — |
@@ -203,6 +203,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
   faces), and `interference` (a+b or pairwise `objects` overlap volume); a hit returns
   `INTERFERENCE_FOUND`. The `timeout` argument (seconds) defaults to 300 and caps at 1800 —
   a 45-pair gear interference check took 121s in practice, beyond the addon's 90s default.
+- **v2.11.0 P2 cleanup**: TechDraw page size is derived from the template (A3 landscape 420×297 covered by e2e; receipts carry `page_w / page_h`); `T.launch → T.asyncLaunch` and `WRITE_TOOLS → ADDON_WRITE_TOOLS` (manifest 24 writes = 23 addon writes + fc_headless); concurrent fc_headless jobs on the same document get a ⚠ in the receipt; `npm run clean:out [-- --keep N] [-- --dry-run]` keeps only the newest N timestamped test artifacts.
 - **CI**: `.github/workflows/ci.yml` runs `npm test` + `e2e-headless` (windows-latest installs FreeCAD and
   runs a real freecadcmd subprocess); GUI e2e (e2e / assembly / enclosure) runs in
   `.github/workflows/nightly-gui.yml` on a self-hosted runner with a visible desktop session.
@@ -285,7 +286,7 @@ These pitfalls live in `docs/ROADMAP.md` §4 — required reading before changin
 | [`docs/DETAIL.md`](docs/DETAIL.md) | Architecture, prerequisites, troubleshooting, tools and configuration |
 | [`docs/INTEGRATION.md`](docs/INTEGRATION.md) | Host integration contract (egress sanitization gate / daemon supervision / registration isolation) |
 | [`docs/AI-INSTALL.md`](docs/AI-INSTALL.md) | Install guide written for AI |
-| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.10.0) |
+| [`CHANGELOG.md`](CHANGELOG.md) | Per-version changes (v0.1.0 → v2.11.0) |
 | `skills/freecad-modeling/SKILL.md` | Modeling / FEM / delivery SOP (the AI's operations manual) |
 | `tests/BEHAVIOR_MATRIX.md` | Test-coverage traceability |
 

@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.11.0] - 2026-12-22
 
 ### Fixed
 - **契约收口（v2.10.0 评审 P0，见 `docs/REVIEW-20261222.md`）**：
@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **能力矩阵一致性**：restricted 下 `matrix.export` / `matrix.fem` / `matrix.parts` 也标 degraded（与同一份文本里 fc_export / fc_fem_run / fc_part_insert 工具行同口径）；fc_parts_list 仍为只读 ok。
 - **CI**：`.github/workflows/ci.yml` 新增 `e2e-headless` job（windows-latest + choco 装 FreeCAD → `FC_FREECAD_CMD` → `node tests/e2e-headless.mjs`）；新增 `.github/workflows/nightly-gui.yml`（self-hosted + nightly / workflow_dispatch 跑 GUI e2e）。
 - 测试：unit 180 → 186（receipt 助手 / 显式 code 扫描 / sketchVerdict·commentFailCode / FEM 探测 TTL 缓存与 GUI 忙跳过 / 能力矩阵 restricted 一致性）；host 37 → 40（描述 ≤250 字符 / 37 工具显式 ok·code / fc_health 缓存）；docs 17 → 19（manifest 一致性 / docs:gen 无漂移）。
+
+### Changed（v2.11.0 P2）
+- **TechDraw 页面尺寸从模板推导**：`techDrawScript` 不再硬编码 297×210——新页读 `tpl.Width/Height`、复导出读 `page.Template`（读不到或 ≤0 才回退 A4），象限布局随页面尺寸缩放；回执新增 `page_w / page_h`。A3 横版模板（420×297）已用 e2e 验证。
+- **命名去混淆**：`T.launch` → `T.asyncLaunch`（它是 `fc_rt_do_async` 的预算，`T.fcLaunch` 才是 fc_launch）；`capabilities.js` 的 `WRITE_TOOLS` → `ADDON_WRITE_TOOLS`（只列走 addon RPC 的 23 个写工具，不含 fc_headless；manifest 的 `WRITE_TOOLS` 仍是 24 写）。单测断言 24 − 23 = fc_headless。
+- **`npm run clean:out`**：新增 `scripts/clean-out.mjs`——按文件名时间戳 `YYYYMMDD-HHMMSS` 分组保留最近 N 次（默认 3，`--keep N`；`--dry-run` 只报告），删更早产物及变空的子目录，固定名产物（日志 / headless_e2e.* / fc_td_e2e.* 等）不动。首次执行清掉 321 个旧文件 / 17.2 MB（363 → 42 个文件）。
+- **fc_headless 同文档并发提醒**：`lib/headless.js` 在插件进程内按 resolve 后的 doc 路径计数在跑的无头作业；同一 `.FCStd` 并发启动时第二个回执带 `meta.warning`（工具文案 `⚠ 同一 .FCStd 已有 N 个无头作业在跑——并发写可能互相覆盖，建议串行`），跑完解除；跨进程 / GUI 同时改同一文件仍无法感知，调用方需自行串行。
+- 测试：unit 186 → 189（ADDON_WRITE_TOOLS 口径 / fc_headless 同文档并发 warning / clean:out 规划与执行）；e2e 新增 A3 页面尺寸断言（`page_w=420 / page_h=297`）。
 
 ## [2.10.0] - 2026-12-22
 

@@ -1,6 +1,6 @@
 # dsh-freecad-plugin 行为矩阵（测试覆盖追溯）
 
-> 当前版本：v2.10.0 · 37 个工具
+> 当前版本：v2.11.0 · 37 个工具
 
 本插件的测试分**四层**，各自验证不同的东西：
 
@@ -75,7 +75,7 @@ $base = '<本目录绝对路径>'
 
 > **端到端组合验收（法兰盘）**：`fc_spreadsheet` + `fc_sketch` + `fc_partdesign` + `fc_rt_do` + `fc_audit` + `fc_audit_mesh` + `fc_export` → ✓ `flange_build` / `flange_change` / `flange_audit` / `flange_mesh_audit` / `flange_step` / `flange_stl`；参数化建模 + 改参数重算体积断言 + solid-ok + 网格 PASS + STEP/STL 两件套 md5；v2.0.0 起走工具包装层。
 
-## unit.mjs 覆盖（186 断言）
+## unit.mjs 覆盖（189 断言）
 
 - **auditScript**：FC_AUDIT_JSON 标记 / 遍历文档对象 / 无实体体积 None / 忽略草图·基准·Origin 辅助对象 / isNull 容错
 - **exportScript**：step→Part.export+.stp / glb→ImportGui / stl→MeshPart+ld / 3mf→Mesh.export / **iges·brep→Part.export+Part.read 回读（v2.8.0：structure_ok 豁免 iges solids、brep 严格体积）** / 默认精度 0.1·0.5 / 自定义精度注入 / 非法精度落默认 / docName null→None / 字符串 docName / outPath 透传 / objNames JSON / JSON+ERR 标记 / **默认回读校验 + verify=false 跳过**
@@ -120,6 +120,7 @@ $base = '<本目录绝对路径>'
 - **host.mjs（v2.11.0）**：37 个工具注入假 RPC 后都返回显式 ok/code 且 code ∈ CODES、ok 与码表一致；每个 description ≤ 250 字符（合计 6,693）；fc_health 降本（T.health 60s；FEM 探测 TTL 缓存命中不重复 execute_code；GUI 忙跳过探测、矩阵 fem 保持 unknown）。
 - **health / capabilities（v2.11.0）**：FEM 探测 TTL 缓存（命中 / 过期重探 / 失败不缓存 / 无标记 / GUI 忙跳过）；restricted 下 matrix.export / matrix.fem / matrix.parts 与 fc_export / fc_fem_run / fc_part_insert 工具行同为 degraded，fc_parts_list 仍 ok，trusted 同环境恢复 ok。
 - **docs.mjs（v2.11.0）**：manifest 与 createToolSpecs 工具面一致（名字集合 / key / 13 读 + 24 写）；4 份文档工具表 == lib/manifest.js 重新生成结果（npm run docs:gen 无漂移）；references 11 份含 enclosure.md。
+- **P2 收口（v2.11.0）**：`ADDON_WRITE_TOOLS` = manifest `WRITE_TOOLS` − `fc_headless`（24 = 23 + 1）；headlessRun 同一 `.FCStd` 并发 → 第二个 `meta.warning`（路径大小写归一），跑完计数归零不再 warning；`scripts/clean-out.mjs` 的 planCleanOut / cleanOut——按文件名时间戳 `YYYYMMDD-HHMMSS` 分组保留最近 N 次（含 snapshots 子目录），删旧文件、固定名产物不动、dry-run 不删、keep=0 清空全部带时间戳产物；e2e 新增 A3 模板（`page_w=420 / page_h=297`）断言。
 
 ## 已知边界（诚实标注）
 

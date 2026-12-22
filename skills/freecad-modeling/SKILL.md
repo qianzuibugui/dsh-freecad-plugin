@@ -5,7 +5,7 @@ description: FreeCAD 参数化建模与工程交付（dsh-freecad-plugin，37 �
 
 # FreeCAD 建模与交付（dsh-freecad-plugin）
 
-> 当前版本：v2.10.0 · 37 个 `fc_*` 工具
+> 当前版本：v2.11.0 · 37 个 `fc_*` 工具
 
 用 37 个 `fc_*` 工具直接驱动本机 FreeCAD。四条铁律先记：
 

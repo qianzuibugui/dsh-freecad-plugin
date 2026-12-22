@@ -24,9 +24,11 @@ import { applyEnvelope, classifyReceipt, rpcFailCode, CODES, isKnownCode } from 
 import { ok, fail } from '../lib/receipt.js';
 import { createToolSpecs, __internals } from '../lib/tool-specs.js';
 import { validateEnclosureArgs } from '../lib/enclosure-args.js';
-import { buildCapabilityMatrix, formatCapabilityMatrix, EXPORT_FORMATS } from '../lib/capabilities.js';
+import { buildCapabilityMatrix, formatCapabilityMatrix, EXPORT_FORMATS, ADDON_WRITE_TOOLS } from '../lib/capabilities.js';
+import { WRITE_TOOLS as MANIFEST_WRITE_TOOLS } from '../lib/manifest.js';
 import { HEADLESS_MARKER, parseHeadlessMarker, buildHeadlessScript, freecadCmdCandidates, findFreecadCmd, __resetFreecadCmdCache, probeFreecadCmd, headlessRun, headlessFailCode } from '../lib/headless.js';
 import { probeFemToolchain, createFemProbeCache, FEM_PROBE_TTL_MS } from '../lib/tools/_fem-probe.js';
+import { planCleanOut, cleanOut } from '../scripts/clean-out.mjs';
 import net from 'node:net';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1697,6 +1699,12 @@ t('capabilities v2.6.1: restricted 下 fc_enclosure 也 degraded（写工具分�
     for (const n of ['fc_techdraw_export', 'fc_techdraw_dimension'])
         assert.equal(m.tools.find((x) => x.name === n).state, 'degraded', n);
 });
+t('capabilities v2.11.0 P2: ADDON_WRITE_TOOLS = manifest WRITE_TOOLS − fc_headless（命名与口径不再漂移）', () => {
+    const diff = MANIFEST_WRITE_TOOLS.filter((n) => !ADDON_WRITE_TOOLS.has(n));
+    assert.deepEqual(diff, ['fc_headless'], '只有 fc_headless 不经 addon：' + JSON.stringify(diff));
+    for (const n of ADDON_WRITE_TOOLS)
+        assert.ok(MANIFEST_WRITE_TOOLS.includes(n), n + ' 不在 manifest WRITE_TOOLS 里');
+});
 t('capabilities v2.11.0: restricted 下能力行与工具行同口径（export / fem / parts degraded；parts_list 仍只读 ok）', () => {
     const status = {
         gui_dispatch: { state: 'healthy', ready: true, queued_tasks: 0 },
@@ -2109,6 +2117,59 @@ ta('headless: headlessRun 通道不可用（找不到 freecadcmd → channel 回
     __resetFreecadCmdCache();
 });
 
+ta('headless v2.11.0 P2: 同一 .FCStd 并发 → 第二个回执带 meta.warning（⚠ 并发写可能覆盖）；跑完解除', async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'fc-hl-concurrent-'));
+    const fakeExe = path.join(tmp, 'freecadcmd.exe');
+    writeFileSync(fakeExe, 'fake');
+    const exists = (p) => p === fakeExe;
+    const docPath = path.join(tmp, 'same.FCStd');
+    writeFileSync(docPath, 'fake');
+    const { EventEmitter } = await import('node:events');
+    const children = [];
+    const spawnImpl = () => {
+        const c = new EventEmitter();
+        c.stdout = new EventEmitter();
+        c.stderr = new EventEmitter();
+        c.kill = () => { c._killed = true; };
+        children.push(c);
+        return c;
+    };
+    try {
+        __resetFreecadCmdCache();
+        const p1 = headlessRun({ userSource: 'print(1)', cfgCmd: fakeExe, existsImpl: exists, doc: docPath, spawnImpl, tmpImpl: () => tmp, timeoutMs: 30000 });
+        // 等 p1 真正 spawn 出 child（temp 脚本写完后同步 spawn）
+        await new Promise((r) => setTimeout(r, 30));
+        __resetFreecadCmdCache();
+        const p2 = headlessRun({ userSource: 'print(2)', cfgCmd: fakeExe, existsImpl: exists, doc: docPath.toUpperCase(), spawnImpl, tmpImpl: () => tmp, timeoutMs: 30000 });
+        await new Promise((r) => setTimeout(r, 30));
+        assert.equal(children.length, 2, '两次调用都应 spawn');
+        const done = (c) => {
+            c.stdout.emit('data', Buffer.from(HEADLESS_MARKER + '{"ok":true}', 'utf8'));
+            c.stdout.emit('end');
+            c.stderr.emit('end');
+            c.emit('close', 0);
+        };
+        children.forEach(done);
+        const [r1, r2] = await Promise.all([p1, p2]);
+        assert.equal(r1.ok, true);
+        assert.equal(r2.ok, true);
+        assert.ok(!r1.meta.warning, '先启动的作业不应带 warning');
+        assert.ok(String(r2.meta.warning).includes('并发写可能互相覆盖'), 'warning=' + String(r2.meta.warning));
+        // 都跑完后计数归零：下一次同文档不再 warning
+        __resetFreecadCmdCache();
+        const p3 = headlessRun({ userSource: 'print(3)', cfgCmd: fakeExe, existsImpl: exists, doc: docPath, spawnImpl, tmpImpl: () => tmp, timeoutMs: 30000 });
+        await new Promise((r) => setTimeout(r, 30));
+        done(children[2]);
+        const r3 = await p3;
+        assert.equal(r3.ok, true);
+        assert.ok(!r3.meta.warning, '释放后不应再 warning: ' + String(r3.meta.warning));
+    }
+    finally {
+        __resetFreecadCmdCache();
+        rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
 for (const [name, fn] of asyncQueue) {
     try {
         await fn();
@@ -2120,6 +2181,56 @@ for (const [name, fn] of asyncQueue) {
         console.error('✗ ' + name);
     }
 }
+
+t('clean:out v2.11.0 P2: 按时间戳保留最近 N 次、删旧文件、固定名产物不动、keep=0 全清时间戳产物', () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'fc-cleanout-'));
+    try {
+        const mk = (rel, body = 'x') => {
+            const p = path.join(tmp, rel);
+            mkdirSync(path.dirname(p), { recursive: true });
+            writeFileSync(p, body);
+            return p;
+        };
+        mk('fc_plugin_test_20261218-200202.glb');
+        mk('fc_plugin_test_20261218-200202.stl');
+        mk('fc_plugin_test_20261219-100711.stl');
+        mk('fc_plugin_test_20261220-100711.glb');
+        mk('fc_plugin_test_20261221-100711.glb');
+        mk('e2e-run.log');
+        mk('headless_e2e.stl');
+        mk('snapshots/fc_plugin_test_20261218-200202_e2e.FCStd');
+        mk('snapshots/fc_plugin_test_20261221-100711_e2e.FCStd');
+
+        const p = planCleanOut(tmp, { keep: 2 });
+        assert.deepEqual(p.keepStamps, ['20261221-100711', '20261220-100711']);
+        assert.deepEqual(p.dropStamps, ['20261219-100711', '20261218-200202']);
+        assert.equal(p.deleteFiles.length, 4, '旧时间戳的 glb/stl + snapshot 共 4 个');
+        assert.equal(p.untimestamped.length, 2, '固定名产物不参与清理');
+        assert.equal(p.keptFiles, 5);
+        // dryRun 不真删
+        cleanOut(tmp, { keep: 2, dryRun: true });
+        assert.ok(existsSync(path.join(tmp, 'fc_plugin_test_20261218-200202.glb')));
+        // 真删：旧时间戳删掉，新时间戳与固定名产物保留
+        cleanOut(tmp, { keep: 2 });
+        assert.ok(!existsSync(path.join(tmp, 'fc_plugin_test_20261218-200202.glb')));
+        assert.ok(!existsSync(path.join(tmp, 'fc_plugin_test_20261218-200202.stl')));
+        assert.ok(!existsSync(path.join(tmp, 'fc_plugin_test_20261219-100711.stl')));
+        assert.ok(!existsSync(path.join(tmp, 'snapshots/fc_plugin_test_20261218-200202_e2e.FCStd')));
+        assert.ok(existsSync(path.join(tmp, 'fc_plugin_test_20261220-100711.glb')));
+        assert.ok(existsSync(path.join(tmp, 'fc_plugin_test_20261221-100711.glb')));
+        assert.ok(existsSync(path.join(tmp, 'snapshots/fc_plugin_test_20261221-100711_e2e.FCStd')));
+        assert.ok(existsSync(path.join(tmp, 'e2e-run.log')));
+        assert.ok(existsSync(path.join(tmp, 'headless_e2e.stl')));
+        // keep=0：所有带时间戳的产物清掉，固定名产物仍在
+        const zero = cleanOut(tmp, { keep: 0 });
+        assert.equal(zero.deleteFiles.length, 3);
+        assert.ok(existsSync(path.join(tmp, 'e2e-run.log')));
+        assert.ok(existsSync(path.join(tmp, 'headless_e2e.stl')));
+    }
+    finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
+});
 
 // ── 汇总 ──
 console.log('');
